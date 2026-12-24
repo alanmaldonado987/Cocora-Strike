@@ -418,6 +418,7 @@ pub(super) fn generar(seed: f64) -> Escenario {
         max_z: h,
     };
     let t = |s: &str| Valor::Texto(s.to_string());
+    let bases = [[0.0, -66.0], [0.0, 66.0]];
     let datos = vec![
         ("groundHalf", Valor::Num(PUEBLO_GROUND_HALF)),
         ("drawGround", Valor::Bool(false)),
@@ -426,7 +427,10 @@ pub(super) fn generar(seed: f64) -> Escenario {
         ("spawnPoints", anillo().valor()),
         (
             "teamBases",
-            Valor::objeto([("A", punto(0.0, -66.0)), ("B", punto(0.0, 66.0))]),
+            Valor::objeto([
+                ("A", punto(bases[0][0], bases[0][1])),
+                ("B", punto(bases[1][0], bases[1][1])),
+            ]),
         ),
         ("scenarioPieces", piezas.valor()),
         ("scenarioProps", objetos.valor()),
@@ -446,6 +450,12 @@ pub(super) fn generar(seed: f64) -> Escenario {
         doors: Valor::Arreglo(Vec::new()),
         windows: Valor::Arreglo(Vec::new()),
         ventanas: Vec::new(),
+        puertas: Vec::new(),
+        vidrios: Vec::new(),
+        contenedores: Vec::new(),
+        salidas: anillo(),
+        bases,
+        puestos: None,
         datos,
     }
 }

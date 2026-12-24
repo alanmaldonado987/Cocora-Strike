@@ -1,14 +1,15 @@
 // tools/rust/vectoresProto.mjs
-// Vectores del lector de las tablas del world_tick (rust/cocora-proto): Node escribe lo esperado en
-// rust/cocora-proto/tests/data/tablas.txt y `cargo test -p cocora-proto` lo compara.
+// Vectores de las tablas del world_tick (rust/cocora-proto): Node escribe lo esperado en rust/cocora-proto/tests/data/ y
+// `cargo test -p cocora-proto` lo compara. tablas.txt es para leerlas y escribir.jsonl para escribirlas.
 //
 //   node tools/rust/vectoresProto.mjs
 //
-// Cada línea: `<tabla> <bytes en hexadecimal> <bits de cada f64, separados por comas>`.
+// Cada línea de tablas.txt: `<tabla> <bytes en hexadecimal> <bits de cada f64, separados por comas>`. Cada línea de
+// escribir.jsonl: un mensaje con las filas de sus tablas, sus bytes, la tabla de cadenas y los escapes.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { TABLAS, flatFromJs, mensajesProto } from './huellaProto.mjs';
+import { TABLAS, flatFromJs, mensajesEscritura, mensajesProto } from './huellaProto.mjs';
 import { bits } from './huellaValle.mjs';
 
 const DATOS = fileURLToPath(new URL('../../rust/cocora-proto/tests/data/', import.meta.url));
@@ -55,3 +56,19 @@ const texto = lineas.join('\n') + '\n';
 writeFileSync(`${DATOS}tablas.txt`, texto);
 const porTabla = TABLAS.map(({ nombre }, id) => `${nombre} ${lineas.filter((l) => l.startsWith(`${id} `)).length}`);
 console.log(`tablas.txt: ${lineas.length} líneas (${porTabla.join(', ')}), ${(texto.length / 1048576).toFixed(2)} MB`);
+
+const escritos = mensajesEscritura(SEMILLA, 60);
+const casosAlEscribir = {
+  'fila sin base': escritos.some(({ tablas }) => tablas[0].bases.includes(null)),
+  'fila con base': escritos.some(({ tablas }) => tablas[0].bases.some(Boolean)),
+  'tabla de cadenas llena': escritos.some(({ st }) => st.length === 255),
+  'textos que no cupieron': escritos.some(({ bx }) => bx.some(([t, , c, v]) => TABLAS[t].columnas[c].type === 'str' && v !== null)),
+  'cero negativo': escritos.some(({ tablas }) => tablas.some(({ filas }) => filas.flat().some((v) => Object.is(v, -0))))
+};
+for (const [caso, hay] of Object.entries(casosAlEscribir)) if (!hay) throw new Error(`los vectores no cubren: ${caso}`);
+// JSON.stringify pierde el signo de −0, y el diferencial lo distingue de 0
+const CERO = '"\u2212 0"';
+const enJson = (m) => JSON.stringify(m, (_, v) => (Object.is(v, -0) ? '\u2212 0' : v)).replaceAll(CERO, '-0.0');
+const textoEscribir = escritos.map(enJson).join('\n') + '\n';
+writeFileSync(`${DATOS}escribir.jsonl`, textoEscribir);
+console.log(`escribir.jsonl: ${escritos.length} mensajes, ${(textoEscribir.length / 1048576).toFixed(2)} MB`);

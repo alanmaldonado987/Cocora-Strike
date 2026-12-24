@@ -27,6 +27,7 @@ import { SHIELD_MAX } from '../../shared/shield.js';
 import { buildAirdropContents } from '../../shared/crate.js';
 import { TEST_FIELD_ZONES, TEST_FIELD_SPAWN, RANGE_ANCHOR, vehicleBaySpot, testFieldZoneAt, floorLabel, findTestFieldZone } from '../../shared/map/flatMap.js';
 import { TEST_FIELD_MAX_BOTS, TEST_FIELD_MAX_REACH, TEST_FIELD_RESPAWN_MS } from '../../shared/testField.js';
+import { dsin, dcos, datan2 } from '../../shared/detMath.js';
 
 /** Donde se aparece: fuera de la torre, en la plaza, mirando a la entrada de la recepción. */
 const SPAWN = TEST_FIELD_SPAWN;
@@ -227,8 +228,8 @@ export const testFieldMethods = {
       const z = clampWorld(at.z);
       return { x, y: this.map.getGroundHeightAt(x, z, at.y + 0.5), z };
     }
-    const x = clampWorld(p.x + Math.sin(p.yaw || 0) * ahead);
-    const z = clampWorld(p.z + Math.cos(p.yaw || 0) * ahead);
+    const x = clampWorld(p.x + dsin(p.yaw || 0) * ahead);
+    const z = clampWorld(p.z + dcos(p.yaw || 0) * ahead);
     return { x, y: this.map.getGroundHeightAt(x, z), z };
   },
 
@@ -246,7 +247,7 @@ export const testFieldMethods = {
         const deg = args[1] !== undefined && args[1] !== '' ? Number(args[1]) : NaN;
         const heading = Number.isFinite(deg)
           ? (deg * Math.PI) / 180
-          : Math.hypot(t.x - p.x, t.z - p.z) > 1 ? Math.atan2(t.x - p.x, t.z - p.z) : p.yaw || 0;
+          : Math.hypot(t.x - p.x, t.z - p.z) > 1 ? datan2(t.x - p.x, t.z - p.z) : p.yaw || 0;
         const veh = this.spawnVehicleAt(type, t.x, t.z, heading);
         return `${VEHICLE_TYPES[type].name || type} en (${veh.x.toFixed(0)}, ${veh.z.toFixed(0)}).`;
       }
@@ -267,7 +268,7 @@ export const testFieldMethods = {
           bot.testPassive = passive;
           const a = (i / count) * Math.PI * 2;
           const r = count > 1 ? 3 : 0;
-          this.testFieldPlace(bot, clampWorld(t.x + Math.cos(a) * r), clampWorld(t.z + Math.sin(a) * r), Math.atan2(p.x - t.x, p.z - t.z));
+          this.testFieldPlace(bot, clampWorld(t.x + dcos(a) * r), clampWorld(t.z + dsin(a) * r), datan2(p.x - t.x, p.z - t.z));
         }
         return `${count} bot${count === 1 ? '' : 's'}${passive ? ' quieto' + (count === 1 ? '' : 's') : ''} (dificultad ${this.botDifficulty}).`;
       }

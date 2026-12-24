@@ -5,6 +5,7 @@
 // Puertas y ventanas NO entran: los bots abren puertas y rompen ventanas al pasar.
 
 import { buildTerrainTriangles, getEraCollisionMesh, isMaleconMapId, SWIM_CONFIG } from '../../shared/mapData.js';
+import { dsin, dcos } from '../../shared/detMath.js';
 
 /** Paso (m) del muestreo del suelo del Gran Malecón para la malla (su rejilla de alturas es de 4,4 m). */
 export const MALECON_NAV_STEP_M = 2;
@@ -188,8 +189,8 @@ export function buildNavGeometry(map, eraMesh = NO_ERA_MESH, opts = {}) {
 
   for (const [e, m] of meshes) {
     const base = vp / 3;
-    const c = Math.cos(e.rotY);
-    const s = Math.sin(e.rotY);
+    const c = dcos(e.rotY);
+    const s = dsin(e.rotY);
     for (let k = 0; k < m.positions.length; k += 3) {
       const x = m.positions[k];
       const z = m.positions[k + 2];

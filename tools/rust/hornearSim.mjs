@@ -150,6 +150,8 @@ use crate::vehiculo::{Asiento, Caja, Circulo, RuedaTipo, TipoVehiculo, Turbo, Vu
     'PLAYER_SLIDE_HEIGHT',
     'PLAYER_EYE_HEIGHT',
     'PLAYER_CROUCH_EYE_HEIGHT',
+    'PLAYER_PRONE_EYE_HEIGHT',
+    'PLAYER_SLIDE_EYE_HEIGHT',
     'WATER_LEVEL',
     'WORLD_HALF'
   ]) {

@@ -1,0 +1,139 @@
+//! Lo que el servidor contesta por HTTP además de los archivos (`server/index.js`): cómo va, la semilla del próximo mapa y
+//! los errores que avisan los navegadores, que van al `registro` y a la consola.
+
+use crate::archivos;
+use crate::conexiones::Orden;
+use crate::red::Cable;
+use crate::registro::{leer_aviso, Registro};
+use axum::body::Bytes;
+use axum::extract::{ConnectInfo, DefaultBodyLimit, RawQuery, State};
+use axum::http::header::CONTENT_TYPE;
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::{any, get, post};
+use axum::{Json, Router};
+use serde_json::{json, Value};
+use socketioxide::layer::SocketIoLayer;
+use std::collections::HashMap;
+use std::net::IpAddr;
+use std::path::Path;
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+use tokio::sync::oneshot;
+
+/// `MAX_PER_MINUTE`: avisos de error de una dirección.
+const AVISOS_POR_MINUTO: u32 = 20;
+const MAX_BYTES_AVISO: usize = 16 * 1024;
+const MINUTO: Duration = Duration::from_secs(60);
+
+type Recientes = Arc<Mutex<HashMap<IpAddr, (Instant, u32)>>>;
+
+#[derive(Clone)]
+struct Estado {
+    sala: Sender<Orden>,
+    /// Lo mismo que recibe cada cliente en `network_info`.
+    red: Arc<Value>,
+    recientes: Recientes,
+    registro: Arc<Registro>,
+}
+
+/// Todas las direcciones, con la conexión de Socket.IO.
+pub fn rutas(
+    raiz: Arc<Path>,
+    sala: Sender<Orden>,
+    red: Value,
+    registro: Arc<Registro>,
+    conexion: SocketIoLayer,
+) -> Router {
+    let archivos = any(archivos::servir).with_state(raiz);
+    let estado = Estado {
+        sala,
+        red: Arc::new(red),
+        recientes: Recientes::default(),
+        registro,
+    };
+    let avisar = post(error_de_navegador).layer(DefaultBodyLimit::max(MAX_BYTES_AVISO));
+    let juego = Router::new()
+        .route("/health", get(salud))
+        .route("/api/next-seed", get(proxima_semilla))
+        .route("/api/client-error", avisar)
+        // Sin icono propio: el navegador lo pide igual
+        .route("/favicon.ico", get(async || StatusCode::NO_CONTENT))
+        .with_state(estado)
+        .fallback_service(archivos.clone())
+        .layer(conexion);
+    // La capa de Socket.IO atiende todo lo que empiece por /socket.io/: el archivo de su cliente va por fuera
+    Router::new()
+        .route("/socket.io/socket.io.js", archivos)
+        .fallback_service(juego)
+}
+
+async fn preguntar(sala: &Sender<Orden>) -> Result<Value, StatusCode> {
+    let (responder, respuesta) = oneshot::channel();
+    sala.send(Orden::Pregunta(responder)).ok();
+    respuesta.await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
+}
+
+/// `/health`; con `?perf`, también cuánto duran y se atrasan los ticks de los últimos 60 s.
+async fn salud(
+    State(e): State<Estado>,
+    RawQuery(consulta): RawQuery,
+) -> Result<Json<Value>, StatusCode> {
+    let s = preguntar(&e.sala).await?;
+    let mut cuerpo = json!({
+        "status": "ok", "phase": s["phase"], "players": s["players"], "botDifficulty": s["botDifficulty"],
+        "lanUrls": e.red["lanUrls"], "publicUrl": e.red["publicUrl"], "buildId": e.red["buildId"],
+    });
+    if consulta.is_some_and(|c| c.starts_with("perf")) {
+        cuerpo["perf"] = json!({ "tick": s["tick"] });
+    }
+    Ok(Json(cuerpo))
+}
+
+/// El cliente arma ese mapa al cargar, antes de que empiece la partida.
+async fn proxima_semilla(State(e): State<Estado>) -> Result<Json<Value>, StatusCode> {
+    let s = preguntar(&e.sala).await?;
+    Ok(Json(json!({
+        "seed": s["seed"], "mapId": s["mapId"], "timeOfDay": s["timeOfDay"], "cloudiness": s["cloudiness"],
+    })))
+}
+
+/// `allow(ip)`
+fn deja(recientes: &Recientes, ip: IpAddr) -> bool {
+    let ahora = Instant::now();
+    let mut recientes = recientes.lock().unwrap_or_else(PoisonError::into_inner);
+    if recientes.len() > 200 {
+        recientes.retain(|_, (desde, _)| ahora - *desde <= MINUTO);
+    }
+    let (desde, n) = recientes.entry(ip).or_insert((ahora, 0));
+    if ahora - *desde > MINUTO {
+        (*desde, *n) = (ahora, 0);
+    }
+    *n += 1;
+    *n <= AVISOS_POR_MINUTO
+}
+
+async fn error_de_navegador(
+    State(e): State<Estado>,
+    ConnectInfo(cable): ConnectInfo<Cable>,
+    cabeceras: HeaderMap,
+    cuerpo: Result<Bytes, axum::extract::rejection::BytesRejection>,
+) -> StatusCode {
+    if !deja(&e.recientes, cable.ip) {
+        return StatusCode::TOO_MANY_REQUESTS;
+    }
+    let Ok(cuerpo) = cuerpo else {
+        return StatusCode::PAYLOAD_TOO_LARGE;
+    };
+    let tipo = cabeceras.get(CONTENT_TYPE).and_then(|v| v.to_str().ok());
+    let es_json = tipo.is_some_and(|t| t.starts_with("application/json"));
+    let aviso = serde_json::from_slice::<Value>(&cuerpo).unwrap_or_default();
+    match leer_aviso(&aviso, cable.ip).filter(|_| es_json) {
+        Some(aviso) => {
+            e.registro.escribir(&aviso.texto);
+            println!("{}", aviso.linea);
+            StatusCode::NO_CONTENT
+        }
+        None => StatusCode::BAD_REQUEST,
+    }
+}

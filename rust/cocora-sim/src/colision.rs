@@ -3,8 +3,8 @@
 //! de descenso (`shared/config.js`).
 
 use crate::config_datos::{
-    movement_config, parachute_config, player_state, swim_config, PLAYER_RADIUS, WATER_LEVEL,
-    WORLD_HALF,
+    movement_config, parachute_config, player_state, swim_config, PLAYER_HEIGHT, PLAYER_RADIUS,
+    WATER_LEVEL, WORLD_HALF,
 };
 use crate::estado::EstadoJugador;
 use crate::mapa::MapaFisico;
@@ -30,7 +30,7 @@ pub fn es_malecon(id: &str) -> bool {
 }
 
 /// `map.waterLevel ?? WATER_LEVEL`
-pub(crate) fn nivel_agua(m: &dyn MapaFisico) -> f64 {
+pub fn nivel_agua(m: &dyn MapaFisico) -> f64 {
     m.nivel_agua().unwrap_or(WATER_LEVEL)
 }
 
@@ -400,6 +400,75 @@ pub fn factor_altura_salto(jump_altitude: f64) -> f64 {
         1.0 - raw
     } else {
         raw
+    }
+}
+
+/// Por qué se detuvo una sonda (`reason` de `senseObstacleAhead`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Estorbo {
+    /// `'border'`: el límite del mapa.
+    Limite,
+    /// `'steep'`: un escalón más alto de lo que se sube andando.
+    Escalon,
+    /// `'drop'`
+    Caida,
+    /// `'solid'`
+    Pared,
+}
+
+/// Lo que hay enfrente: hasta dónde está libre y qué estorba.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sonda {
+    pub dist: f64,
+    pub estorbo: Option<Estorbo>,
+}
+
+impl Sonda {
+    pub fn bloqueada(&self) -> bool {
+        self.estorbo.is_some()
+    }
+}
+
+/// `senseObstacleAhead(map, x, y, z, angleRad, distance, PLAYER_RADIUS)`. `caida_segura` es
+/// `FALL_DAMAGE_CONFIG.safeFallHeight`, que vive en `cocora-rules`.
+pub fn sondear(
+    m: &mut dyn MapaFisico,
+    [x, y, z]: [f64; 3],
+    angulo: f64,
+    distancia: f64,
+    caida_segura: f64,
+) -> Sonda {
+    let (sin, cos) = (js::sin(angulo), js::cos(angulo));
+    let pasos = js::max(3.0, js::ceil(distancia / 0.7));
+    let suelo_inicial = m.suelo(x, z, Some(y));
+    let mut anterior = suelo_inicial;
+    for s in 1..=pasos as u32 {
+        let d = (f64::from(s) / pasos) * distancia;
+        let topa = |estorbo| Sonda {
+            dist: d,
+            estorbo: Some(estorbo),
+        };
+        let (px, pz) = (x + sin * d, z + cos * d);
+        let borde = medio_ancho(m) - 4.0;
+        if js::abs(px) > borde || js::abs(pz) > borde {
+            return topa(Estorbo::Limite);
+        }
+        let piso = m.piso_bajo(px, y + 1.0, pz);
+        if piso - suelo_inicial > 1.85 {
+            return topa(Estorbo::Escalon);
+        }
+        if anterior - piso > caida_segura {
+            return topa(Estorbo::Caida);
+        }
+        anterior = piso;
+        let (sx, sz) = deslizar(m, px, piso, pz, PLAYER_RADIUS, PLAYER_HEIGHT);
+        if js::hypot(&[sx - px, sz - pz]) > 0.05 {
+            return topa(Estorbo::Pared);
+        }
+    }
+    Sonda {
+        dist: distancia,
+        estorbo: None,
     }
 }
 

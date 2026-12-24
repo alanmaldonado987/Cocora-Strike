@@ -4,15 +4,18 @@
 // un resumen del estado. tools/replay/replayMatch.mjs lo vuelve a ejecutar y compara tick a tick.
 //
 // Formato: NDJSON comprimido con gzip, un registro por línea.
-//   { k: 'h', v: 1, seed, nextSeed, nextMapId, ... }   cabecera
+//   { k: 'h', v: 4, seed, nextSeed, nextMapId, ... }   cabecera
 //   { k: 'i', t, ms, ev, id, d }                        entrada aplicada después del tick t (0 = antes del primero)
-//   { k: 't', t, ms, tt, nav, dg }                      tick t: hora de la sala, hora del tick, malla de bots lista, resumen
+//   { k: 't', t, ms, tt, nav, em, dg }                  tick t: hora de la sala, hora del tick, malla de bots lista, si le
+//                                                       toca mandar instantánea (runScheduledTicks), resumen
 // Un fallo de disco nunca detiene la partida: se avisa una vez (onError) y se deja de grabar.
 
 import { mkdirSync, createWriteStream } from 'node:fs';
 import { join } from 'node:path';
 import { createGzip } from 'node:zlib';
 
+/** Versión del archivo. Sube cuando cambia lo que guarda o resume cada tick (stateDigest.js): una versión no se compara con otra. */
+export const RECORDING_VERSION = 4;
 /** Cada cuánto se vacía el gzip al disco (si el servidor se cae, se pierde como mucho esto). */
 const FLUSH_MS = 5000;
 
@@ -47,7 +50,7 @@ export class MatchRecorder {
       this.gzip.pipe(this.file);
       this.flushTimer = setInterval(() => this.gzip?.flush(), FLUSH_MS);
       this.flushTimer.unref?.();
-      this.write({ k: 'h', v: 1, ...header });
+      this.write({ k: 'h', v: RECORDING_VERSION, ...header });
     } catch (err) {
       this.fail(err);
     }
@@ -77,9 +80,9 @@ export class MatchRecorder {
   }
 
   /** Fin de un tick. */
-  tick(ms, tickTime, navReady, digest) {
+  tick(ms, tickTime, navReady, emits, digest) {
     this.ticks++;
-    this.write({ k: 't', t: this.ticks, ms, tt: tickTime ?? null, nav: Boolean(navReady), dg: digest });
+    this.write({ k: 't', t: this.ticks, ms, tt: tickTime ?? null, nav: Boolean(navReady), em: Boolean(emits), dg: digest });
   }
 
   /** Cierra el archivo. @returns {Promise<string|null>} su ruta (null si falló) */

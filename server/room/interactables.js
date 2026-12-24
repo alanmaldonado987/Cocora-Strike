@@ -64,6 +64,7 @@ import {
   findUnsupportedCells,
   markCellsDestroyed
 } from '../../shared/map/destructibleHouses.js';
+import { dsin, dcos, datan2 } from '../../shared/detMath.js';
 
 const _doorSpatialQueryBuf = [];
 /** Distancia (m, del centro del cuerpo a la hoja) a la que una puerta cede a quien llega corriendo. */
@@ -565,10 +566,10 @@ export const interactablesMethods = {
           type: 'carousel',
           destructibleId: car.parentDestructibleId
         };
-        const ang = Math.atan2(p.z - car.centerWorld[2], p.x - car.centerWorld[0]);
+        const ang = datan2(p.z - car.centerWorld[2], p.x - car.centerWorld[0]);
         const r = Math.min(car.radius - 0.85, Math.max(1.6, dist));
-        p.x = car.centerWorld[0] + Math.cos(ang) * r;
-        p.z = car.centerWorld[2] + Math.sin(ang) * r;
+        p.x = car.centerWorld[0] + dcos(ang) * r;
+        p.z = car.centerWorld[2] + dsin(ang) * r;
         p.y = car.deckY + 0.04;
         p.vy = 0;
         p.onGround = true;
@@ -576,9 +577,9 @@ export const interactablesMethods = {
         this.io.emit(S2C.ATTRACTION_STATE, this.serializeAttractionState());
       } else if (action === 'exit' && p.ridingAttraction?.type === 'carousel') {
         p.ridingAttraction = null;
-        const ang = Math.atan2(p.z - car.centerWorld[2], p.x - car.centerWorld[0]);
-        p.x = car.centerWorld[0] + Math.cos(ang) * (car.radius + 1.2);
-        p.z = car.centerWorld[2] + Math.sin(ang) * (car.radius + 1.2);
+        const ang = datan2(p.z - car.centerWorld[2], p.x - car.centerWorld[0]);
+        p.x = car.centerWorld[0] + dcos(ang) * (car.radius + 1.2);
+        p.z = car.centerWorld[2] + dsin(ang) * (car.radius + 1.2);
         p.y = groundUnder(this.map, p.x, p.z, car.deckY + 1);
         p.vy = 0;
         p.onGround = true;

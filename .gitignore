@@ -36,13 +36,18 @@ dist/
 
 # Escenas grandes de la paridad de Rapier (se regeneran con tools/rust/escenaRapier.mjs)
 rust/cocora-rapier-paridad/escenas/
+# Lo mismo para la de Recast (tools/rust/escenaRecast.mjs)
+rust/cocora-recast-paridad/escenas/
 # Módulo WASM del núcleo de Rust (npm run wasm)
 shared/wasm/
 
 # Alturas crudas del Valle para depurar la paridad (node tools/rust/vectoresValle.mjs terreno --mallas)
 rust/cocora-map/tests/data/mallas/
+rust/cocora-bots/tests/data/trazas/
 rust/cocora-map/tests/data/trazas/
 rust/cocora-sim/tests/data/trazas/
+rust/cocora-rayos/tests/data/trazas/
+rust/cocora-rules/tests/data/trazas/
 
 # Configuración local de Claude Code: servidores de prueba (con la contraseña de admin) y permisos de cada equipo.
 # Las skills del proyecto (.claude/skills/) sí van a git.

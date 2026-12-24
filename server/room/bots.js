@@ -44,6 +44,7 @@ import { riverLedgeExit } from '../../shared/map/maleconRiverWall.js';
 import { nextNavWaypoint, isFinalNavLeg, NAV_PATHS_PER_TICK, NAV_CORNER_SLOW_M, NAV_CORNER_SPEED } from './botNav.js';
 import { botCanCarryGun, hasGivenUp, noteChase, CHASE_PATIENCE_SEC, CHASE_PATIENCE_NAV_SEC } from './botLoot.js';
 import { BotCrowd } from '../nav/botCrowd.js';
+import { dsin, dcos, datan2 } from '../../shared/detMath.js';
 
 // Armas que un bot empuña y dispara: las de fuego y las pesadas (los lanzables se lanzan aparte)
 const BOT_GUN_TYPES = new Set([...FIREARM_SLOTS, ...HEAVY_WEAPON_IDS]);
@@ -120,8 +121,8 @@ export function nearestDrySpot(map, x, z, fromX, fromZ) {
   for (let r = 4; r <= 60; r += 4) {
     for (let k = 0; k < RING_DIRS; k++) {
       const a = (k / RING_DIRS) * Math.PI * 2;
-      const px = x + Math.sin(a) * r;
-      const pz = z + Math.cos(a) * r;
+      const px = x + dsin(a) * r;
+      const pz = z + dcos(a) * r;
       if (!isWetSpot(map, px, pz)) return { x: px, z: pz };
     }
   }
@@ -160,8 +161,8 @@ function climbObstacleTop(map, x0, z0, x1, z1, minY, maxY) {
  */
 export function findSwimClimbOut(map, x, z, yaw) {
   const waterTop = map.waterLevel ?? 0;
-  const dx = Math.sin(yaw);
-  const dz = Math.cos(yaw);
+  const dx = dsin(yaw);
+  const dz = dcos(yaw);
   for (const reach of SWIM_CLIMB_REACH) {
     const ax = x + dx * reach;
     const az = z + dz * reach;
@@ -184,8 +185,8 @@ export function findWaterExit(map, x, z) {
     let best = null;
     for (let k = 0; k < RING_DIRS; k++) {
       const a = (k / RING_DIRS) * Math.PI * 2;
-      const px = x + Math.sin(a) * r;
-      const pz = z + Math.cos(a) * r;
+      const px = x + dsin(a) * r;
+      const pz = z + dcos(a) * r;
       if (isWetSpot(map, px, pz)) continue;
       const top = map.getGroundHeightAt(px, pz, waterTop + SWIM_CLIMB_MAX + 0.2);
       if (top - waterTop > SWIM_CLIMB_MAX) continue;
@@ -216,7 +217,7 @@ export function isEnclosed(map, x, z) {
       const yaw = (k / ENCLOSED_DIRS) * Math.PI * 2;
       const p = { ...from };
       for (let i = 0; i < ENCLOSED_STEP_TICKS; i++) {
-        stepCharacterPhysics(map, p, Math.sin(yaw) * ENCLOSED_SPEED, Math.cos(yaw) * ENCLOSED_SPEED, 0.05, 22);
+        stepCharacterPhysics(map, p, dsin(yaw) * ENCLOSED_SPEED, dcos(yaw) * ENCLOSED_SPEED, 0.05, 22);
       }
       if (Math.hypot(p.x - x, p.z - z) > ENCLOSED_REACH_M) return false;
       const cell = cellOf(p);
@@ -239,8 +240,8 @@ export function bridgeRimExit(map, x, y, z) {
   for (const reach of BRIDGE_RIM_REACH) {
     for (let k = 0; k < RING_DIRS; k++) {
       const a = (k / RING_DIRS) * Math.PI * 2;
-      const dx = Math.sin(a);
-      const dz = Math.cos(a);
+      const dx = dsin(a);
+      const dz = dcos(a);
       if (!isWetSpot(map, x - dx * BRIDGE_RIM_WATER_M, z - dz * BRIDGE_RIM_WATER_M)) continue;
       const px = x + dx * reach;
       const pz = z + dz * reach;
@@ -475,8 +476,8 @@ export const botsMethods = {
 
     const isAlertedByTarget = bot.lastAlertedById === other.id && now < bot.alertedUntil;
     if (!isAlertedByTarget && horizDist > 6.5) {
-      const fwdX = Math.sin(bot.yaw);
-      const fwdZ = Math.cos(bot.yaw);
+      const fwdX = dsin(bot.yaw);
+      const fwdZ = dcos(bot.yaw);
       const cosAng = (dx * fwdX + dz * fwdZ) / (horizDist || 1);
       if (cosAng < -0.3) return false;
     }
@@ -505,7 +506,7 @@ export const botsMethods = {
     const ai = bot.ai;
     const dist = Math.hypot(target.x - bot.x, target.z - bot.z);
     if (!noteChase(ai, targetId, dist, now, this.botNavMesh() ? CHASE_PATIENCE_NAV_SEC : CHASE_PATIENCE_SEC)) return false;
-    ai.wanderAngle = Math.atan2(bot.x - target.x, bot.z - target.z);
+    ai.wanderAngle = datan2(bot.x - target.x, bot.z - target.z);
     ai.awayUntil = now + WALK_AWAY_MS;
     ai.nextDecisionAt = ai.awayUntil;
     return true;
@@ -554,10 +555,10 @@ export const botsMethods = {
     }
     const beingRevived = allParticipants.some((p) => p.reviving?.targetId === bot.id);
     const speed = ally && dist > 1.4 && !beingRevived ? DOWNED_CRAWL_SPEED : 0;
-    if (speed > 0) bot.yaw = Math.atan2(ally.x - bot.x, ally.z - bot.z);
+    if (speed > 0) bot.yaw = datan2(ally.x - bot.x, ally.z - bot.z);
     const prevX = bot.x;
     const prevZ = bot.z;
-    stepCharacterPhysics(this.map, bot, Math.sin(bot.yaw) * speed, Math.cos(bot.yaw) * speed, dt, 22, PLAYER_RADIUS, this.getParticipantHeight(bot));
+    stepCharacterPhysics(this.map, bot, dsin(bot.yaw) * speed, dcos(bot.yaw) * speed, dt, 22, PLAYER_RADIUS, this.getParticipantHeight(bot));
     bot.isSwimming = isSwimmingAt(this.map, bot.x, bot.y, bot.z);
     bot.adsHeld = false;
     const moved = Math.hypot(bot.x - prevX, bot.z - prevZ) > 0.005;
@@ -591,7 +592,7 @@ export const botsMethods = {
           ? PARACHUTE_CONFIG.freefallHorizontalSpeed * 0.85
           : PARACHUTE_CONFIG.canopyHorizontalSpeed * 0.85;
 
-      bot.yaw = Math.atan2(dx, dz);
+      bot.yaw = datan2(dx, dz);
       stepCharacterPhysics(this.map, bot, (dx / d) * hSpeed, (dz / d) * hSpeed, dt, 0);
 
       const targetDescent = computeTargetDescentSpeed(bot.jumpAltitude || PARACHUTE_CONFIG.planeHeightAboveValley, bot.state, 0);
@@ -727,8 +728,8 @@ export const botsMethods = {
 
     if (now < ai.evadeUntil) {
       desiredGoal = {
-        x: bot.x + Math.sin(ai.evadeYaw) * 12,
-        z: bot.z + Math.cos(ai.evadeYaw) * 12
+        x: bot.x + dsin(ai.evadeYaw) * 12,
+        z: bot.z + dcos(ai.evadeYaw) * 12
       };
       moveSpeed = 7.8;
     } else if (ai.coverGoal) {
@@ -868,15 +869,15 @@ export const botsMethods = {
 
     if (!desiredGoal) {
       if (now > ai.nextDecisionAt) {
-        const toCenter = Math.atan2(this.storm.centerX - bot.x, this.storm.centerZ - bot.z);
+        const toCenter = datan2(this.storm.centerX - bot.x, this.storm.centerZ - bot.z);
         ai.wanderAngle = toCenter + (this.random() - 0.5) * 1.9;
         ai.nextDecisionAt = now + 2200 + this.random() * 2000;
       }
       desiredGoal = this.resolveRiverCrossingWaypoint(
         bot.x,
         bot.z,
-        bot.x + Math.sin(ai.wanderAngle) * 24,
-        bot.z + Math.cos(ai.wanderAngle) * 24
+        bot.x + dsin(ai.wanderAngle) * 24,
+        bot.z + dcos(ai.wanderAngle) * 24
       );
       moveSpeed = 5.4;
     }
@@ -907,8 +908,8 @@ export const botsMethods = {
     if (botInSwimWater && malecon && !chaseSwimmer) {
       waterExit = this.maleconWaterExit(bot, now);
       const exitYaw = waterExit
-        ? Math.atan2(waterExit.x - bot.x, waterExit.z - bot.z)
-        : Math.atan2(desiredGoal.x - bot.x, desiredGoal.z - bot.z);
+        ? datan2(waterExit.x - bot.x, waterExit.z - bot.z)
+        : datan2(desiredGoal.x - bot.x, desiredGoal.z - bot.z);
       if (this.tryBotClimbOut(bot, exitYaw)) {
         botInSwimWater = false;
         waterExit = null;
@@ -934,16 +935,16 @@ export const botsMethods = {
     if (waypoint && waypoint !== desiredGoal && Math.hypot(waypoint.x - bot.x, waypoint.z - bot.z) < NAV_CORNER_SLOW_M) {
       moveSpeed = Math.min(moveSpeed, NAV_CORNER_SPEED);
     }
-    const desiredYaw = crowdSteer ? crowdSteer.yaw : Math.atan2(steerGoal.x - bot.x, steerGoal.z - bot.z);
+    const desiredYaw = crowdSteer ? crowdSteer.yaw : datan2(steerGoal.x - bot.x, steerGoal.z - bot.z);
     if (crowdSteer) moveSpeed = crowdSteer.speed;
     // Si el bot tiene poco aliento en la laguna o el río, prioriza salir suavemente hacia la orilla más cercana
     let targetYaw = desiredYaw;
     if (waterExit) {
-      targetYaw = Math.atan2(waterExit.x - bot.x, waterExit.z - bot.z);
+      targetYaw = datan2(waterExit.x - bot.x, waterExit.z - bot.z);
     } else if (botInSwimWater && !malecon && (bot.breath ?? 100) < 55) {
       const riverCenter = getRiverCenterWorldX(bot.z);
       const escapeSide = bot.x >= riverCenter ? 1 : -1;
-      targetYaw = Math.atan2(escapeSide * 48, 0);
+      targetYaw = datan2(escapeSide * 48, 0);
     }
     // Con ruta de la malla los obstáculos ya están rodeados: los bigotes solo miran hasta la próxima esquina (con 3.4 m
     // detectaban paredes de más allá y desviaban al bot en pisos y pasillos estrechos)
@@ -1009,8 +1010,8 @@ export const botsMethods = {
       // Varios puntos del paso: las gradas y la escalera del árbol tienen huecos entre un tramo y otro
       for (let s = 1; s <= BOT_LEDGE_PROBE_STEPS; s++) {
         const d = (s / BOT_LEDGE_PROBE_STEPS) * BOT_LEDGE_PROBE_M;
-        const px = bot.x + Math.sin(moveYaw) * d;
-        const pz = bot.z + Math.cos(moveYaw) * d;
+        const px = bot.x + dsin(moveYaw) * d;
+        const pz = bot.z + dcos(moveYaw) * d;
         const below = this.map.getFloorBelowY(px, bot.y + 1.0, pz);
         if (ref - below > BOT_MAX_VOLUNTARY_DROP_M && getWaterDepthAt(this.map, px, pz) <= SWIM_CONFIG.swimDepth) {
           moveSpeed = 0;
@@ -1034,8 +1035,8 @@ export const botsMethods = {
     stepCharacterPhysics(
       this.map,
       bot,
-      Math.sin(moveYaw) * moveSpeed,
-      Math.cos(moveYaw) * moveSpeed,
+      dsin(moveYaw) * moveSpeed,
+      dcos(moveYaw) * moveSpeed,
       dt,
       botInSwimWater ? 0 : 22,
       PLAYER_RADIUS,
@@ -1077,7 +1078,7 @@ export const botsMethods = {
     this.maybeThrowBotGrenade(bot, nearestEnemy, nearestEnemyDist, diffCfg, now, botInSwimWater);
 
     if (nearestEnemy && bot.alive && !botInSwimWater && !bot.isSwimming && bot.healingUntil <= now) {
-      bot.yaw = Math.atan2(nearestEnemy.x - bot.x, nearestEnemy.z - bot.z);
+      bot.yaw = datan2(nearestEnemy.x - bot.x, nearestEnemy.z - bot.z);
       const reacted = now - ai.spottedSince >= diffCfg.reactionMs;
       const pauseOver = now >= ai.nextBurstAllowedAt;
 

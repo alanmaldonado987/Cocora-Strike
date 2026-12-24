@@ -1,12 +1,14 @@
 // tools/rust/hornearProto.mjs
 // Hornea a Rust las columnas de las cuatro tablas binarias del world_tick (shared/snapshotBinary.js, en el orden de
-// los campos de shared/snapshotCodec.js), que lee rust/cocora-proto. Ver docs/MIGRACION_RUST.md.
+// los campos de shared/snapshotCodec.js), los nombres de esos campos y cada cuánto viaja cada cosa, que usan
+// rust/cocora-proto y la sala. Ver docs/MIGRACION_RUST.md.
 //
 //   node tools/rust/hornearProto.mjs              escribe rust/cocora-proto/src/columnas_datos.rs
 //   node tools/rust/hornearProto.mjs --comprobar  no escribe: sale con código 1 si no está al día
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import * as codec from '../../shared/snapshotCodec.js';
 import { TABLAS } from './huellaProto.mjs';
 
 const DESTINO = fileURLToPath(new URL('../../rust/cocora-proto/src/columnas_datos.rs', import.meta.url));
@@ -17,7 +19,8 @@ function columna(col) {
     if (!Number.isInteger(col.scale) || col.scale <= 0) throw new Error(`escala no válida: ${col.scale}`);
     return `Columna::I32 { escala: ${col.scale}.0 }`;
   }
-  const variante = { u8: 'U8', u16: 'U16', str: 'Texto', prefixed: 'Prefijo' }[col.type];
+  if (col.type === 'prefixed') return `Columna::Prefijo { prefijo: "${col.prefix}" }`;
+  const variante = { u8: 'U8', u16: 'U16', str: 'Texto' }[col.type];
   if (!variante) throw new Error(`tipo de columna sin puerto en Rust: ${col.type}`);
   return `Columna::${variante}`;
 }
@@ -40,6 +43,12 @@ use crate::Columna;
         .join('')}];\n`
     );
   }
+  const nombres = (nombre, origen, campos) =>
+    partes.push(`\n/// \`${origen}\`\npub const ${nombre}: [&str; ${campos.length}] = [\n${campos.map((k) => `    "${k}",\n`).join('')}];\n`);
+  nombres('CAMPOS_CALIENTES', 'PLAYER_HOT_FIELDS', codec.PLAYER_HOT_FIELDS);
+  nombres('CAMPOS_FRIOS', 'PLAYER_COLD_FIELDS', codec.PLAYER_COLD_FIELDS);
+  nombres('CAMPOS_PRIVADOS', 'PLAYER_PRIVATE_FIELDS', codec.PLAYER_PRIVATE_FIELDS);
+  for (const k of ['KEYFRAME_TICKS', 'WILDLIFE_EVERY_TICKS', 'STORM_EVERY_TICKS']) partes.push(`\n/// \`${k}\`\npub const ${k}: u32 = ${codec[k]};\n`);
   return partes.join('');
 }
 

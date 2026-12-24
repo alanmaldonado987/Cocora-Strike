@@ -32,7 +32,7 @@ const MIN_FPS_SHARE = 0.95;
 const MEASURED = ['wasm', 'sombra'];
 /** Los mapas de las 5 partidas (docs/PRUEBA_LAN_RUST.md): Correcciones los pide todos y se avisa a quién le falta alguno. */
 const SESSION_MAPS = ['cocora', 'malecon_rio', 'pueblo_atomico', 'carguero'];
-const COLUMNS = ['minutos', 'pasos', 'fallbacks', 'fallas', 'distintos', 'protoTablas', 'protoDistintos', 'correcciones', 'fpsP5'];
+const COLUMNS = ['minutos', 'pasos', 'fallbacks', 'fallas', 'distintos', 'protoTablas', 'protoDistintos', 'correcciones', 'pingP50', 'pingP99', 'fpsP5'];
 /** Letras que se muestran del mensaje de un aviso. */
 const MAX_MESSAGE = 120;
 const USAGE = [
@@ -317,6 +317,23 @@ function table(reports) {
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 /**
+ * El ping y las correcciones de cada mapa, con los dos modos juntos: no deciden nada aquí. En la sesión cada mapa se juega en
+ * un solo servidor, y así se comparan el de Node y el de Rust.
+ * @param {Report[]} reports
+ */
+function describeMaps(reports) {
+  const maps = [...new Set(reports.map((r) => r.fields.mapa).filter(Boolean))];
+  return ['Por mapa (medianas):', ...maps.map((map) => {
+    const lines = reports.filter((r) => r.fields.mapa === map);
+    const [p50, p99] = ['pingP50', 'pingP99'].map((key) => lines.map((r) => num(r, key)).filter((n) => n !== null));
+    const ping = p50.length && p99.length ? `ping ${round2(median(p50))} ms, p99 ${round2(median(p99))} ms` : 'sin ping';
+    const { people, minutes, median: perMinute } = measureCorrections(lines);
+    const amount = `(${plural(people, 'persona', 'personas')}, ${round2(minutes)} min)`;
+    return `  ${map}: ${ping}; ${perMinute === null ? 'sin' : decimal(perMinute)} correcciones por minuto ${amount}`;
+  })];
+}
+
+/**
  * La prueba de FPS de una persona: su última línea `js` contra su última `wasm`, en calidad baja y en el mismo mapa.
  * @param {Report[]} reports
  * @param {string} name
@@ -458,7 +475,9 @@ export function runReports(args, readText) {
     ...describePicked(plural(explained.size, 'cierre de golpe explicado', 'cierres de golpe explicados'), explained),
     '',
     ...corrections.lines,
-    ...describePicked(`${plural(cut.size, 'línea apartada', 'líneas apartadas')} por corte de conexión`, cut)
+    ...describePicked(`${plural(cut.size, 'línea apartada', 'líneas apartadas')} por corte de conexión`, cut),
+    '',
+    ...describeMaps(measured.filter((r) => !cut.has(r)))
   ];
   return { code: prediction.ok && corrections.ok ? 0 : 1, output: output.join('\n') };
 }

@@ -1,0 +1,17 @@
+[package]
+name = "cocora-rayos"
+version = "0.1.0"
+description = "Mundo de Rapier de un mapa de CocoraStrike y sus rayos, iguales a shared/physics/rapierWorld.js (solo nativo)"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cocora-map = { path = "../cocora-map" }
+cocora-rules = { path = "../cocora-rules" }
+cocora-sim = { path = "../cocora-sim" }
+# La misma versión que cocora-rapier-paridad y que el WASM de @dimforge/rapier3d-deterministic-compat 0.21.0
+rapier3d = { version = "=0.36.1", features = ["enhanced-determinism"] }
+
+[dev-dependencies]
+cocora-math = { path = "../cocora-math" }

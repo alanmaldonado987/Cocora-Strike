@@ -1,7 +1,13 @@
 [package]
 name = "cocora-proto"
 version = "0.1.0"
-description = "Protocolo de CocoraStrike en Rust: lee las tablas binarias del world_tick como shared/snapshotBinary.js"
+description = "Protocolo de CocoraStrike en Rust: lee y escribe las tablas binarias del world_tick como shared/snapshotBinary.js"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+
+[dependencies]
+cocora-math = { path = "../cocora-math" }
+
+[dev-dependencies]
+serde_json = { version = "1", features = ["float_roundtrip"] }

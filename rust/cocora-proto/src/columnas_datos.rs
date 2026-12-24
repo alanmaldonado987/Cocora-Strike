@@ -39,7 +39,7 @@ pub const JUGADORES: [Columna; 27] = [
 
 /// `WILDLIFE_COLUMNS`
 pub const FAUNA: [Columna; 11] = [
-    Columna::Prefijo, // id
+    Columna::Prefijo { prefijo: "animal_" }, // id
     Columna::Texto, // species
     Columna::I32 { escala: 100.0 }, // x
     Columna::I32 { escala: 100.0 }, // y
@@ -54,7 +54,7 @@ pub const FAUNA: [Columna; 11] = [
 
 /// `VEHICLE_COLUMNS`
 pub const VEHICULOS: [Columna; 17] = [
-    Columna::Prefijo, // id
+    Columna::Prefijo { prefijo: "veh_" }, // id
     Columna::Texto, // type
     Columna::I32 { escala: 1000.0 }, // x
     Columna::I32 { escala: 1000.0 }, // y
@@ -75,7 +75,7 @@ pub const VEHICULOS: [Columna; 17] = [
 
 /// `DRONE_COLUMNS`
 pub const DRONES: [Columna; 8] = [
-    Columna::Prefijo, // id
+    Columna::Prefijo { prefijo: "drone_" }, // id
     Columna::I32 { escala: 100.0 }, // x
     Columna::I32 { escala: 100.0 }, // y
     Columna::I32 { escala: 100.0 }, // z
@@ -84,3 +84,82 @@ pub const DRONES: [Columna; 8] = [
     Columna::U16, // hp
     Columna::I32 { escala: 1000.0 }, // aimYaw
 ];
+
+/// `PLAYER_HOT_FIELDS`
+pub const CAMPOS_CALIENTES: [&str; 27] = [
+    "x",
+    "y",
+    "z",
+    "vx",
+    "vy",
+    "vz",
+    "yaw",
+    "pitch",
+    "state",
+    "moveMode",
+    "alive",
+    "hp",
+    "onGround",
+    "animWalk",
+    "isSliding",
+    "isCrouching",
+    "isSwimming",
+    "equipped",
+    "mag",
+    "lastSeq",
+    "cabinProgress",
+    "reloading",
+    "isHealing",
+    "breath",
+    "kills",
+    "ads",
+    "cover",
+];
+
+/// `PLAYER_COLD_FIELDS`
+pub const CAMPOS_FRIOS: [&str; 25] = [
+    "name",
+    "isBot",
+    "colorIdx",
+    "seatIndex",
+    "maxHp",
+    "jumpAltitude",
+    "reserveAmmo",
+    "medkits",
+    "bandages",
+    "healingItem",
+    "unlockedWeapons",
+    "weaponSkins",
+    "throwables",
+    "character",
+    "team",
+    "parachute",
+    "reviving",
+    "vehicleId",
+    "seat",
+    "armor",
+    "shield",
+    "emote",
+    "drone",
+    "healEnd",
+    "downed",
+];
+
+/// `PLAYER_PRIVATE_FIELDS`
+pub const CAMPOS_PRIVADOS: [&str; 6] = [
+    "reserveAmmo",
+    "medkits",
+    "bandages",
+    "throwables",
+    "attachments",
+    "primaries",
+];
+
+/// `KEYFRAME_TICKS`
+pub const KEYFRAME_TICKS: u32 = 200;
+
+/// `WILDLIFE_EVERY_TICKS`
+pub const WILDLIFE_EVERY_TICKS: u32 = 4;
+
+/// `STORM_EVERY_TICKS`
+pub const STORM_EVERY_TICKS: u32 = 5;

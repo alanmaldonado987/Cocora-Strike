@@ -4,12 +4,13 @@
 use crate::colision::o_cero;
 use crate::config_datos::{
     cover_config as cfg, cover_in, cover_mode, cover_peek, player_input_buttons as bt,
-    player_state, PLAYER_RADIUS,
+    player_state, PLAYER_CROUCH_EYE_HEIGHT, PLAYER_CROUCH_HEIGHT, PLAYER_HEIGHT, PLAYER_RADIUS,
 };
 use crate::estado::EstadoJugador;
 use crate::mapa::MapaFisico;
 use cocora_map::espacial::{Colisionador, Forma, IndiceColisiones};
 use cocora_math::js;
+use std::f64::consts::PI;
 
 /// `createCoverHit()`: lo que devuelve `detectCover`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -20,6 +21,25 @@ pub struct Cobertura {
     pub top: f64,
     pub side: f64,
     pub dist: f64,
+}
+
+/// `packCover(p)`: la cobertura en un entero de 16 bits: modo, asomarse, lado y el ángulo de la normal.
+pub fn empacar_cobertura(e: &EstadoJugador) -> f64 {
+    if e.cover_mode.is_nan() || e.cover_mode <= 0.0 {
+        return 0.0;
+    }
+    let ang = js::atan2(o_cero(e.cover_nx), o_cero(e.cover_nz));
+    let a8 = js::to_int32(js::round(((ang + PI) / (2.0 * PI)) * 256.0)) & 255;
+    let lado = if e.cover_side > 0.0 {
+        1
+    } else if e.cover_side < 0.0 {
+        2
+    } else {
+        0
+    };
+    let modo = js::to_int32(e.cover_mode) & 3;
+    let asoma = (js::to_int32(e.cover_peek) & 3) << 2;
+    f64::from(modo | asoma | (lado << 4) | (a8 << 6))
 }
 
 /// `x` como condición de JS (0 y NaN son falsos).
@@ -337,4 +357,72 @@ pub fn paso_cobertura(e: &mut EstadoJugador, bits: u32, m: &mut dyn MapaFisico) 
         e.vx *= k;
         e.vz *= k;
     }
+}
+
+/// `coverHitHeight(p)`: alto de la caja de impacto con cobertura; `None`, la de siempre.
+pub fn alto_impacto(e: &EstadoJugador) -> Option<f64> {
+    if e.cover_mode != cover_mode::LOW {
+        return None;
+    }
+    let top = if verdad(e.cover_top) {
+        e.cover_top
+    } else {
+        1.0
+    };
+    Some(if e.cover_peek == cover_peek::OVER {
+        js::min(
+            PLAYER_HEIGHT,
+            js::max(PLAYER_CROUCH_HEIGHT, top + cfg::PEEK_OVER_EXTRA),
+        )
+    } else {
+        // Agachado detrás: la cabeza queda a ras del obstáculo
+        js::max(cfg::HUNKER_MIN, js::min(PLAYER_CROUCH_HEIGHT, top - 0.06))
+    })
+}
+
+/// `coverEyeHeight(p)`: alto de los ojos con cobertura.
+pub fn alto_ojos(e: &EstadoJugador) -> Option<f64> {
+    let h = alto_impacto(e)?;
+    Some(if e.cover_peek == cover_peek::SIDE {
+        PLAYER_CROUCH_EYE_HEIGHT
+    } else {
+        h - 0.14
+    })
+}
+
+/// Lo que devuelve `coverPeekPart`: un cilindro desplazado `(dx, dz)` de los pies, de `min_y` a `max_y` sobre ellos.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ParteAsomada {
+    pub dx: f64,
+    pub dz: f64,
+    pub min_y: f64,
+    pub max_y: f64,
+    pub r: f64,
+}
+
+/// `coverPeekPart(p)`: la cabeza y el hombro que asoman por el lado de una esquina.
+pub fn parte_asomada(e: &EstadoJugador) -> Option<ParteAsomada> {
+    if e.cover_mode <= 0.0 || e.cover_peek != cover_peek::SIDE || !verdad(e.cover_side) {
+        return None;
+    }
+    let low = e.cover_mode == cover_mode::LOW;
+    let reach = if low {
+        cfg::SIDE_REACH
+    } else {
+        cfg::LEAN_REACH
+    };
+    let tx = o_cero(e.cover_nz) * e.cover_side;
+    let tz = -o_cero(e.cover_nx) * e.cover_side;
+    let top = if low || e.is_crouching {
+        PLAYER_CROUCH_HEIGHT
+    } else {
+        PLAYER_HEIGHT
+    };
+    Some(ParteAsomada {
+        dx: tx * reach,
+        dz: tz * reach,
+        min_y: top - cfg::PEEK_PART_HEIGHT,
+        max_y: top,
+        r: cfg::PEEK_RADIUS,
+    })
 }

@@ -5,9 +5,11 @@
 //
 // server/ se importa al grabar y no arriba: replayWithRust.mjs tiene que registrar antes su gancho de módulos.
 
+import { readFile } from 'node:fs/promises';
 import { clearTimeout } from 'node:timers';
+import { URL } from 'node:url';
 import { C2S } from '../../shared/protocol.js';
-import { PLAYER_INPUT_BUTTONS as B, PLAYER_STATE, SIM_DT, WATER_LEVEL, WORLD_HALF } from '../../shared/config.js';
+import { GAME_PHASE, PLAYER_INPUT_BUTTONS as B, PLAYER_STATE, SIM_DT, WATER_LEVEL, WORLD_HALF } from '../../shared/config.js';
 import { isScenarioMapId } from '../../shared/maps.js';
 import { BASCULE_CONTROL, BASCULE_PHASE, SOUTH_CANALS, corridorToWorldXZ, sampleRoadProfileCz } from '../../shared/map/maleconSouthLayout.js';
 import { FERRIS_RIDE, ferrisCabinBoardable, ferrisLocalToWorld, getFerrisCabinPose } from '../../shared/map/ferrisRide.js';
@@ -32,11 +34,6 @@ const SHIP_LANE_X = 13.2;
 /** Segundos que la cabina de la Luna del Río debe seguir abajo al subirse. */
 const FERRIS_VISIT_SEC = 9;
 
-const silentIo = () => {
-  const io = { emit() {}, to: () => io, except: () => io };
-  return io;
-};
-
 /**
  * @typedef {object} ScriptContext
  * @property {string} mapId
@@ -49,23 +46,43 @@ const silentIo = () => {
 /**
  * Graba una partida guionizada.
  * @param {string} dir
- * @param {{ mapId: string, ticks?: number, script?: (ctx: ScriptContext) => Generator<void, void, void> }} opts
+ * @param {{ mapId: string, ticks?: number, script?: (ctx: ScriptContext) => Generator<void, void, void>,
+ *   physics?: 'legacy' | 'rapier', seed?: number, navFrom?: number, burst?: number,
+ *   onEmit?: (tick: number, to: null | string[], ev: string, data: any) => void }} opts physics: rayos sin Rapier (rápido) o con él, como
+ *   en vivo; seed: azar de la sala; navFrom: tick desde el que los bots tienen malla de navegación (sin él, nunca);
+ *   burst: ticks seguidos en cada vuelta, como tras un atasco (el guion avanza una vez por vuelta y solo el último manda
+ *   instantánea); onEmit: cada aviso, como en replayRecording
  * @returns {Promise<string>} ruta de la grabación
  */
-export async function recordScriptedMatch(dir, { mapId, ticks = 800, script = tourScript() }) {
+export async function recordScriptedMatch(dir, { mapId, ticks = 800, script = tourScript(), physics = 'legacy', seed = 77, navFrom, burst = 1, onEmit }) {
   const { GameRoom } = await import('../../server/gameRoom.js');
   const { applyRoomInput } = await import('../../server/roomInputs.js');
   const { sanitizers } = await import('../../server/validation.js');
+  const { createReplayNav, offlineIo, replaySocket } = await import('../../tools/replay/replayMatch.mjs');
+  if (physics === 'rapier') {
+    const { initPhysicsEngine } = await import('../../shared/physics/rapierWorld.js');
+    await initPhysicsEngine({ loadAsset: (rel) => readFile(new URL(`../../client/assets/models/${rel}`, import.meta.url)) });
+  }
   let ms = 1_700_000_000_000;
-  const room = new GameRoom(silentIo(), { randomSeed: 77, clock: () => ms });
+  let done = 0;
+  const note = onEmit && ((to, ev, data) => onEmit(done + 1, to, ev, data));
+  const io = offlineIo(note);
+  const room = new GameRoom(io, { randomSeed: seed, clock: () => ms });
   clearTimeout(room.tickInterval);
-  room.startRecording(dir, { header: { physics: 'legacy', nav: false } });
+  // En vivo, el fallo de un bot se registra y la partida sigue; una partida de guion no debe tener ninguno
+  room.logTickError = (err) => {
+    throw err;
+  };
+  const hasNav = navFrom !== undefined;
+  const nav = hasNav ? await createReplayNav() : null;
+  if (nav) room.enableNavigation(nav);
+  room.startRecording(dir, { header: { physics, nav: hasNav } });
 
   const seqs = new Map();
   const send = (ev, id, data = null) => {
     const clean = sanitizers[ev] ? sanitizers[ev](data) : data;
     if (sanitizers[ev] && clean === null) throw new Error(`guion: mensaje inválido ${ev}`);
-    room.input(ev, id, clean, () => applyRoomInput(room, ev, id, clean));
+    room.input(ev, id, clean, () => applyRoomInput(room, ev, id, clean, replaySocket(id, note)));
   };
   const move = (id, { moveX = 0, moveZ = 0, yaw = 0, buttons = 0 } = {}) => {
     const steps = [];
@@ -78,10 +95,17 @@ export async function recordScriptedMatch(dir, { mapId, ticks = 800, script = to
   };
 
   const run = script({ mapId, room, send, move });
-  for (let i = 0; i < ticks; i++) {
-    ms += TICK_MS;
-    run.next();
-    room.tick();
+  try {
+    for (let i = 0; i < ticks; i++) {
+      ms += TICK_MS;
+      if (i % burst === 0) run.next();
+      room._emitWorldTick = i % burst === burst - 1;
+      await nav?.deliver(room, room.phase === GAME_PHASE.PLAYING && i + 1 >= navFrom);
+      room.tick();
+      done++;
+    }
+  } finally {
+    nav?.dispose();
   }
   const file = await room.stopRecording();
   if (!file) throw new Error('la grabación falló');

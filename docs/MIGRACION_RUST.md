@@ -2,7 +2,7 @@
 
 17 de diciembre de 2026 · Dairo Carrasquilla · Documento vivo: https://claude.ai/artifact/DUNrDjnRSUs4uELK3D4w8C
 
-**Estado (22-12-2026):** fase 0 terminada (código en `dev-dairo`, commit `9ee1f16`); falta su prueba de salida con las 5 partidas grabadas en la LAN. Fase 1a (riesgos y matemáticas) hecha: Rapier nativo da los mismos rayos que el WASM del juego, así que el servidor de Node sigue en JavaScript hasta la fase 2. Como `sin`, `cos`, `pow` y `atan2` de V8 no se pueden reproducir con `libm`, `shared/` usa desde el 19-12 sus propias versiones (`shared/detMath.js`, opción B en «Fase 1a»), iguales bit a bit a las de Rust. Fase 1b (terreno base del Valle) hecha el 19-12: `rust/cocora-map` genera la misma malla que Node en cinco semillas, 3 veces más rápido. Fase 1c-1 (estructuras del Valle) hecha el 19-12: cuevas, puentes, plaza, edificaciones de época, casas destructibles, colisiones, botín y `getGroundHeightAt` iguales bit a bit en cinco semillas. Fase 1c-2 (props y mapa armado) hecha el 19-12: el mapa completo del Valle tiene el mismo hash que `generateMap(seed, 'cocora')` en cinco semillas, contando 3.500 respuestas de sus consultas; con eso la fase 1c queda cerrada. Fase 1d-1 (escenarios pequeños) hecha el 19-12: Pueblo atómico y Carguero tienen el mismo hash que `generateMap` en cinco semillas. La 1d-2 (Malecón) se partió en tres; la 1d-2a (datos del Malecón y sectores Central y Norte) quedó hecha el 20-12: `generateMaleconMap` de los dos sectores tiene el mismo hash en cinco semillas, contando el reloj de la Luna del Río y del carrusel. La 1d-2b (Zona Sur) se partió en dos, y las dos quedaron hechas el 20-12: la 1d-2b-1 (trazado y suelo) y la 1d-2b-2 (colisionadores y piezas móviles). Con ellas, `generateMaleconMap(seed, 'malecon_sur')` tiene el mismo hash en cinco semillas, contando el reloj del parque y la secuencia del puente levadizo. La 1d-2c (mapa unido) también se partió en dos, y las dos quedaron hechas el 20-12: la 1d-2c-1 (datos y piezas del mapa unido que se calculan sin armarlo) y la 1d-2c-2 (el ensamblado). Con ellas, `generateMap(seed, 'malecon_rio')` tiene el mismo hash en cinco semillas, contando sus 3.391 consultas, y la fase 1d queda cerrada: todos los mapas de `generateMap` tienen puerto. La 1e (`cocora-sim`) se partió en dos. La 1e-1 (movimiento a pie) quedó hecha el 20-12: `paso_jugador` da, paso a paso, el mismo estado y los mismos eventos que `stepPlayer` en 10.000 pasos por mapa, en los cuatro mapas jugables, entre 2 y 5 veces más rápido. La 1e-2 (vehículos y Luna del Río) quedó hecha el 20-12: `stepVehicle` (con el helicóptero) y `stepPlayer` al volante, de pasajero, saltando carros y en la rueda dan lo mismo paso a paso en los cuatro mapas, unas 2 veces más rápido; con ella `stepPlayer` queda completo en Rust. La 1f (predicción del cliente con el WASM y decodificador de `cocora-proto`) se partió en dos. La 1f-1 quedó hecha el 22-12: con `?simwasm` el cliente predice y re-simula con `paso_jugador` compilado a WASM, sin pérdida de FPS en calidad baja y sin más correcciones que en JS en el Valle y el Malecón (contadas antes de acotar `syncMap`; después no se contaron); falta la sesión en la LAN con `?simwasm=sombra`. La 1f-2 (decodificador) tiene el código hecho el 22-12: `cocora-proto` lee las cuatro tablas binarias del `world_tick` igual que JS y el cliente la usa con `?protowasm`, apagado por defecto porque no da FPS. También quedaron listas las herramientas del cierre (`npm run repetir:rust` y el informe de cada jugador). **La fase 1 sigue abierta**: falta la sesión en la LAN ([PRUEBA_LAN_RUST.md](PRUEBA_LAN_RUST.md)) y llenar la tabla de «Cierre de la fase 1».
+**Estado (24-12-2026):** fase 0 terminada (código en `dev-dairo`, commit `9ee1f16`); falta su prueba de salida con las 5 partidas grabadas en la LAN. Fase 1a (riesgos y matemáticas) hecha: Rapier nativo da los mismos rayos que el WASM del juego, así que el servidor de Node sigue en JavaScript hasta la fase 2. Como `sin`, `cos`, `pow` y `atan2` de V8 no se pueden reproducir con `libm`, `shared/` usa desde el 19-12 sus propias versiones (`shared/detMath.js`, opción B en «Fase 1a»), iguales bit a bit a las de Rust. Fase 1b (terreno base del Valle) hecha el 19-12: `rust/cocora-map` genera la misma malla que Node en cinco semillas, 3 veces más rápido. Fase 1c-1 (estructuras del Valle) hecha el 19-12: cuevas, puentes, plaza, edificaciones de época, casas destructibles, colisiones, botín y `getGroundHeightAt` iguales bit a bit en cinco semillas. Fase 1c-2 (props y mapa armado) hecha el 19-12: el mapa completo del Valle tiene el mismo hash que `generateMap(seed, 'cocora')` en cinco semillas, contando 3.500 respuestas de sus consultas; con eso la fase 1c queda cerrada. Fase 1d-1 (escenarios pequeños) hecha el 19-12: Pueblo atómico y Carguero tienen el mismo hash que `generateMap` en cinco semillas. La 1d-2 (Malecón) se partió en tres; la 1d-2a (datos del Malecón y sectores Central y Norte) quedó hecha el 20-12: `generateMaleconMap` de los dos sectores tiene el mismo hash en cinco semillas, contando el reloj de la Luna del Río y del carrusel. La 1d-2b (Zona Sur) se partió en dos, y las dos quedaron hechas el 20-12: la 1d-2b-1 (trazado y suelo) y la 1d-2b-2 (colisionadores y piezas móviles). Con ellas, `generateMaleconMap(seed, 'malecon_sur')` tiene el mismo hash en cinco semillas, contando el reloj del parque y la secuencia del puente levadizo. La 1d-2c (mapa unido) también se partió en dos, y las dos quedaron hechas el 20-12: la 1d-2c-1 (datos y piezas del mapa unido que se calculan sin armarlo) y la 1d-2c-2 (el ensamblado). Con ellas, `generateMap(seed, 'malecon_rio')` tiene el mismo hash en cinco semillas, contando sus 3.391 consultas, y la fase 1d queda cerrada: todos los mapas de `generateMap` tienen puerto. La 1e (`cocora-sim`) se partió en dos. La 1e-1 (movimiento a pie) quedó hecha el 20-12: `paso_jugador` da, paso a paso, el mismo estado y los mismos eventos que `stepPlayer` en 10.000 pasos por mapa, en los cuatro mapas jugables, entre 2 y 5 veces más rápido. La 1e-2 (vehículos y Luna del Río) quedó hecha el 20-12: `stepVehicle` (con el helicóptero) y `stepPlayer` al volante, de pasajero, saltando carros y en la rueda dan lo mismo paso a paso en los cuatro mapas, unas 2 veces más rápido; con ella `stepPlayer` queda completo en Rust. La 1f (predicción del cliente con el WASM y decodificador de `cocora-proto`) se partió en dos. La 1f-1 quedó hecha el 22-12: con `?simwasm` el cliente predice y re-simula con `paso_jugador` compilado a WASM, sin pérdida de FPS en calidad baja y sin más correcciones que en JS en el Valle y el Malecón (contadas antes de acotar `syncMap`; después no se contaron); falta la sesión en la LAN con `?simwasm=sombra`. La 1f-2 (decodificador) tiene el código hecho el 22-12: `cocora-proto` lee las cuatro tablas binarias del `world_tick` igual que JS y el cliente la usa con `?protowasm`, apagado por defecto porque no da FPS. También quedaron listas las herramientas del cierre (`npm run repetir:rust` y el informe de cada jugador). **La fase 1 sigue abierta**: falta la sesión en la LAN ([PRUEBA_LAN_RUST.md](PRUEBA_LAN_RUST.md)) y llenar la tabla de «Cierre de la fase 1». La fase 2 se partió en 2a–2f y empezó sin esperar la sesión, por decisión del usuario. La 2a quedó hecha el 24-12: la rama está unida con `main`, las grabaciones guardan más estado, y Socket.IO y Recast funcionan en Rust (Recast, igual bit a bit). La 2b también quedó hecha el 24-12: las reglas de combate, el inventario y los modos están en `cocora-rules`, y los rayos contra el mapa en `cocora-rayos`, iguales bit a bit. La 2c (la sala), la 2d (los bots a pie) y la 2e (el servidor con red) quedaron hechas el mismo día: `cocora-server` abre el juego en el navegador y se juega Resurgimiento con bots en los dos escenarios. La 2f tiene el código hecho el mismo día (registro en `logs/`, sala llena, red mala y una hora seguida). **La fase 2 sigue abierta**: falta la sesión en la LAN, que cierra también la fase 1.
 
 ## Fases atendidas
 
@@ -406,6 +406,285 @@ Plan: [docs/superpowers/plans/2026-12-22-fase1-cierre.md](superpowers/plans/2026
 
 **Probado antes de la sesión (22-12-2026):** dos grabaciones de un servidor real con 7 clientes automáticos (no personas), 46.304 y 32.805 pasos en 5 mapas, con 10 reconexiones, pasajero, carrusel y malla de bots: 0 diferencias en WASM y en nativo. Repetirlas tardó 53 s y 22 s y usó unos 960 MB de memoria. **Sin probar:** personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas.
 
+### Fase 2a · Unión con `main`, grabaciones con más estado y riesgos — 24-12-2026
+
+Plan: [docs/superpowers/plans/2026-12-24-fase2a-union-y-riesgos.md](superpowers/plans/2026-12-24-fase2a-union-y-riesgos.md). La fase 2 empezó sin la sesión en la LAN, por decisión del usuario; la tabla de «Cierre de la fase 1» sigue pendiente. Se dividió así:
+
+| Fase | Qué se hace | Termina cuando |
+| --- | --- | --- |
+| 2a | Unir `main`, grabar más estado, probar Socket.IO y Recast | Hecha: los dos riesgos tienen respuesta medida |
+| 2b | `cocora-rules` y reglas de combate sin sala, con los rayos contra el mapa | Hecha: vectores iguales bit a bit |
+| 2c | La sala sin red, con Resurgimiento | Hecha: las partidas sin bots de pueblo y de carguero se repiten en Rust sin diferencias |
+| 2d | Bots a pie y su navegación ([plan](superpowers/plans/2026-12-24-fase2d-bots-a-pie.md)) | Hecha: las grabaciones con bots dan el mismo resumen y los mismos avisos en cada tick |
+| 2e | `cocora-server`: Socket.IO, sala de espera, validación, codificador del `world_tick` ([plan](superpowers/plans/2026-12-24-fase2e-servidor-con-red.md)) | Hecha: el cliente de hoy juega Resurgimiento contra Rust sin cambios |
+| 2f | Las 5 grabaciones, carga y sesión en la LAN ([plan](superpowers/plans/2026-12-24-fase2f-carga-y-sesion.md)) | Código hecho; falta la sesión y la tabla de salida de la fase 2 |
+
+Los bots a pie pasan de la fase 3 a la 2: Resurgimiento rellena con ellos los huecos, así que sin ellos no se repiten sus grabaciones.
+
+**Grabaciones (versión 2).** El resumen de cada tick cubre además munición, puertas, vidrios, contenedores, balas, proyectiles, zonas y marcador, con los bits exactos de cada número (`server/recording/stateDigest.js`). Con 30 jugadores tarda 0,31–0,35 ms de mediana y 0,81 ms en el p99. Las grabaciones de la versión 1 ya no se aceptan (código 2). `npm run repetir -- <archivo> --traza <tick>` escribe el estado completo de un tick, para buscar qué cambió.
+
+**Riesgo 1, Socket.IO en Rust: pasa.** El cliente que descarga el navegador (`socket.io/client-dist`) habla con `rust/cocora-server` sin tocar `client/`, por WebSocket y por sondeo: conectar, eventos en los dos sentidos, respuestas, binarios, orden, reconexión y un cliente que deja de leer 10 s (`test/rustSocket.test.js`). El crate es solo la prueba: escucha en `127.0.0.1` y no tiene juego. Lo que hay que respetar en la 2e, con `socketioxide` 0.19.2:
+
+- **La conexión se cierra si la cola de envío está llena cuando toca el latido.** En Node, no. Por eso la cola es grande (4.096) y los `world_tick` se frenan antes: `red.rs` mira si la conexión TCP acepta datos (`Compuerta`), salta ticks y al volver manda un fotograma clave. Una conexión por sondeo no tiene ese freno; la corta el latido a los 30 s.
+- **Un manejador `async` desordena los mensajes,** porque la librería abre una tarea por mensaje. El trabajo se hace en el cierre, sin `async`, y se devuelve `std::future::ready(())`.
+- **`serde_json` necesita `float_roundtrip`.** Sin ella lee algunos decimales con el último bit cambiado, y las entradas dejarían de ser iguales a las de Node.
+- El CORS que Node abre a cualquier origen queda cerrado a propósito («Fase 2f»); solo lo necesita el sondeo desde otra página.
+
+**Riesgo 2, Recast en Rust: pasa, con Recast nativo.** `rust/cocora-recast-paridad` compila el mismo C++ que trae `@recast-navigation/wasm` 0.44.0 y da lo mismo bit a bit: la malla exportada entera, 500 rutas y 2.000 pasos de 14 bots, en los cuatro mapas jugables (siete escenas). Desde la 2d ese C++ vive en `rust/cocora-bots`, que lo usa en la partida, y el crate de paridad solo lo compara. En el barco y en el Valle hay bots que cambian de piso. No hizo falta probar el WASM con `wasmtime`.
+
+| Mapa | Malla en Node | Malla en Rust | Multitud por tick en Node | En Rust |
+| --- | --- | --- | --- | --- |
+| Carguero | 0,23 s | 0,20 s | 0,033 ms | 0,030 ms |
+| Pueblo atómico | 1,2 s | 1,0 s | 0,025 ms | 0,021 ms |
+| Valle | 3,5 s | 2,6 s | 0,043 ms | 0,034 ms |
+| Malecón | 4,2 s | 3,2 s | 0,040 ms | 0,034 ms |
+
+- **El orden de los empates importa.** El `qsort` de cada sistema los ordena distinto y cambia la malla: el crate usa el de musl, que es el que lleva el WASM. También usa el seno, el coseno y el `atan2` de musl (crate `libm`); en Windows dan igual con los del sistema, pero no hay garantía en otros.
+- **Por eso no sirve `recastnavigation-sys`:** trae otro commit de Recast y usa las funciones del sistema.
+- **Sin comprobar:** Linux. Lo dirá el CI, que corre la escena pequeña.
+
+**Decisión para la 2d:** Recast nativo, y las grabaciones con bots deben dar el mismo resumen en cada tick (no el margen del 5 %).
+
+```bash
+node tools/rust/escenaRecast.mjs carguero      # también pueblo_atomico, cocora y malecon_rio
+cargo run --release --manifest-path rust/Cargo.toml -p cocora-recast-paridad -- rust/cocora-recast-paridad/escenas/carguero.bin.gz
+```
+
+### Fase 2b · Reglas de combate sin sala — 24-12-2026
+
+Plan: [docs/superpowers/plans/2026-12-24-fase2b-reglas-de-combate.md](superpowers/plans/2026-12-24-fase2b-reglas-de-combate.md). Las reglas de `shared/` que va a usar la sala de la 2c ya están en Rust y dan lo mismo bit a bit que Node. El juego no cambia: nadie las llama todavía.
+
+| Crate | Qué lleva |
+| --- | --- |
+| `cocora-rayos` | `MundoRayos`: el mundo de Rapier de un mapa armado en Rust (terreno, cajas y cilindros), con puertas, vidrios y contenedores que cambian. `Campo` junta el mapa y su mundo. Solo nativo |
+| `cocora-rules` | Datos de armas, explosivos y botín (horneados), disparo, balas en vuelo, impactos, chaleco y escudo, granadas, cohetes, explosivos colocados, inventario, cajas, recarga, Equipos, Resurgimiento y revivir. Sin Rapier: pide los rayos por los traits `Rayos` y `MapaConRayos`, y compila a WASM |
+
+| Qué se comparó con Node | Casos |
+| --- | --- |
+| Rayos y visión en Pueblo atómico y Carguero, también con puertas abiertas, vidrios rotos y contenedores caídos | 18.031 líneas |
+| Disparo; impactos, chaleco y escudo | 5.197; 8.360 |
+| Balas: el pool completo, con perforaciones y el pool lleno | 4.606 |
+| Granadas seguidas paso a paso hasta 6 s en los dos mapas | 440 lanzamientos |
+| Cohetes, mecha y explosivos colocados | 2.927 |
+| Inventario y cajas: 2.000 secuencias de 12 acciones; recargas, miras y variantes | 2.882 |
+| Configuraciones válidas y rotas, tormentas completas a 20 Hz, bandos, reapariciones y revivir | 5.040 |
+
+En cada módulo se cambió una cifra a propósito, y la prueba la detectó.
+
+**Lo que hay que saber para la 2c:**
+
+- **Una sola semilla para los rayos.** Los colisionadores de los dos escenarios son los mismos en las cinco semillas de siempre.
+- **`['2v2']` en la configuración.** `Object.hasOwn` vuelve texto lo que recibe, así que JS acepta `['2v2']` como tamaño y deja el arreglo en la configuración. Rust deja `'2v2'`. El juego hace lo mismo con los dos.
+- **La variante de un arma en la caja** puede ser `null` o faltar en JS; en Rust las dos son `None`. Al escribir el mensaje hay que decidir cuál va.
+- **`serde_json` sin `float_roundtrip`** basta en `cocora-rules`: ahí solo llegan configuraciones, con números cortos. La sala la necesita desde la 2c, para las entradas de las grabaciones.
+- **El seno y el coseno de `server/`.** `Math.sin` y `Math.cos` de Node 24 difieren de `dsin` y `dcos` en el último bit en cerca de 1 de cada 100 valores (17.551 y 18.964 de 2.000.000). `shared/` ya usa los de `detMath.js`; `server/` todavía no, y sin eso una grabación no se puede repetir en Rust. Es la primera tarea de la 2c.
+
+No entra: lo que solo usa el cliente, Carrera de armas, los drones, el paquete aéreo y las edificaciones de malla del Valle y el Malecón (fase 3), ni la limpieza de lo demás que llega por red (2e).
+
+```bash
+node tools/rust/hornearReglas.mjs              # datos de cocora-rules (--comprobar)
+node tools/rust/vectoresReglas.mjs --traza     # o un modo: rayos, disparo, impacto, balas, lanzables, inventario, modos
+cargo test --manifest-path rust/Cargo.toml -p cocora-rules -p cocora-rayos
+```
+
+### Fase 2c · La sala sin red, con Resurgimiento — 24-12-2026
+
+Plan: [docs/superpowers/plans/2026-12-24-fase2c-sala-sin-red.md](superpowers/plans/2026-12-24-fase2c-sala-sin-red.md). `rust/cocora-sala` juega partidas de Resurgimiento sin bots ni red. Recibe las entradas de una grabación de Node y llega al mismo estado en cada tick, con los mismos avisos a los clientes. El juego sigue corriendo en Node.
+
+| Guion, en Pueblo atómico y Carguero | Qué cubre | Ticks por mapa |
+| --- | --- | --- |
+| `quietos` | Entrar, elegir bando, empezar con tres configuraciones de armas | 120 |
+| `paseo` | Posturas, saltos, trepar, caídas, empujones, gestos y red mala | 1.200 |
+| `saqueo` | Regalos, botín, soltar, puertas, vidrios, curas | 3.200 |
+| `duelo` y `escopetazo` | Las 17 armas de bala y el machete, zonas del cuerpo, chaleco, escudo, muertes, cajas y reapariciones | 3.600 |
+| `estallidos` | Todos los lanzables, cohetes, Javelin, Claymore, C4 y pilas de contenedores que caen | 2.400 |
+| `completa` | 5 minutos hasta el final, vuelta a la sala, otra partida en el otro mapa, gente que entra, sale, se cae y vuelve | 7.600 |
+| `azar` | Cuatro personas con mensajes de todo tipo, válidos y a destiempo, en 10 semillas | 12.000 |
+
+Además, `despedida` (solo en el Carguero): la bala de quien ya se fue sigue y pega.
+
+**Lo que tarda un tick** con cuatro o cinco personas y sin bots, en la partida `completa` (7.600 ticks, promedio). Los dos números cuentan las entradas y el tick, y no cuentan armar el `world_tick` ni el `self_state`, que Rust todavía no hace.
+
+| Mapa | Node | Rust |
+| --- | --- | --- |
+| Pueblo atómico | 0,09 ms | 0,03 ms |
+| Carguero | 0,13 ms | 0,045 ms |
+
+**Cambios en Node.** Solo dos: `server/` usa el seno, el coseno, `atan2` y `asin` de `shared/detMath.js` (ESLint lo exige en `server/gameRoom.js`, `server/room/` y `server/nav/`), y las grabaciones pasan a la versión 3, que también cuenta las peticiones de azar.
+
+**Lo que hay que saber para la 2d y la 2e:**
+
+- **Qué no se comparaba:** `world_tick`, `self_state`, `lobby_state` y `game_started`. Desde la 2e se comparan todos.
+- **El resumen de cada tick no trae las coordenadas del botín.** Las comprueban los avisos.
+- **Lo que esta sala no juega la detiene:** otro modo u otro mapa hacen que `repetir` salga con código 2 y diga qué fue. Los mensajes de vehículos, drones, atracciones, práctica y revivir se aceptan sin efecto, igual que en Node.
+- **Ticks atrasados.** Cuando el servidor corre varios ticks seguidos para ponerse al día, `syncPrimaries` (qué arma va en la tecla 3 y cuál en la 4) solo corre en el último. Resuelto en la 2e: la versión 4 de las grabaciones dice qué ticks mandaron instantánea.
+- **Portado sin una partida que lo pruebe:** nadar y ahogarse (ninguno de los dos mapas tiene agua donde se pueda nadar) y cambiar de arma por ranura al recoger (Resurgimiento no tiene el modo de armas del mapa). El sensor de la Claymore entre dos ticks solo lo prueban los vectores de la 2b.
+
+**Hallazgos en Node, portados igual y sin corregir:**
+
+- `containers_destroyed` manda a todos el contenido de los regalos sin abrir que estaban sobre la pila. Un cliente modificado podría leerlo.
+- Pedir una recarga, o disparar con el cargador vacío, justo en el tick en que termina la anterior la empieza de nuevo.
+
+```bash
+cargo build --release -p cocora-sala --manifest-path rust/Cargo.toml
+node --test test/salaRust.test.js test/salaRustPartidas.test.js     # se saltan sin el binario
+rust/target/release/repetir <archivo.cocorarec.gz> --traza <tick>   # una grabación; --avisos <archivo> escribe los avisos
+```
+
+### Fase 2d · Bots a pie — 24-12-2026
+
+Plan: [docs/superpowers/plans/2026-12-24-fase2d-bots-a-pie.md](superpowers/plans/2026-12-24-fase2d-bots-a-pie.md). La sala de Rust rellena los bandos con bots y repite esas partidas con el mismo estado y los mismos avisos en cada tick, sin margen. El juego sigue corriendo en Node.
+
+| Guion, en Pueblo atómico y Carguero | Qué cubre | Ticks por mapa |
+| --- | --- | --- |
+| `botsSinMalla` | Los bots andan con su esquiva local, rodean, saltan y recogen, con un arma y con todas | 3.200 |
+| `botsConMalla` | La malla llega a mitad de la partida; rutas, multitud, pisos y personas que estorban, en 3 semillas | 7.200 |
+| `botsEnPelea` | Ven, disparan, se cubren, se curan y usan el escudo, en las 3 dificultades | 7.200 |
+| `botsConExplosivos` | Granadas, cohetes, explosivos colocados, aturdimiento y contenedores que caen junto a un bot | 6.600 |
+| `botsSinRival` | Un bot sin nadie a quien buscar mientras el otro bando reaparece | 1.600 |
+| Bots que desisten | Dejan 25 s lo que no alcanzan y no encuentran dónde cubrirse; solo en el Carguero | 2.900 |
+| Una sola arma | Los 17 modos de arma, repartidos entre los dos mapas | 700 por arma |
+| `completa` con relleno | 5 minutos hasta el final y otra partida en el otro mapa, con otra malla | 7.600 |
+| `azar` con relleno | Mensajes de todo tipo con bots en la partida, en 10 semillas | 12.000 |
+
+**Cómo está hecho:**
+
+- **`rust/cocora-bots`:** la geometría, la malla, las rutas (`Navegacion`) y la multitud (`MultitudBots`), con el C++ de Recast.
+- **La IA** va en `cocora-sala` (`bots.rs`, `bots_ver.rs`, `bots_tacticas.rs`).
+- **La malla no se graba.** La grabación dice en qué tick estuvo lista y `repetir` la construye y la entrega en ese mismo tick.
+
+Milisegundos por tick, la partida completa con el bando relleno de bots en difícil, sin contar en Node lo que arma la red:
+
+| Mapa | Node | Rust |
+| --- | --- | --- |
+| Pueblo atómico | 0,24 ms | 0,06 ms |
+| Carguero | 0,31 ms | 0,10 ms |
+
+Construir la malla tarda casi lo mismo, porque es el mismo Recast: 1,2 s contra 0,96 s en el Pueblo y 0,19 s en los dos para el Carguero.
+
+**Lo que hay que saber:**
+
+- **`--traza` muestra la memoria de cada bot y su agente,** en los dos lados. No entra en el resumen de cada tick: un bot que decide mal puede tardar segundos en notarse en su posición.
+- **Un error dentro de la IA de un bot detiene `repetir`.** En Node el servidor lo registra y sigue. Ninguna partida de prueba trajo uno.
+- **Los bots no suben a las pilas de contenedores,** así que el contenedor que cae se probó con un bot al lado, no encima.
+- **La M2 y el Javelin** solo llegan a un bot si una persona los suelta junto a uno que lleva la pistola.
+- **Probado solo con pruebas directas en Rust** (`bots.rs` y `bots_ver.rs`), porque ninguna partida llega ahí: soltar el lanzacohetes sin cohetes, no tirarle una Claymore a nadie, ir por lanzables o armas pesadas del suelo sin enemigos a la vista y no tirarse al vacío guiado por la multitud.
+- **Portado sin prueba que lo cubra,** porque en estos mapas y en este modo no puede pasar: esconderse en arbustos (no hay) y volver a la zona (en Resurgimiento no se cierra).
+- **No entran** los bots en vehículos, en el avión, en el agua ni en el Malecón: fase 3.
+
+```bash
+cargo build --release -p cocora-sala --manifest-path rust/Cargo.toml
+node --test test/salaRustBots.test.js test/salaRustBotsPartidas.test.js
+node tools/rust/vectoresNav.mjs --traza && cargo test -p cocora-bots --manifest-path rust/Cargo.toml
+```
+
+### Fase 2e · El servidor con red — 24-12-2026
+
+Plan: [docs/superpowers/plans/2026-12-24-fase2e-servidor-con-red.md](superpowers/plans/2026-12-24-fase2e-servidor-con-red.md). `cocora-server` abre el juego en el navegador y el cliente de hoy juega Resurgimiento contra él, sin cambios, en Pueblo atómico y Carguero, con bots. `npm start` sigue siendo Node, y es el que se usa para jugar con gente.
+
+```powershell
+cargo build --release -p cocora-server --manifest-path rust/Cargo.toml
+rust\target\release\cocora-server.exe
+```
+
+Abre en http://localhost:3001. Por defecto solo entra este equipo; `HOST=0.0.0.0` lo abre a la red. También lee `PORT`, `MAX_PLAYERS`, `PUBLIC_URL`, `LOG_CONNECTIONS`, `ERROR_LOG_DIR`, `COCORA_GRABAR` y `COCORA_GRABAR_DIR`, como Node.
+
+**Cómo está hecho:**
+
+| Archivo de `rust/cocora-server/src/` | Qué porta |
+| --- | --- |
+| `red.rs` | Socket.IO: registra los manejadores y convierte cada mensaje en una `Orden` |
+| `conexiones.rs`, `fichas.rs` | `server/connections.js`: entrar, volver tras un corte, sala llena, expulsar |
+| `limpieza.rs` | `server/validation.js`: qué se acepta de cada mensaje y cada cuánto |
+| `ritmo.rs` | `server/room/tickScheduler.js` y el hilo dueño de la sala: atiende las órdenes en su orden y corre los ticks a su hora |
+| `mallas.rs` | Construye la malla de los bots en otro hilo |
+| `envio.rs` | Reparte los avisos de la sala |
+| `archivos.rs`, `web.rs` | Los archivos del juego, `/health`, `/api/next-seed` y `/api/client-error` |
+
+El `world_tick` se arma en `cocora-sala` (`codificador.rs`) y sus tablas en `cocora-proto` (`escribir.rs`).
+
+**Cómo se probó:**
+
+- **La sala:** las partidas de guion de la 2c y la 2d comparan ahora todos los avisos, también los cuatro que faltaban.
+- **La red:** cuatro clientes automáticos juegan un minuto con bots en cada mapa, uno pierde la conexión y vuelve, y el servidor graba. Node repite esa grabación sin una sola diferencia (`rustServidorPartidas`).
+- **Los mensajes:** 6.447 cargas válidas, raras y tramposas pasan o se descartan igual que en Node, y 5.000 llamadas al límite de frecuencia responden lo mismo.
+- **El navegador:** partidas en los dos mapas, con muertes, reapariciones, recarga de la página y final con clasificación, sin errores en la consola. En el Carguero hubo 17 correcciones por cada mil pasos con Rust y 18 con Node.
+- **Dos navegadores a la vez** (`test/e2e/lanMultiplayer.spec.js`, 30 s): pasa contra los dos servidores.
+
+**Lo que cuesta,** con cuatro clientes automáticos y cuatro bots durante 40 s (`tools/rust/medirServidor.mjs`), contando armar y mandar las instantáneas:
+
+| | Node, Pueblo | Rust, Pueblo | Node, Carguero | Rust, Carguero |
+| --- | --- | --- | --- | --- |
+| Tick, mediana | 1,16 ms | 0,31 ms | 1,38 ms | 0,43 ms |
+| Tick, p95 | 1,66 ms | 0,41 ms | 2,13 ms | 0,59 ms |
+| Tick más largo | 9,5 ms | 0,7 ms | 12,3 ms | 1,0 ms |
+| Retraso del tick, p95 | 12,9 ms | 0,5 ms | 13,1 ms | 0,5 ms |
+| Memoria jugando | 249 MB | 14 MB | 404 MB | 18 MB |
+| Bajada por cliente | 13,1 KB/s | 13,7 KB/s | 13,6 KB/s | 14,5 KB/s |
+
+La bajada cambia con lo que pasa en cada partida: los mensajes ocupan exactamente lo mismo que los de JavaScript. Node carga además los mapas grandes al arrancar, y por eso parte de su memoria no es comparable.
+
+**Lo que hay que saber:**
+
+- **Solo Resurgimiento.** El menú muestra los demás modos, pero al pedirlos la partida no empieza y el chat de la sala dice por qué.
+- **Los manejadores de `socketioxide` se registran en el middleware.** Si se registran al aceptar la conexión, un mensaje que llega enseguida se pierde sin aviso.
+- **Cerrar una conexión bota lo que está en cola.** Por eso primero se manda el cierre (`disconnect`) y la conexión se corta 2 s después.
+- **El mapa se arma en el hilo de la sala.** En estos dos mapas ningún tick se atrasa más de 50 ms al empezar, con el equipo libre. Con el Valle o el Malecón, en la fase 3, habrá que sacarlo de ahí.
+- **Las grabaciones pasan a la versión 4.** Las anteriores no se aceptan.
+- **Aún no están** el panel `/admin`, las direcciones con versión ni la compresión: la primera carga por la red pesa más que con Node.
+- **Hallazgo en Node, portado igual y sin corregir:** `player_interact_attraction` y `set_time_of_day` no tienen límite de frecuencia.
+- **Sin comprobar:** Linux, hasta que corra el CI, y personas de verdad.
+
+### Fase 2f · Carga y sesión en la LAN — 24-12-2026
+
+Plan: [docs/superpowers/plans/2026-12-24-fase2f-carga-y-sesion.md](superpowers/plans/2026-12-24-fase2f-carga-y-sesion.md). El código está hecho; falta la sesión con personas ([PRUEBA_LAN_RUST.md](PRUEBA_LAN_RUST.md)), que cierra a la vez las fases 1 y 2: dos partidas de Battle Royale en Node y tres de Resurgimiento en Rust.
+
+**Lo que se agregó a `cocora-server`:**
+
+- **El registro en `logs/`** (`registro.rs`, puerto de `server/clientErrors.js`), en el mismo archivo y con el mismo formato que Node: `npm run informes` lee los dos. Un error de la sala también queda ahí, como `SERVIDOR`, y la partida sigue. La carpeta se cambia con `ERROR_LOG_DIR`.
+- **Las direcciones para entrar desde otro equipo** (`red_local.rs`), con los adaptadores de verdad antes que los virtuales.
+- **Al cerrar, una línea `[ticks]`** con el tick más largo, el más atrasado y las pausas.
+
+**Sala llena y red mala** (`tools/rust/medirServidor.mjs`, 30 s por caso, 40 s con red mala). Caben 24 personas y juegan todas, 12 contra 12:
+
+| | Node, Pueblo | Rust, Pueblo | Node, Carguero | Rust, Carguero |
+| --- | --- | --- | --- | --- |
+| 24 personas: tick, mediana y p95 | 2,71 y 3,60 ms | 1,41 y 1,90 ms | 3,42 y 4,84 ms | 1,80 y 2,28 ms |
+| 24 personas: tick más largo | 7,8 ms | 4,2 ms | 10,7 ms | 3,7 ms |
+| 24 personas: tick más atrasado | 47 ms | 1,1 ms | 67 ms | 1,0 ms |
+| 8 personas: tick, mediana y p95 | 1,33 y 1,83 ms | 0,65 y 0,90 ms | 1,72 y 2,47 ms | 0,86 y 1,13 ms |
+| 4 personas y 4 bots en difícil: tick, mediana y p95 | 1,36 y 1,98 ms | 0,67 y 0,94 ms | 1,74 y 2,49 ms | 0,90 y 1,12 ms |
+| Memoria con 24 personas | 418 MB | 22 MB | 418 MB | 25 MB |
+| 24 personas, la mitad con red mala: tick más atrasado | 117 ms | 1,1 ms | 109 ms | 1,0 ms |
+
+La red mala (`tools/rust/redMala.mjs`) es un intermediario que atrasa 80 ± 40 ms, se detiene 300 ms cada 5 s y una vez 10 s. En los dos servidores, quienes tienen buena red reciben todos sus ticks y nadie se desconecta; quien estuvo detenido vuelve con un fotograma clave. No imita la pérdida de paquetes: sobre TCP se nota como pausas. Node repite las grabaciones de Rust sin diferencias.
+
+**Una hora seguida** (`tools/rust/cargaServidor.mjs`): 12 partidas de 5 minutos alternando mapa, con ocho personas automáticas; 84 veces se le cayó la red a alguien y volvió, y 96 veces alguien se fue y entró de nuevo.
+
+- La memoria pasó de 26,5 MB tras la segunda partida a 28,7 MB tras la última.
+- El tick más largo fue de 8,0 ms, y de 1,8 ms en las seis últimas partidas, ya con el equipo quieto. En las primeras corrían a la vez las demás pruebas, y un tick llegó a salir 77 ms tarde; en las seis últimas, 6 ms.
+- Nadie se desconectó sin motivo, `/health` respondió en 11 ms o menos y no quedó gente de partidas viejas.
+- La grabación (73.863 ticks, 25 MB) se repite sin diferencias en Node, en 40 s, y en la sala de Rust.
+- Cerrar con `Ctrl+C` a mitad de una partida tarda 0,01 s y deja la grabación completa.
+
+**Ensayo de la guía:** una partida completa de 5 minutos en el Carguero con dos navegadores (uno por enlace, `?simwasm&protowasm` y `sombra`) y cinco jugadores automáticos. Ningún paso falló ni difirió, no hubo errores en la consola y los dos informes llegaron al registro (34 y 39 correcciones). Su grabación, de 113.875 pasos, da lo mismo en Node, en el WASM y en Rust nativo.
+
+**Tabla de salida de la fase 2.** Se llena después de la sesión, sin nombres. El documento solo pedía «Pueblo y Carguero reproducidos sin diferencias»; los demás umbrales son propuesta del plan.
+
+| Criterio | Pasa si | De dónde sale | Resultado |
+| --- | --- | --- | --- |
+| Grabaciones de Rust | Las 3 dan `OK` con `npm run repetir:rust -- <archivo> --nativo`, que las repite en Node | `recordings/` | |
+| Ping | En cada mapa de Rust, la mediana del p50 ≤ la de Node + 5 ms y la del p99 ≤ la de Node + 20 ms | `Por mapa`, en `npm run informes` | |
+| Correcciones | En el Pueblo, Rust ≤ Node + 1 por minuto. Pide la partida 6; sin ella se anota el valor y no decide | `Por mapa` | |
+| Cortes y cierres | Ninguno que haya causado el servidor; ninguna línea `SERVIDOR` en el registro | Consola y `logs/` | |
+| Ticks | En las 3 partidas, el más largo < 50 ms y `pausas: 0` | Línea `[ticks]` al cerrar | |
+
+**Lo que hay que saber:**
+
+- **El sondeo desde otra página (CORS) queda cerrado a propósito.** El cliente siempre se conecta al servidor que le dio la página.
+- **Con pocas personas la red mala no llega a frenar nada:** el sistema guarda los 10 s de datos. El freno por cliente (`Compuerta`) solo se ve con la sala llena o en `test/rustSocket.test.js`.
+- **La prueba que abre el servidor a la red** no corre sola en Windows, para que no pregunte por el firewall: `COCORA_PROBAR_RED=1`.
+
 ## Resumen
 
 El servidor autoritativo pasa de Node/Socket.IO a Rust (tokio) en seis fases, sin detener el juego: cada fase deja una versión jugable y se puede volver atrás. El cliente three.js se queda en JavaScript. La simulación (física, movimiento, mapa, snapshots) se escribe una sola vez en Rust y el cliente la usa compilada a WASM, para que la predicción del cliente y el servidor calculen exactamente lo mismo.
@@ -467,7 +746,7 @@ El cliente conserva three.js y solo cambia su capa de red (`client/js/net/`) y l
 | `cocora-sim` | Física, `playerController`, colisiones, combate y mundo; paso fijo sin entrada/salida | Nativo y WASM | `rapier3d` con `enhanced-determinism` |
 | `cocora-rules` | Configuración, armas, vehículos y modos (de `config.js`, `weapons.js`, `teamMode.js`) | Nativo y WASM | `serde` |
 | `cocora-proto` | Mensajes y codec binario de snapshots, compatible byte a byte con `snapshotCodec.js` en la fase 2 | Nativo y WASM | `bytes` |
-| `cocora-bots` | IA de bots, navmesh y multitud | Nativo | `recastnavigation-sys` |
+| `cocora-bots` | IA de bots, navmesh y multitud | Nativo | Recast en C++ con `cc` |
 | `cocora-server` | Binario: HTTP, Socket.IO, WebTransport, salas, lobby, administración | Nativo | `tokio`, `axum`, `socketioxide`, `wtransport`, `tracing` |
 | `cocora-wasm` | Funciones que el cliente llama desde JavaScript | WASM | `wasm-bindgen` |
 
@@ -512,10 +791,11 @@ La prueba de la fase 1 es la decisión principal del plan: si el núcleo no da r
 3. **Fase 2 · Resurgimiento en Rust**
    - `cocora-server` con axum y socketioxide: los mismos eventos de `shared/protocol.js` y el mismo snapshot binario.
    - Salas, lobby, selector de mapa, equipos, combate, botín, explosivos y el modo Resurgimiento.
+   - Bots a pie con `cocora-bots` y Recast nativo; el navmesh se construye en `spawn_blocking`.
    - El binario corre en otro puerto; el lobby de Rust solo ofrece los modos ya migrados.
 4. **Fase 3 · Battle Royale completo**
    - Tormenta, avión y paracaídas, vehículos y sus armas, drones, fauna, paquetes aéreos y contenedores.
-   - `cocora-bots` con Recast; el navmesh se construye en `spawn_blocking`.
+   - Lo que falte de los bots: vehículos, avión y drones.
    - Administración web, registro de errores del cliente y `/health?perf`.
 5. **Fase 4 · WebTransport**
    - El cliente intenta WebTransport y cae a WebSocket, detrás de `client/js/net/socketTransport.js`.
@@ -557,7 +837,7 @@ El riesgo mayor es que la física nativa del servidor y la WASM del cliente no d
 | Funciones nuevas del juego mientras se migra | Cambios en `server/` o `shared/` que el puerto de Rust no tiene | Congelar reglas por fase; cada cambio a `shared/` durante la migración lleva su versión en Rust en el mismo PR, verificado por el reproductor |
 | WebTransport en LAN necesita certificado | El cliente no conecta por QUIC | Certificado autofirmado ECDSA de 14 días o menos que el servidor renueva solo, con su hash enviado al cliente por HTTP (`serverCertificateHashes`); si falla, el cliente usa WebSocket |
 | `wtransport` aún no se considera listo para producción | Errores o cambios de API en actualizaciones | Encapsular el transporte detrás de un trait propio; WebSocket queda siempre como respaldo |
-| Navegación de bots con otra librería | Bots atascados o rutas distintas | Usar los bindings de la misma Recast en C++ (`recastnavigation-sys`) en lugar de un puerto nuevo; validar con las métricas de bots del reproductor |
+| Navegación de bots con otra librería | Bots atascados o rutas distintas | Resuelto en la fase 2a: el mismo Recast en C++, con el `qsort` de musl, da igual bit a bit |
 | Tamaño del WASM en el cliente | Descarga inicial más lenta | `wasm-opt -Oz`, cargar el WASM en paralelo con los assets; medir contra el `rapier3d-deterministic-compat` que ya se descarga hoy |
 
 ## Estimación, equipo y criterios para seguir o detenerse

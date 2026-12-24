@@ -4,7 +4,7 @@
 
 use super::datos::{ModeloContenedor, CARGUERO_MODELOS};
 use crate::ayudantes::cuarto_de_vuelta;
-use crate::espacial::{IndiceColisiones, Meta, RejillaExclusion};
+use crate::espacial::{Forma, IndiceColisiones, Meta, RejillaExclusion};
 use crate::huella::Valor;
 use cocora_math::js;
 use std::f64::consts::PI;
@@ -327,4 +327,90 @@ pub fn crear(
         exclusion.registrar(s.x, s.z, js::max(d[0], d[2]) * 0.5);
     }
     out
+}
+
+impl Contenedor {
+    /// `heightOf(c)`: alto de un piso.
+    pub fn alto(&self) -> f64 {
+        self.parts.iter().fold(0.0, |a, &(_, _, y1)| js::max(a, y1))
+    }
+
+    /// `distanceToContainer(c, x, y, z)`
+    pub fn distancia(&self, x: f64, y: f64, z: f64) -> f64 {
+        let [min_x, max_x, min_z, max_z] = self.foot;
+        let dx = js::max(js::max(min_x - x, 0.0), x - max_x);
+        let dy = js::max(js::max(self.y - y, 0.0), y - (self.y + self.alto()));
+        let dz = js::max(js::max(min_z - z, 0.0), z - max_z);
+        js::hypot(&[dx, dy, dz])
+    }
+
+    /// `inFoot(f, p, margin)`
+    pub fn pisa(&self, x: f64, z: f64, margen: f64) -> bool {
+        let [min_x, max_x, min_z, max_z] = self.foot;
+        x > min_x - margen && x < max_x + margen && z > min_z - margen && z < max_z + margen
+    }
+
+    /// `place(map, c, y, destroyed)`, sin el mundo de rayos: quien llama mueve ahí las mismas cajas (`parts`).
+    fn poner(&mut self, col: &mut IndiceColisiones, y: f64, destruido: bool) {
+        self.y = y;
+        self.destroyed = destruido;
+        for &(id, y0, y1) in &self.parts {
+            let caja = col.colisionador_mut(id);
+            caja.enabled = !destruido;
+            if let Forma::Caja { min_y, max_y, .. } = &mut caja.forma {
+                *min_y = y + y0;
+                *max_y = y + y1;
+            }
+        }
+    }
+}
+
+/// Un contenedor que bajó (`fallen`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Caido {
+    /// Su índice en la lista.
+    pub cual: usize,
+    pub desde_y: f64,
+    pub hasta_y: f64,
+}
+
+/// `destroyContainers(map, ids)`: quita esos contenedores y baja los que tenían encima. Devuelve los índices de los
+/// destruidos y los que cayeron.
+pub fn destruir(
+    lista: &mut [Contenedor],
+    col: &mut IndiceColisiones,
+    base_y: f64,
+    ids: &[usize],
+) -> (Vec<usize>, Vec<Caido>) {
+    let mut destruidos = Vec::new();
+    let mut pilas: Vec<f64> = Vec::new();
+    for &i in ids {
+        let Some(c) = lista.get_mut(i).filter(|c| !c.destroyed) else {
+            continue;
+        };
+        c.poner(col, c.y, true);
+        destruidos.push(i);
+        if !pilas.contains(&c.stack) {
+            pilas.push(c.stack);
+        }
+    }
+    let mut caidos = Vec::new();
+    for pila in pilas {
+        let mut y = base_y;
+        for (cual, c) in lista.iter_mut().enumerate() {
+            if c.stack != pila || c.destroyed {
+                continue; // (la lista va de abajo hacia arriba dentro de cada pila)
+            }
+            if js::abs(c.y - y) > 0.01 {
+                caidos.push(Caido {
+                    cual,
+                    desde_y: c.y,
+                    hasta_y: y,
+                });
+                c.poner(col, y, false);
+            }
+            y += c.alto();
+        }
+    }
+    (destruidos, caidos)
 }

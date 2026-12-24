@@ -24,7 +24,7 @@ La regla es usar primero lo que ya está. Una librería nueva hay que servirla a
 | Lint y tipos | `eslint` 9, `typescript` (solo `tsc` sobre JSDoc) | `eslint.config.js`, `tsconfig.shared.json` |
 | Modelos glTF en herramientas | `@gltf-transform/*`, `meshoptimizer`, `sharp` | `tools/` |
 | Escritorio | `electron`, `electron-builder` | `desktop/` |
-| Rust | `rapier3d` `=0.36.1` (la misma del WASM del juego), `wasm-bindgen` `=0.2.130`, `sha2` (huellas), `libm`, `flate2` | `rust/*/Cargo.toml` |
+| Rust | `rapier3d` `=0.36.1` (la misma del WASM del juego), `wasm-bindgen` `=0.2.130`, `sha2` (huellas), `libm`, `flate2`; en `cocora-server`, `axum` y `tokio` (web), `socketioxide` (Socket.IO), `getrandom` (fichas), `chrono` (hora local) e `if-addrs` (adaptadores de red) | `rust/*/Cargo.toml` |
 
 Lo que Node ya trae no se reemplaza con paquetes: `node:test`, `node:fs/promises`, `node:crypto`, `node:perf_hooks`, `fetch`, `structuredClone`.
 

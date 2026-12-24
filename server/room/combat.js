@@ -23,6 +23,7 @@ import { absorbWithShield, shieldCovers, shieldCoversZone, shieldPoseOf, shieldS
 import { shotSpread, pelletOffset } from '../../shared/spread.js';
 import { hasAltFire, noteShot, shotCadenceOk, shotRounds, triangleDirs } from '../../shared/fireModes.js';
 import { coverPeekPart } from '../../shared/physics/cover.js';
+import { dsin, dcos, datan2, dasin } from '../../shared/detMath.js';
 
 const _body = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, pose: 'stand' };
 // Perdigones: ejes del disparo y dirección de cada uno (reutilizados)
@@ -97,7 +98,7 @@ export const combatMethods = {
       const d = payload.dir;
       const len = Math.hypot(d.x || 0, d.y || 0, d.z || 0) || 1;
       if (!veh || veh.destroyedAt || WEAPONS[shooter.equipped]?.deploy) return;
-      if (!seatCanShoot(VEHICLE_TYPES[veh.type], shooter.seat, veh.heading, Math.atan2(d.x || 0, d.z || 0), Math.asin(Math.max(-1, Math.min(1, (d.y || 0) / len))))) return;
+      if (!seatCanShoot(VEHICLE_TYPES[veh.type], shooter.seat, veh.heading, datan2(d.x || 0, d.z || 0), dasin(Math.max(-1, Math.min(1, (d.y || 0) / len))))) return;
     } else if (shooter.state !== PLAYER_STATE.GROUND) return;
 
     // Armas emplazadas (la M2): solo con el montaje hecho
@@ -178,8 +179,8 @@ export const combatMethods = {
     // Pegado a una pared, un cliente antiguo podía mandar la dirección desde la boca del arma (metida en la pared)
     // hacia un punto que quedaba detrás: la bala salía hacia atrás. Nunca se dispara a espaldas de quien dispara.
     if (!shooter.isBot && Number.isFinite(shooter.yaw)) {
-      const fx = Math.sin(shooter.yaw);
-      const fz = Math.cos(shooter.yaw);
+      const fx = dsin(shooter.yaw);
+      const fz = dcos(shooter.yaw);
       const horiz = Math.hypot(baseDir.x, baseDir.z);
       if (horiz > 0.2 && (baseDir.x * fx + baseDir.z * fz) / horiz < -0.2) {
         baseDir.x = fx * horiz;

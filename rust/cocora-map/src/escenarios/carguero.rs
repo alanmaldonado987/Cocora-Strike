@@ -362,6 +362,12 @@ pub(super) fn generar(seed: f64) -> Escenario {
             .iter()
             .map(|v| (v.id.clone(), v.collider))
             .collect(),
+        puertas,
+        vidrios: ventanas,
+        contenedores,
+        salidas: salidas(),
+        bases,
+        puestos: Some([slots_a, slots_b]),
         datos,
     }
 }

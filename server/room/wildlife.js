@@ -14,6 +14,7 @@ import {
 } from '../../shared/mapData.js';
 import { normalizeAngle } from './constants.js';
 import { S2C, quantize } from '../../shared/protocol.js';
+import { dsin, dcos, datan2 } from '../../shared/detMath.js';
 
 export const wildlifeMethods = {
   spawnInitialWildlife(rng) {
@@ -137,13 +138,13 @@ export const wildlifeMethods = {
 
       if (spec.behavior === 'aerial') {
         animal.orbitAngle += (spec.walkSpeed / animal.orbitRadius) * dt;
-        const nextX = animal.homeX + Math.cos(animal.orbitAngle) * animal.orbitRadius;
-        const nextZ = animal.homeZ + Math.sin(animal.orbitAngle * 0.85) * animal.orbitRadius;
-        animal.yaw = Math.atan2(nextX - animal.x, nextZ - animal.z);
+        const nextX = animal.homeX + dcos(animal.orbitAngle) * animal.orbitRadius;
+        const nextZ = animal.homeZ + dsin(animal.orbitAngle * 0.85) * animal.orbitRadius;
+        animal.yaw = datan2(nextX - animal.x, nextZ - animal.z);
         animal.x = nextX;
         animal.z = nextZ;
         const minSafeAlt = this.map.getGroundHeightAt(animal.x, animal.z) + 28;
-        animal.y = Math.max(minSafeAlt, animal.baseAlt + Math.sin(animal.orbitAngle * 2) * 3.5);
+        animal.y = Math.max(minSafeAlt, animal.baseAlt + dsin(animal.orbitAngle * 2) * 3.5);
         animal.animPhase += dt * 3.2;
         continue;
       }
@@ -168,7 +169,7 @@ export const wildlifeMethods = {
             hasLineOfSight(this.map, animalMouth, targetBody, 0.08);
 
           if (canReachTarget) {
-            animal.yaw = Math.atan2(dx, dz);
+            animal.yaw = datan2(dx, dz);
             animal.pose = 'attack';
             if (now - animal.lastAttackAt >= spec.attackCooldownMs) {
               animal.lastAttackAt = now;
@@ -186,7 +187,7 @@ export const wildlifeMethods = {
             const wp = this.resolveRiverCrossingWaypoint(animal.x, animal.z, target.x, target.z);
             const steered = this.steerWithWhiskers(
               animal,
-              Math.atan2(wp.x - animal.x, wp.z - animal.z),
+              datan2(wp.x - animal.x, wp.z - animal.z),
               3.2,
               animal.radius
             );
@@ -199,8 +200,8 @@ export const wildlifeMethods = {
             stepCharacterPhysics(
               this.map,
               animal,
-              Math.sin(animal.yaw) * spec.runSpeed,
-              Math.cos(animal.yaw) * spec.runSpeed,
+              dsin(animal.yaw) * spec.runSpeed,
+              dcos(animal.yaw) * spec.runSpeed,
               dt,
               22,
               animal.radius,
@@ -233,7 +234,7 @@ export const wildlifeMethods = {
         } else {
           const steered = this.steerWithWhiskers(
             animal,
-            Math.atan2(animal.x - animal.fleeFromX, animal.z - animal.fleeFromZ),
+            datan2(animal.x - animal.fleeFromX, animal.z - animal.fleeFromZ),
             3.0,
             animal.radius
           );
@@ -242,8 +243,8 @@ export const wildlifeMethods = {
           stepCharacterPhysics(
             this.map,
             animal,
-            Math.sin(animal.yaw) * spec.runSpeed,
-            Math.cos(animal.yaw) * spec.runSpeed,
+            dsin(animal.yaw) * spec.runSpeed,
+            dcos(animal.yaw) * spec.runSpeed,
             dt,
             22,
             animal.radius,
@@ -262,7 +263,7 @@ export const wildlifeMethods = {
           animal.pose = 'wander';
           const distHome = Math.hypot(animal.x - animal.homeX, animal.z - animal.homeZ);
           if (distHome > 38) {
-            animal.yaw = Math.atan2(animal.homeX - animal.x, animal.homeZ - animal.z) + (this.random() - 0.5) * 0.8;
+            animal.yaw = datan2(animal.homeX - animal.x, animal.homeZ - animal.z) + (this.random() - 0.5) * 0.8;
           } else {
             animal.yaw = normalizeAngle(animal.yaw + (this.random() - 0.5) * 2.2);
           }
@@ -277,8 +278,8 @@ export const wildlifeMethods = {
       }
 
       if (animal.pose === 'wander') {
-        const nextX = animal.x + Math.sin(animal.yaw) * 3.0;
-        const nextZ = animal.z + Math.cos(animal.yaw) * 3.0;
+        const nextX = animal.x + dsin(animal.yaw) * 3.0;
+        const nextZ = animal.z + dcos(animal.yaw) * 3.0;
         if (this.map.getGroundHeightAt(nextX, nextZ) < WATER_LEVEL - 0.2) {
           animal.yaw = normalizeAngle(animal.yaw + Math.PI * 0.75);
         }
@@ -287,8 +288,8 @@ export const wildlifeMethods = {
         stepCharacterPhysics(
           this.map,
           animal,
-          Math.sin(animal.yaw) * spec.walkSpeed,
-          Math.cos(animal.yaw) * spec.walkSpeed,
+          dsin(animal.yaw) * spec.walkSpeed,
+          dcos(animal.yaw) * spec.walkSpeed,
           dt,
           22,
           animal.radius,

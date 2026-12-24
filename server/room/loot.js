@@ -25,6 +25,7 @@ import { weaponHeldInGroup } from '../../shared/weaponGroups.js';
 import { DRONE_LOOT_TYPES, DRONE_TYPES } from '../../shared/drones.js';
 import { ERA_COLLISION_PROXY } from '../../shared/map/eraCollisionProxy.data.js';
 import { SUPPRESSOR_LOOT_TYPE, SUPPRESSOR_LOOT_COPIES, SUPPRESSOR_LOOT_SHARE, canSuppress } from '../../shared/suppressor.js';
+import { dsin, dcos } from '../../shared/detMath.js';
 
 /** Copias garantizadas por variante: las armas pesadas y los explosivos son escasos y el mapa es grande. */
 const CATALOG_COPIES = {
@@ -372,8 +373,8 @@ export const lootMethods = {
     for (let r = 6; r <= 10 && top.length < 2; r += 1) {
       for (let k = 0; k < 16 && top.length < 2; k++) {
         const a = (k / 16) * Math.PI * 2 + 0.3;
-        const x = T.x + Math.cos(a) * r;
-        const z = T.z + Math.sin(a) * r;
+        const x = T.x + dcos(a) * r;
+        const z = T.z + dsin(a) * r;
         if (free(x, z, deckTop) && top.every((t) => Math.hypot(t.x - x, t.z - z) > 6)) top.push({ x, z });
       }
     }
@@ -427,8 +428,8 @@ export const lootMethods = {
     for (let i = 0; spots.length < count && i < 600; i++) {
       const a = rng() * Math.PI * 2;
       const r = Math.sqrt(rng()) * radius * 0.85;
-      const wx = center.x + Math.cos(a) * r;
-      const wz = center.z + Math.sin(a) * r;
+      const wx = center.x + dcos(a) * r;
+      const wz = center.z + dsin(a) * r;
       const gy = this.map.getTerrainHeightAt ? this.map.getTerrainHeightAt(wx, wz) : this.map.getGroundHeightAt(wx, wz);
       if (gy <= WATER_LEVEL + 0.8 || this.map.getSlopeAt(wx, wz) > 0.55) continue;
       if (spots.some((o) => Math.hypot(o.x - wx, o.z - wz) < 3)) continue;
@@ -480,10 +481,10 @@ export const lootMethods = {
       let spot = null;
       // Si hay una pared en medio (regalo dentro de una casa), más cerca
       for (let tries = 0; tries < 3 && !spot; tries++, r *= 0.6) {
-        const s = this.map.findSafeLootPlacement(item.x + Math.cos(a) * r, item.y, item.z + Math.sin(a) * r);
+        const s = this.map.findSafeLootPlacement(item.x + dcos(a) * r, item.y, item.z + dsin(a) * r);
         if (hasLineOfSight(this.map, { x: item.x, y: item.y + 0.5, z: item.z }, { x: s.x, y: s.y + 0.3, z: s.z }, 0.2)) spot = s;
       }
-      spot ??= this.map.findSafeLootPlacement(item.x + Math.cos(a) * 0.6, item.y, item.z + Math.sin(a) * 0.6);
+      spot ??= this.map.findSafeLootPlacement(item.x + dcos(a) * 0.6, item.y, item.z + dsin(a) * 0.6);
       const it = this.createLootItem(e.type, spot.x, spot.y, spot.z, spot.onFlatStructure, e.variant || null);
       if (e.sight) it.sight = e.sight;
       if (e.suppressor) it.suppressor = true;
@@ -622,7 +623,7 @@ export const lootMethods = {
 
     // Un paso por delante del jugador, en un sitio donde se pueda ver y recoger
     const yaw = Number(p.yaw) || 0;
-    const safe = this.map.findSafeLootPlacement(p.x + Math.sin(yaw) * 0.9, p.y, p.z + Math.cos(yaw) * 0.9);
+    const safe = this.map.findSafeLootPlacement(p.x + dsin(yaw) * 0.9, p.y, p.z + dcos(yaw) * 0.9);
     const item = this.createLootItem(type, safe.x, safe.y, safe.z, safe.onFlatStructure, p.weaponSkins?.[type] || null);
     item.dropped = true;
     item.droppedBy = p.id;

@@ -23,6 +23,7 @@ import { resolveSlidingHorizontal } from '../../shared/physics/collision.js';
 import { POIS } from '../../shared/map/pois.data.js';
 import { isMaleconMapId, isScenarioMapId } from '../../shared/maps.js';
 import { SIM_DT } from '../../shared/config.js';
+import { dsin, dcos } from '../../shared/detMath.js';
 
 /** Distancia máxima (m) del jugador a la carrocería para subir y para enderezar. */
 export const VEHICLE_ENTER_RANGE = 2.5;
@@ -78,8 +79,8 @@ const PRACTICE_EXTRA = [
 /** Distancia horizontal del punto (x, z) a la carrocería (círculos del cuerpo) del vehículo. */
 function distanceToBody(veh, x, z) {
   const t = VEHICLE_TYPES[veh.type];
-  const fx = Math.sin(veh.heading);
-  const fz = Math.cos(veh.heading);
+  const fx = dsin(veh.heading);
+  const fz = dcos(veh.heading);
   let best = Infinity;
   for (const c of t.bodyCircles) best = Math.min(best, Math.hypot(x - (veh.x + fx * c.z), z - (veh.z + fz * c.z)) - c.r);
   return best;
@@ -180,8 +181,8 @@ export function landingDamage(type, vy) {
 
 /** Centro del círculo i del cuerpo del vehículo (en el mundo, plano XZ). */
 function circleCenter(veh, c, out) {
-  out.x = veh.x + Math.sin(veh.heading) * c.z;
-  out.z = veh.z + Math.cos(veh.heading) * c.z;
+  out.x = veh.x + dsin(veh.heading) * c.z;
+  out.z = veh.z + dcos(veh.heading) * c.z;
   return out;
 }
 const _ca = { x: 0, z: 0 };
@@ -247,7 +248,7 @@ export const vehiclesMethods = {
     }
     const yaw = p.yaw || 0;
     const dist = type === 'helicopter' ? 14 : 7;
-    const at = this.findVehicleSpot(type, p.x + Math.sin(yaw) * dist, p.z + Math.cos(yaw) * dist, yaw);
+    const at = this.findVehicleSpot(type, p.x + dsin(yaw) * dist, p.z + dcos(yaw) * dist, yaw);
     const id = `veh_${this.nextVehicleId++}`;
     const veh = createVehicleState(type, at.x, this.spawnGroundY(at.x, at.z), at.z, yaw);
     for (let i = 0; i < 30; i++) stepVehicle(veh, null, SIM_DT, this.map, _ev);
@@ -287,8 +288,8 @@ export const vehiclesMethods = {
    */
   findVehicleSpot(type, x, z, heading) {
     const t = VEHICLE_TYPES[type];
-    const fx = Math.sin(heading);
-    const fz = Math.cos(heading);
+    const fx = dsin(heading);
+    const fz = dcos(heading);
     const free = (px, pz) => {
       const y = this.spawnGroundY(px, pz);
       for (const c of t.bodyCircles) {
@@ -305,8 +306,8 @@ export const vehiclesMethods = {
     for (let rad = 2; rad <= 14; rad += 2) {
       for (let k = 0; k < 12; k++) {
         const a = (k / 12) * Math.PI * 2;
-        const px = x + Math.cos(a) * rad;
-        const pz = z + Math.sin(a) * rad;
+        const px = x + dcos(a) * rad;
+        const pz = z + dsin(a) * rad;
         if (free(px, pz)) return { x: px, z: pz };
       }
     }
@@ -421,8 +422,8 @@ export const vehiclesMethods = {
     }
     if (!best) return 0;
     // Fuera del cuerpo, hacia donde estaba (o hacia el lado si quedó en el centro)
-    const nx = best.d > 1e-4 ? (e.x - best.x) / best.d : Math.cos(veh.heading);
-    const nz = best.d > 1e-4 ? (e.z - best.z) / best.d : -Math.sin(veh.heading);
+    const nx = best.d > 1e-4 ? (e.x - best.x) / best.d : dcos(veh.heading);
+    const nz = best.d > 1e-4 ? (e.z - best.z) / best.d : -dsin(veh.heading);
     e.x = best.x + nx * (best.r + radius + 0.02);
     e.z = best.z + nz * (best.r + radius + 0.02);
     // Lo que el vehículo se le echa encima (no lo que corre él contra el vehículo: un vehículo parado no atropella)
@@ -434,8 +435,8 @@ export const vehiclesMethods = {
     e._runoverUntil = now + RUNOVER_COOLDOWN_MS;
     // Lanzado hacia el lado de la trayectoria en que estaba (la izquierda del vehículo si iba justo en el centro),
     // al borde del círculo: así el vehículo sigue de largo y no lo arrastra pegado al parachoques
-    const lx = Math.cos(veh.heading);
-    const lz = -Math.sin(veh.heading);
+    const lx = dcos(veh.heading);
+    const lz = -dsin(veh.heading);
     const side = (e.x - veh.x) * lx + (e.z - veh.z) * lz < -1e-3 ? -1 : 1;
     e.x = best.x + side * lx * (best.r + radius + 0.05);
     e.z = best.z + side * lz * (best.r + radius + 0.05);
@@ -500,8 +501,8 @@ export const vehiclesMethods = {
             const p = ca.r + cb.r - d;
             if (p > pen) {
               pen = p;
-              nx = d > 1e-4 ? (_cb.x - _ca.x) / d : Math.sin(a.heading);
-              nz = d > 1e-4 ? (_cb.z - _ca.z) / d : Math.cos(a.heading);
+              nx = d > 1e-4 ? (_cb.x - _ca.x) / d : dsin(a.heading);
+              nz = d > 1e-4 ? (_cb.z - _ca.z) / d : dcos(a.heading);
             }
           }
         }
@@ -523,8 +524,8 @@ export const vehiclesMethods = {
         a.vz -= nz * jImp * ia;
         b.vx += nx * jImp * ib;
         b.vz += nz * jImp * ib;
-        a.speed = a.vx * Math.sin(a.heading) + a.vz * Math.cos(a.heading);
-        b.speed = b.vx * Math.sin(b.heading) + b.vz * Math.cos(b.heading);
+        a.speed = a.vx * dsin(a.heading) + a.vz * dcos(a.heading);
+        b.speed = b.vx * dsin(b.heading) + b.vz * dcos(b.heading);
         const dmgA = crashDamage(a.type, closing);
         const dmgB = crashDamage(b.type, closing);
         const driverA = a.occupants[0] || null;

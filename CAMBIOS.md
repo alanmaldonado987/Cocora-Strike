@@ -1092,6 +1092,83 @@ Trae a la rama la balística, las armas nuevas y Carrera de armas de `main` (has
 - **Grabaciones anteriores:** ya no se repiten igual, porque cambiaron las armas y el daño.
 - **Numeración:** las secciones 19 a 36 de esta rama pasaron a ser 32 a 49, porque `main` ya usaba esos números.
 
+## 51. Migración del servidor a Rust: fase 2a
+
+No cambia el juego. Las grabaciones guardan más estado y dos pruebas dicen que Socket.IO y Recast funcionan en Rust. Detalle en [docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 2a».
+
+- **Grabaciones, versión 2:** el resumen de cada tick incluye munición, puertas, vidrios, contenedores, balas, proyectiles, zonas y marcador. Las de antes no se aceptan: la sesión en la LAN se graba con este código. `npm run repetir -- <archivo> --traza <tick>` escribe el estado completo de un tick.
+- **Socket.IO en Rust:** el cliente de hoy se conecta sin cambios a `rust/cocora-server`, que por ahora es solo la prueba.
+- **Recast en Rust:** malla, rutas y multitud de bots iguales bit a bit en los cuatro mapas (`rust/cocora-recast-paridad`). Trae copiado el C++ de Recast (852 KB, licencia zlib).
+- **Sin comprobar:** los dos crates en Linux, hasta que corra el CI.
+
+Archivos: `server/recording/{matchRecorder,stateDigest}.js`, `tools/replay/{replayMatch,replayWithRust}.mjs`, `tools/rust/{escenaRecast,pruebaSocket}.mjs` (nuevos), `rust/cocora-server/` y `rust/cocora-recast-paridad/` (nuevos), `rust/Cargo.{toml,lock}`, `.gitignore` y `.github/workflows/rust.yml`. Pruebas: `stateDigest` y `rustSocket` (nuevas), `replayMatch`, `replayRust` y `cargo test --manifest-path rust/Cargo.toml`.
+
+## 52. Migración del servidor a Rust: fase 2b
+
+No cambia el juego. Las reglas de combate, el inventario y los modos de `shared/` ya tienen puerto en Rust, igual bit a bit al de Node, para la sala que viene en la 2c. Detalle en [docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 2b».
+
+- **`rust/cocora-rules`:** armas, disparo, balas, impactos, chaleco, escudo, granadas, cohetes, explosivos colocados, inventario, cajas, recarga, Equipos, Resurgimiento y revivir.
+- **`rust/cocora-rayos`:** los rayos contra el mapa en Pueblo atómico y Carguero, con puertas, vidrios y contenedores.
+- **Para quien cambie una regla en `shared/`:** ahora hay que cambiarla también en Rust, o falla el CI (fila «Reglas de combate en Rust» de `CLAUDE.md`).
+
+Archivos: `rust/cocora-rules/` y `rust/cocora-rayos/` (nuevos), `rust/cocora-sim/src/cobertura.rs`, `tools/rust/{hornearReglas,vectoresReglas}.mjs` (nuevos), `rust/Cargo.{toml,lock}`, `.gitignore` y `.github/workflows/rust.yml`. Prueba: `cargo test --manifest-path rust/Cargo.toml`.
+
+## 53. Migración del servidor a Rust: fase 2c
+
+El juego sigue en Node y no cambia para quien juega. Una sala en Rust juega Resurgimiento sin bots ni red y repite grabaciones de Node con el mismo estado y los mismos avisos en cada tick, en Pueblo atómico y Carguero. Detalle en [docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 2c».
+
+- **`rust/cocora-sala`:** la sala y el binario `repetir`, que compara una grabación y dice el primer tick distinto.
+- **Servidor de Node:** `server/` usa el seno, el coseno, `atan2` y `asin` de `shared/detMath.js`. Cambia el último bit de algunos números; en el juego no se nota.
+- **Grabaciones, versión 3:** también cuentan las peticiones de azar. Las de antes no se aceptan.
+- **Para quien cambie `server/room/`, `server/gameRoom.js` o `server/roomInputs.js`:** si toca algo del Resurgimiento a pie, hay que cambiarlo también en Rust, o falla el CI (fila «Sala en Rust» de `CLAUDE.md`).
+- **Dos errores encontrados en Node, sin corregir:** `containers_destroyed` revela a todos lo que traen los regalos cerrados de la pila, y pedir una recarga justo cuando termina la anterior la empieza de nuevo.
+- **Vector `nivelar.txt` del Valle al día:** seguía con las casas de antes de ensancharlas. Rust da lo mismo que Node con el nuevo.
+- **Sin comprobar:** Linux, hasta que corra el CI.
+
+Archivos: `rust/cocora-sala/` (nuevo), `rust/cocora-map/src/escenarios/`, `rust/cocora-sim/`, `server/gameRoom.js`, `server/room/*.js`, `server/nav/*.js`, `server/recording/*.js`, `tools/replay/*.mjs`, `eslint.config.js`, `test/helpers/{scriptedMatch,resurgenceScripts,salaRust}.mjs` y `.github/workflows/rust.yml`. Pruebas: `salaRust` y `salaRustPartidas` (nuevas), `stateDigest`, `replayMatch` y `replayRust`.
+
+## 54. Migración del servidor a Rust: fase 2d
+
+El juego sigue en Node y no cambia para quien juega. La sala de Rust ya juega con bots a pie: repite partidas de Resurgimiento con relleno, en Pueblo atómico y Carguero, con el mismo estado y los mismos avisos en cada tick. Detalle en [docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 2d».
+
+- **`rust/cocora-bots`:** la malla, las rutas y la multitud de los bots. El C++ de Recast se mudó aquí desde `cocora-recast-paridad`.
+- **`rust/cocora-sala`:** lo que decide cada bot (andar, buscar botín, ver, disparar, cubrirse, curarse y esquivar explosivos).
+- **Servidor de Node:** solo cambia `--traza`, que ahora muestra la memoria de cada bot. Las grabaciones siguen en la versión 3.
+- **Para quien cambie los bots o `server/nav/`:** si toca algo que corre en Resurgimiento, hay que cambiarlo también en Rust, o falla el CI (filas «Sala en Rust» y «Navegación de los bots en Rust» de `CLAUDE.md`).
+- **Sin comprobar:** Linux, hasta que corra el CI.
+
+Archivos: `rust/cocora-bots/` (nuevo), `rust/cocora-sala/src/bots*.rs`, `rust/cocora-recast-paridad/`, `tools/rust/vectoresNav.mjs`, `server/recording/stateDigest.js`, `test/helpers/{botScripts,resurgenceScripts}.mjs` y `.github/workflows/rust.yml`. Pruebas: `salaRustBots` y `salaRustBotsPartidas` (nuevas), `stateDigest` y `replayMatch`.
+
+## 55. Migración del servidor a Rust: fase 2e
+
+El juego sigue en Node y no cambia para quien juega. Ahora hay un segundo servidor, en Rust, que abre el juego en el navegador y juega Resurgimiento con bots en Pueblo atómico y Carguero, con el cliente de hoy. Es de prueba: escucha en el puerto 3001 y solo en este equipo. Detalle en [docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 2e».
+
+- **`rust/cocora-server`:** conexiones, reconexión, límites y limpieza de mensajes, archivos del juego y el hilo que corre la partida.
+- **`rust/cocora-sala` y `rust/cocora-proto`:** arman el `world_tick`, `self_state`, `lobby_state` y `game_started`, y graban.
+- **Cuesta menos que Node** con cuatro clientes y cuatro bots: 0,3–0,4 ms por tick contra 1,2–1,4 ms.
+- **Grabaciones, versión 4:** cada tick dice si mandó instantánea. Las de antes no se aceptan. Es lo único que cambia en `server/`.
+- **Prueba e2e:** `E2E_MODO=resurgimiento` la juega en ese modo y `E2E_SERVIDOR=rust`, contra Rust.
+- **Para quien cambie la red (`server/connections.js`, `validation.js`, `staticFiles.js`, el ritmo de los ticks o el códec):** hay que cambiarlo también en Rust, o falla el CI (fila «Red en Rust» de `CLAUDE.md`).
+- **Encontrado en Node, sin corregir:** `player_interact_attraction` y `set_time_of_day` no tienen límite de frecuencia.
+- **Sin comprobar:** Linux, hasta que corra el CI, y personas de verdad.
+
+Archivos: `rust/cocora-server/`, `rust/cocora-sala/src/{codificador,instantanea,grabacion,vestibulo}.rs`, `rust/cocora-proto/src/escribir.rs`, `server/recording/`, `tools/replay/replayMatch.mjs`, `tools/rust/{vectoresLimpieza,vectoresProto,medirServidor,pruebaSocket}.mjs`, `test/helpers/{servidorRust,jugadorAutomatico}.mjs`, `test/e2e/lanMultiplayer.spec.js`, `eslint.config.js` y `.github/workflows/rust.yml`. Pruebas: `rustServidor`, `rustServidorHttp` y `rustServidorPartidas` (nuevas), `rustSocket`, `salaRust*` y `replayMatch`.
+
+## 56. Migración del servidor a Rust: fase 2f (código)
+
+El servidor de Rust queda listo para jugar Resurgimiento con personas en la red local. `npm start` sigue siendo Node. Falta la sesión, que cierra las fases 1 y 2: [docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md). Detalle en [docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 2f».
+
+- **Registro en `logs/`:** el servidor de Rust escribe en el mismo archivo que Node y con el mismo formato, y `npm run informes` lee los dos.
+- **Direcciones de la red** en la consola, con los adaptadores de verdad primero, y al cerrar una línea `[ticks]` con el más largo.
+- **Sala llena:** con 24 personas, 1,4 ms por tick en el Pueblo y 1,8 en el Carguero (Node, 2,7 y 3,4), y con la mitad de la gente en una red mala los demás no pierden ticks.
+- **Una hora seguida:** 12 partidas con gente que entra, sale y se cae; la memoria creció 2,2 MB y la grabación se repite igual en Node y en Rust.
+- **Herramientas nuevas:** `tools/rust/cargaServidor.mjs` (una hora de partidas seguidas) y `tools/rust/redMala.mjs` (retardo y pausas), y opciones nuevas en `medirServidor.mjs`.
+- **`npm run informes`** muestra también el ping y un resumen por mapa.
+- **La guía de la sesión** usa los dos servidores: partidas 1 y 2 en Node, y 3, 4 y 5 en Rust.
+- **No se tocó** `client/`, `server/` ni `shared/`.
+
+Archivos: `rust/cocora-server/src/{registro,red_local,web,main,opciones,limpieza,conexiones,ritmo}.rs`, `rust/cocora-sala/src/grabacion.rs`, `tools/rust/{cargaServidor,redMala,medirServidor,pruebaSocket}.mjs`, `tools/replay/readReports.mjs` y `.github/workflows/rust.yml`. Pruebas: `rustServidorRegistro` (nueva) y `readReports`.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.
@@ -1110,7 +1187,7 @@ Por decidir:
 
 Por hacer:
 
-- Sesión en la LAN ([docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md)) para decidir si sigue la migración a Rust (secciones 46 y 47). Antes de ella solo se probó con clientes automáticos: faltan personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas.
+- Sesión en la LAN ([docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md)) para cerrar las fases 1 y 2 de la migración a Rust (secciones 46, 47 y 56). Antes de ella solo se probó con clientes automáticos: faltan personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas.
 - Un carro que pega contra el borde de la orilla del río del Malecón sale lanzado hasta 17 m hacia arriba (física del vehículo en `shared/`, con puerto en Rust).
 - Los demás edificios del modelo (restaurantes, comercios y bodegas del Norte y el Central) chocan con cuadrados sin girar: se choca con el aire en sus esquinas y en las terrazas. El recorte de la sección 49 solo quita el lado que tocaba el pabellón.
 - Prueba «por defecto la ronda empieza saltando del avión» (`teamMode`): falla cerca de 1 de cada 60, porque mira a los 45 s y a veces la ronda ya terminó y la siguiente empezó en el avión. Mirar solo la primera ronda.

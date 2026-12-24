@@ -119,8 +119,25 @@ test('informes: con todo en orden pasa, muestra la tabla y cuántas líneas dej�
   assert.equal(r.code, 0, r.output);
   assert.match(r.output, /Predicción: PASA/);
   assert.match(r.output, /Correcciones: PASA/);
-  assert.match(r.output, /hora +persona +modo +mapa +minutos +pasos +fallbacks +fallas +distintos +protoTablas +protoDistintos +correcciones +fpsP5/);
+  assert.match(r.output, /hora +persona +modo +mapa +minutos +pasos +fallbacks +fallas +distintos +protoTablas +protoDistintos +correcciones +pingP50 +pingP99 +fpsP5/);
   assert.ok(r.output.includes(`${ANA}: 4 en wasm, 4 en sombra`), r.output);
+});
+
+test('informes: el ping y las correcciones de cada mapa, para comparar los dos servidores; sin ping lo dice', () => {
+  const pings = (a, b) => ({ pingP50: a, pingP99: b });
+  const r = people(session({
+    anaWasm: ['20:10:00', ANA, { ...WASM, ...pings(4, 30) }],
+    betoSombra: ['20:10:00', BETO, { ...SOMBRA, ...pings(8, 90) }],
+    anaSombra: ['20:30:00', ANA, { ...SOMBRA, ...pings(5, 40) }],
+    betoWasm: ['20:30:00', BETO, WASM]
+  }));
+  const lines = r.output.slice(r.output.indexOf('Por mapa')).split('\n');
+  assert.deepEqual(lines.slice(1).sort(), [
+    '  carguero: sin ping; 1,10 correcciones por minuto (2 personas, 40 min)',
+    '  cocora: ping 5 ms, p99 40 ms; 1,10 correcciones por minuto (2 personas, 40 min)',
+    '  malecon_rio: sin ping; 1,10 correcciones por minuto (2 personas, 40 min)',
+    '  pueblo_atomico: sin ping; 1,10 correcciones por minuto (2 personas, 40 min)'
+  ]);
 });
 
 test('informes: cada regla de Predicción, y un campo que falta nunca vale 0', () => {

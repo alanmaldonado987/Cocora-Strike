@@ -30,7 +30,7 @@ import { dueTicks, delayUntil, createTickStats } from './room/tickScheduler.js';
 
 const TICK_MS = 1000 / TICK_RATE;
 /** Más lejos que esto (m, al cuadrado) ningún botín se recoge solo: el mayor pickupRadius del catálogo, con margen. */
-const AUTO_LOOT_RADIUS2 = (Math.max(1.7, ...Object.values(LOOT_TYPES).map((t) => t.pickupRadius || 0)) + 0.1) ** 2;
+const AUTO_LOOT_RADIUS2 = dpow(Math.max(1.7, ...Object.values(LOOT_TYPES).map((t) => t.pickupRadius || 0)) + 0.1, 2);
 const TICK_EARLY_TOLERANCE_MS = 4;
 const MAX_CATCHUP_TICKS = 4;
 import { WorldTickEncoder, PLAYER_PRIVATE_FIELDS } from '../shared/snapshotCodec.js';
@@ -90,6 +90,7 @@ import { SendGate } from './room/sendGate.js';
 import { createRNG } from '../shared/math.js';
 import { MatchRecorder } from './recording/matchRecorder.js';
 import { stateDigest } from './recording/stateDigest.js';
+import { dpow } from '../shared/detMath.js';
 
 export class GameRoom {
   /**
@@ -99,6 +100,8 @@ export class GameRoom {
    */
   constructor(io, { randomSeed = null, clock = null } = {}) {
     this.io = io;
+    /** Veces que se ha pedido azar a la sala (random). */
+    this.randomCalls = 0;
     this.setRandomSeed(randomSeed);
     this.setClock(clock);
     /** Hora fija mientras se aplica una entrada o un tick (input, tick): todas las lecturas dan lo mismo. */
@@ -383,7 +386,7 @@ export class GameRoom {
   /** Fin de tick en la grabación (un fallo deja de grabar, nunca para la partida). */
   recordTick(ms) {
     try {
-      this.recorder?.tick(ms, this._tickClockMs, Boolean(this.botNavMesh?.()), stateDigest(this));
+      this.recorder?.tick(ms, this._tickClockMs, Boolean(this.botNavMesh?.()), this._emitWorldTick, stateDigest(this));
     } catch (err) {
       this.recorder?.fail(err);
     }
@@ -646,6 +649,7 @@ export class GameRoom {
    * sin ella es Math.random, como siempre (las pruebas que lo reemplazan siguen valiendo).
    */
   random() {
+    this.randomCalls++; // el resumen de cada tick lo lleva (server/recording/stateDigest.js)
     return this.rng ? this.rng() : Math.random();
   }
 

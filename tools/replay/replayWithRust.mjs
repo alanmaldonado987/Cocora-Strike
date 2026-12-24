@@ -371,7 +371,7 @@ async function runFromConsole(args) {
     return r.ok ? 0 : 1;
   } catch (err) {
     console.error(`FALLA: no se pudo repetir ${file}: ${err?.message ?? err}`);
-    return err?.code === NO_WASM ? 2 : 1;
+    return err?.code === NO_WASM || err?.code === 'OLD_RECORDING' ? 2 : 1;
   }
 }
 

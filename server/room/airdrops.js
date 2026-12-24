@@ -8,6 +8,7 @@
 import { PLAYER_STATE, isScenarioMapId } from '../../shared/mapData.js';
 import { S2C, quantize } from '../../shared/protocol.js';
 import { buildAirdropContents } from '../../shared/crate.js';
+import { dsin, dcos } from '../../shared/detMath.js';
 
 export const AIRDROP_CONFIG = Object.freeze({
   firstAfterSec: 150, // primer paquete: cuando ya casi todos aterrizaron y se armaron
@@ -40,8 +41,8 @@ export const airdropMethods = {
     for (let i = 0; i < 16; i++) {
       const a = rng() * Math.PI * 2;
       const d = Math.sqrt(rng()) * r;
-      const x = (s?.centerX ?? 0) + Math.cos(a) * d;
-      const z = (s?.centerZ ?? 0) + Math.sin(a) * d;
+      const x = (s?.centerX ?? 0) + dcos(a) * d;
+      const z = (s?.centerZ ?? 0) + dsin(a) * d;
       const y = this.map.getFloorBelowY ? this.map.getFloorBelowY(x, 400, z) : this.map.getGroundHeightAt(x, z);
       best = { x, y, z };
       if (!this.map.isInWater?.(x, y + 0.5, z)) break;
@@ -54,8 +55,8 @@ export const airdropMethods = {
     const cfg = AIRDROP_CONFIG;
     const target = at ?? this.pickAirdropTarget(rng);
     const heading = rng() * Math.PI * 2;
-    const dx = Math.sin(heading);
-    const dz = Math.cos(heading);
+    const dx = dsin(heading);
+    const dz = dcos(heading);
     const altY = target.y + cfg.altitude;
     const dropInMs = (cfg.approachDist / cfg.planeSpeed) * 1000;
     const landInMs = dropInMs + (cfg.altitude / cfg.descentSpeed) * 1000;

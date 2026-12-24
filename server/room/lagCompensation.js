@@ -6,6 +6,7 @@
 // Métodos mezclados en GameRoom.prototype (usan `this` como la sala).
 
 import { hitboxPoseOf } from '../../shared/hitbox.js';
+import { dsin, dcos, datan2 } from '../../shared/detMath.js';
 
 export const MAX_REWIND_MS = 300; // nunca rebobinar más que esto (limita el abuso)
 const HISTORY_MS = 1000;
@@ -25,7 +26,7 @@ function pushHistory(entity, t) {
   while (h.length > 2 && t - h[0].t > HISTORY_MS) h.shift();
 }
 
-const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const wrap = (a) => datan2(dsin(a), dcos(a));
 
 /**
  * Pose de un vehículo en el instante t (posición y orientación interpoladas; la actual si no hay historial).

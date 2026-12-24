@@ -7,6 +7,7 @@
 
 import { Crowd } from '@recast-navigation/core';
 import { PLAYER_RADIUS } from '../../shared/config.js';
+import { datan2 } from '../../shared/detMath.js';
 
 /** El bot apunta a la posición del agente adelantada este tiempo (s). */
 export const CROWD_LEAD_S = 0.3;
@@ -174,7 +175,7 @@ export class BotCrowd {
     }
     let speed = 0;
     if (far >= 0.05 || agentSpeed >= 0.05) {
-      e.yaw = Math.atan2(tx, tz);
+      e.yaw = datan2(tx, tz);
       // A la velocidad del agente, o algo más si se quedó atrás (sin pasar del máximo del bot)
       speed = Math.min(maxSpeed, Math.max(agentSpeed, far / CROWD_LEAD_S));
     }

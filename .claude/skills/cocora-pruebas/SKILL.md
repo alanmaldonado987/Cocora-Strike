@@ -35,6 +35,8 @@ Qué prueba va con qué archivo: la columna «Prueba» de la tabla de `CLAUDE.md
 4. Compara valores exactos. En `shared/` el resultado es determinista: una tolerancia esconde diferencias reales, salvo que la regla sea aproximada.
 5. Corre la prueba del área **y** las de la tabla de `CLAUDE.md` del archivo que tocaste.
 
+**Pruebas con el binario de Rust.** `salaRust*`, `rustSocket` y `rustServidor*` se saltan si no están compilados `cocora-sala` y `cocora-server` (`cargo build --release -p <crate> --manifest-path rust/Cargo.toml`), y con un binario viejo no se prueba el código actual. La que abre el servidor a la red pregunta por el firewall de Windows: ahí solo corre con `COCORA_PROBAR_RED=1`. La e2e corre contra el servidor de Rust con `E2E_SERVIDOR=rust`, y en Resurgimiento contra Node con `E2E_MODO=resurgimiento`.
+
 **Pruebas con WASM.** `wasmSim`, `wasmProto` y `replayRust` se saltan (entera o en parte) sin `shared/wasm/`: corre `npm run wasm` y mira que no salgan como `skipped`. Con un WASM viejo no se prueba el código actual.
 
 **Pruebas inestables.** `viewmodelBuildQueue` y `viewmodelVisible` a veces fallan con el equipo cargado. Córrelas solas antes de darlas por rotas. El paseo de 40 s de `botsMalecon` usa azar nuevo en cada corrida (falla cerca de 1 de cada 350): repítelo con la semilla de su mensaje. Si otra prueba falla y no es por tu cambio, dilo con su nombre: no la ignores.

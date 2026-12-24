@@ -27,6 +27,7 @@ import { BOT_NAMES } from './constants.js';
 import { createBasculeControl } from '../../shared/map/maleconSouthLayout.js';
 import { S2C, quantize } from '../../shared/protocol.js';
 import { isAlly } from '../../shared/teamMode.js';
+import { dsin, dcos, datan2 } from '../../shared/detMath.js';
 
 /** Mensajes del chat de la sala que se guardan para quien entra después. */
 const LOBBY_CHAT_KEEP = 40;
@@ -738,10 +739,10 @@ export const lobbyMethods = {
     const angle = rng() * Math.PI * 2;
     let startX, startZ, endX, endZ;
     if (route) {
-      startX = route.x - Math.cos(angle) * route.half;
-      startZ = route.z - Math.sin(angle) * route.half;
-      endX = route.x + Math.cos(angle) * route.half;
-      endZ = route.z + Math.sin(angle) * route.half;
+      startX = route.x - dcos(angle) * route.half;
+      startZ = route.z - dsin(angle) * route.half;
+      endX = route.x + dcos(angle) * route.half;
+      endZ = route.z + dsin(angle) * route.half;
     } else if (isMaleconMapId(this.map?.mapId)) {
       // Vuelo diagonal sobre el sector independiente del Gran Malecón (ajustado a su worldHalf)
       const reverse = rng() < 0.5;
@@ -753,8 +754,8 @@ export const lobbyMethods = {
       endZ = -dir * sDist;
     } else {
       const startDist = 295;
-      startX = Math.cos(angle) * startDist;
-      startZ = Math.sin(angle) * startDist;
+      startX = dcos(angle) * startDist;
+      startZ = dsin(angle) * startDist;
       endX = -startX + (rng() - 0.5) * 48;
       endZ = -startZ + (rng() - 0.5) * 48;
     }
@@ -778,7 +779,7 @@ export const lobbyMethods = {
       z: startZ,
       vx: (dx / len) * planeSpeed,
       vz: (dz / len) * planeSpeed,
-      yaw: Math.atan2(dx, dz),
+      yaw: datan2(dx, dz),
       speed: planeSpeed,
       elapsed: 0,
       maxDuration: len / planeSpeed

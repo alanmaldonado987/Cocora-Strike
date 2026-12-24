@@ -1,9 +1,10 @@
-//! Lector de las tablas binarias del `world_tick` (`shared/snapshotBinary.js` y `shared/snapshotCodec.js`): fija el
-//! formato que el servidor de Rust debe emitir. No guarda estado: las bases del diferencial, la tabla de ids, los
-//! textos y los escapes siguen en `WorldTickDecoder` (JS).
+//! Las tablas binarias del `world_tick` (`shared/snapshotBinary.js` y `shared/snapshotCodec.js`). `leer_tabla` las lee en
+//! el cliente y no guarda estado: las bases del diferencial, la tabla de ids, los textos y los escapes siguen en
+//! `WorldTickDecoder` (JS). `escribir` las arma en el servidor.
 
 #[rustfmt::skip]
-mod columnas_datos;
+pub mod columnas_datos;
+pub mod escribir;
 
 /// `Column` de `snapshotBinary.js`: cómo viaja una celda.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -16,8 +17,8 @@ pub enum Columna {
     U16,
     /// `str`: índice (1 byte) a la tabla de cadenas del mensaje
     Texto,
-    /// `prefixed`: el número (2 bytes) de un id como `veh_N`; el prefijo lo pone JS
-    Prefijo,
+    /// `prefixed`: el número (2 bytes) de un id como `veh_N`; al leer, el prefijo lo pone JS
+    Prefijo { prefijo: &'static str },
 }
 
 /// `tableId` de `packBinary`: qué lista del mensaje es (`pb`, `wb`, `vb`, `db`).
@@ -118,7 +119,7 @@ impl Lector<'_> {
                 u8::MAX => f64::NAN,
                 q => f64::from(q),
             },
-            Columna::U16 | Columna::Prefijo => match self.u16()? {
+            Columna::U16 | Columna::Prefijo { .. } => match self.u16()? {
                 u16::MAX => f64::NAN,
                 q => f64::from(q),
             },

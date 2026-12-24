@@ -14,9 +14,15 @@ El plan y el estado de cada fase están en `docs/MIGRACION_RUST.md`. Cada fase p
 | `cocora-math` | `cocora_math::js`: las funciones de `Math` y de `shared/detMath.js` con los resultados de V8; `Mulberry32` (`createRNG`); ruido |
 | `cocora-map` | Valle (terreno, cauce, estructuras, props, mapa armado), escenarios (`src/escenarios/`), los tres sectores del Malecón (`src/malecon/`, el Sur en `src/malecon/sur/`) y el mapa unido (`src/malecon/unido/`, `MapaUnido`) |
 | `cocora-sim` | Movimiento (`stepPlayer` con `collision.js`, `vault.js` y `cover.js`; `stepVehicle` y el helicóptero; `stepFerrisRider` de la Luna del Río) sobre el trait `MapaFisico`, que implementan los cuatro mapas (`MapaJugable`). `puente.rs` y `cliente.rs` (`SimCliente`) son la entrada de la predicción del cliente |
-| `cocora-proto` | Lee las cuatro tablas binarias del `world_tick` como `shared/snapshotBinary.js` (`leer_tabla`), sin estado |
+| `cocora-proto` | Lee y escribe las cuatro tablas binarias del `world_tick` como `shared/snapshotBinary.js` (`leer_tabla`, `escribir.rs`), sin estado |
+| `cocora-rules` | Reglas sin sala: armas, disparo, balas, impactos, protección, lanzables, inventario, cajas, recarga y modos. Los datos de `config.js` van horneados (`datos.rs`). Pide los rayos por los traits `Rayos` y `MapaConRayos`; no depende de Rapier |
+| `cocora-rayos` | El mundo de Rapier de un mapa armado en Rust (`MundoRayos`) y `Campo`, el mapa con su mundo. Solo nativo; por ahora, Pueblo atómico y Carguero |
+| `cocora-bots` | La navegación de los bots: geometría y malla de un escenario, rutas (`Navegacion`) y multitud (`MultitudBots`), con Recast en C++ (`recast/`, con el `qsort` de musl). Solo nativo |
+| `cocora-sala` | La sala de Resurgimiento (`Sala`), con los bots a pie (`bots*.rs`): entradas, tick, avisos, instantáneas (`codificador.rs`), grabación y resumen. No sabe de conexiones. Tiene un método por función de `server/room/`. El binario `repetir` compara una grabación de Node. Solo nativo |
 | `cocora-wasm` | Esas funciones como WASM para Node (`npm run wasm` → `shared/wasm/`, que no va a git) |
 | `cocora-rapier-paridad` | Comprueba que Rapier nativo dé los mismos rayos que el WASM del juego |
+| `cocora-recast-paridad` | Comprueba que el Recast de `cocora-bots` dé la misma malla, rutas y multitud que el WASM del juego |
+| `cocora-server` | El servidor con red: conexiones y fichas (`conexiones.rs`), limpieza de mensajes (`limpieza.rs`), reparto (`envio.rs`), ritmo de los ticks (`ritmo.rs`), Socket.IO (`red.rs`) y archivos (`archivos.rs`, `web.rs`). Solo juega Resurgimiento |
 
 ## Predicción del cliente con el WASM (fase 1f-1)
 
@@ -31,6 +37,20 @@ El plan y el estado de cada fase están en `docs/MIGRACION_RUST.md`. Cada fase p
 - **`?protowasm`.** `client/js/net/wasmProto.js` lee las tablas con `proto_leer_tabla`; bases, textos y escapes siguen en `WorldTickDecoder`. Las columnas se hornean con `tools/rust/hornearProto.mjs` y los vectores salen de `tools/rust/vectoresProto.mjs`.
 - **`npm run repetir:rust -- <archivo> [--nativo]`.** Da cada paso de una grabación con `stepPlayer` y con el WASM (y, con `--nativo`, con Rust nativo). Un paso que cayó a JS no está probado. Un método nuevo de `SimCliente` va en `tools/replay/simLog.mjs` y en `cocora-sim/src/bitacora.rs`.
 - Las grabaciones tienen nombres de personas: no van a git, al CI ni a ningún servicio. La decisión de la fase 1 está en `docs/MIGRACION_RUST.md`, «Cierre de la fase 1».
+
+## Fase 2: la sala en Rust
+
+- Reparto (2a a 2f), hallazgos de Socket.IO y de Recast: `docs/MIGRACION_RUST.md`, «Fase 2a».
+- **Resumen por tick.** `server/recording/stateDigest.js` escribe cada número como sus 64 bits en hexadecimal; la sala de Rust debe dar las mismas filas. `npm run repetir -- <archivo> --traza <tick>` las escribe para compararlas.
+- **`serde_json` con `float_roundtrip`,** o algunos decimales de las entradas llegan con el último bit cambiado.
+- **Cómo se porta algo de `server/room/`:** primero un guion en `test/helpers/resurgenceScripts.mjs` que lo haga pasar, después el puerto en `cocora-sala` hasta que `salaRust` quede en verde, y al final una mutación de control que la prueba detecte.
+- **Los avisos también se comparan,** con todos sus datos (`repetir --avisos`). El resumen no trae, por ejemplo, las coordenadas del botín.
+- **Bots:** sus guiones están en `test/helpers/botScripts.mjs`. Lo que recuerda un bot (`bot.ai`) no entra en el resumen; `--traza` sí lo escribe en los dos lados (`bots`). El tick en que falla el resumen puede ser muy posterior al error: compara la memoria en ticks anteriores.
+- **El orden es parte del estado:** `IndexMap` con `shift_remove`, nunca `swap_remove` ni `HashMap`. Si JS agrega a un `Map` mientras lo recorre, lo agregado también se visita: recorre por índice.
+- **Red (`cocora-server`).** Un hilo es dueño de la sala; la red solo le manda `Orden`. Con `socketioxide`: manejadores sin `async` (si no, los mensajes se desordenan), registrados en el middleware (después de aceptar se pierde lo que llega apenas se conecta) y `disconnect()` antes de `close_connection()` (que bota lo que está en cola). Los mensajes se comparan con `tools/rust/vectoresLimpieza.mjs`; el `world_tick` que se escribe, con `escribir.jsonl` de `tools/rust/vectoresProto.mjs`.
+- **Prueba de la red:** `rustServidorPartidas` juega un minuto contra el binario y Node repite la grabación. Si falla el tick, compara con `--traza`, como en la sala.
+- **Carga y red mala:** `tools/rust/medirServidor.mjs` (una partida, contra Rust o Node, con `--personas 24` y `--red-mala`) y `tools/rust/cargaServidor.mjs` (partidas seguidas durante una hora). Con el equipo quieto y un servidor a la vez.
+- **Lo que la sala aún no juega devuelve `NoEntra`** (`repetir` sale con 2). Nunca lo ignores en silencio, salvo que en Node tampoco haga nada.
 
 ## Reglas para portar
 
@@ -72,6 +92,8 @@ node tools/rust/hornearSim.mjs             # movimiento: constantes
 node tools/rust/vectoresSim.mjs --traza    # movimiento: consultas, recorrido a pie y de vehículos y rueda por mapa
 node tools/rust/hornearProto.mjs           # códec: columnas de las tablas del world_tick
 node tools/rust/vectoresProto.mjs
+node tools/rust/hornearReglas.mjs          # reglas de combate: armas, explosivos, botín y modos
+node tools/rust/vectoresReglas.mjs --traza # rayos, disparo, balas, granadas, inventario y modos (pide npm install)
 cargo test --manifest-path rust/Cargo.toml
 ```
 

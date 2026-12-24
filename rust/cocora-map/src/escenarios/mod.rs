@@ -82,6 +82,16 @@ pub struct Escenario {
     pub windows: Valor,
     /// `windows`: id de cada ventana y su colisionador en `colisiones` (los saltos por la ventana la apagan un momento).
     pub ventanas: Vec<(String, usize)>,
+    /// `doors`, `windows` y `containers` del barco con su colisionador, para la sala (vacías en el Pueblo).
+    pub puertas: Vec<barco::PuertaBarco>,
+    pub vidrios: Vec<barco::VentanaBarco>,
+    pub contenedores: Vec<contenedores::Contenedor>,
+    /// `spawnPoints`
+    pub salidas: Vec<base::Salida>,
+    /// `teamBases`: `[x, z]` de A y de B.
+    pub bases: [[f64; 2]; 2],
+    /// `teamSlots` de A y de B (`None` en el Pueblo: se calculan con `teamSpawnSlots`).
+    pub puestos: Option<[Vec<base::Salida>; 2]>,
     /// Los datos propios del escenario que no dependen de los colisionadores (`groundHalf`, `spawnPoints`…).
     pub datos: Vec<(&'static str, Valor)>,
 }

@@ -39,6 +39,7 @@ import {
 import { S2C } from '../../shared/protocol.js';
 import { distanceToCell } from '../../shared/map/destructibleHouses.js';
 import { rayHitsVehicle } from './vehicles.js';
+import { dsin, dcos, datan2 } from '../../shared/detMath.js';
 /** Un salto mayor que esto entre dos ticks es un teletransporte (aparecer, revivir): no barre el sensor. */
 const SENSOR_SWEEP_MAX = 3;
 /** Lo mismo para los vehículos (van más rápido: hasta ~120 km/h entre dos ticks). */
@@ -96,7 +97,7 @@ export const placedExplosivesMethods = {
     if (p.state !== PLAYER_STATE.GROUND || p.isSwimming || p.vehicleId) return null;
     const cfg = EXPLOSIVES[type];
     const h = Math.hypot(dir.x, dir.z);
-    const yaw = h > 0.1 ? Math.atan2(dir.x, dir.z) : p.yaw || 0;
+    const yaw = h > 0.1 ? datan2(dir.x, dir.z) : p.yaw || 0;
     const map = this.map;
     const spot = plantSpot({ x: p.x, y: p.y, z: p.z }, yaw, {
       floorAt: (x, y, z) => map.getFloorBelowY(x, y, z),
@@ -117,8 +118,8 @@ export const placedExplosivesMethods = {
   claymoreSensorLength(pr, cfg) {
     const max = cfg.sensorLen || 3.5;
     const h = cfg.sensorHeight || 0.3;
-    const fx = Math.sin(pr.yaw);
-    const fz = Math.cos(pr.yaw);
+    const fx = dsin(pr.yaw);
+    const fz = dcos(pr.yaw);
     const endFloor = this.map.getFloorBelowY(pr.x + fx * (max + 0.1), pr.y + max * SENSOR_MAX_SLOPE + 1, pr.z + fz * (max + 0.1));
     const rise = Number.isFinite(endFloor) ? endFloor - pr.y : 0;
     pr.sensorSlope = Math.max(-SENSOR_MAX_SLOPE, Math.min(SENSOR_MAX_SLOPE, rise / max));
@@ -145,7 +146,7 @@ export const placedExplosivesMethods = {
    */
   placeOrThrowCharge(p, origin, dir, now, type, target, velocity) {
     const cfg = EXPLOSIVES[type];
-    const yaw = p.yaw || Math.atan2(dir.x, dir.z);
+    const yaw = p.yaw || datan2(dir.x, dir.z);
     if (!target) {
       const reach = cfg.placeReach || 2;
       const l = Math.hypot(dir.x, dir.y, dir.z) || 1;
@@ -354,8 +355,8 @@ export const placedExplosivesMethods = {
     if (!type) return false;
     const last = this._sensorPrevVeh?.get(veh.id);
     const moved = last && Math.hypot(last.x - veh.x, last.z - veh.z) <= SENSOR_SWEEP_MAX_VEH;
-    const fx = Math.sin(veh.heading || 0);
-    const fz = Math.cos(veh.heading || 0);
+    const fx = dsin(veh.heading || 0);
+    const fz = dcos(veh.heading || 0);
     const ux = s.bx - s.ax;
     const uz = s.bz - s.az;
     const l2 = ux * ux + uz * uz;

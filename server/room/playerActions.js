@@ -33,6 +33,7 @@ import { PRACTICE_RESERVE_AMMO, PRACTICE_OWN_RESERVE } from './explosives.js';
 import { TICK_DT } from './constants.js';
 import { SEATED_HEIGHT, SEATED_EYE_HEIGHT } from '../../shared/vehicles.js';
 import { coverHitHeight, coverEyeHeight } from '../../shared/physics/cover.js';
+import { dsin, dcos } from '../../shared/detMath.js';
 
 const _serverStepEvents = createStepEvents();
 /** Opciones de stepPlayer reutilizadas (sin asignar por paso). */
@@ -159,8 +160,8 @@ export const playerActionsMethods = {
   completePlaneExit(p) {
     if (!p || !p.alive || p.state !== PLAYER_STATE.PLANE || !this.plane) return;
     const backDist = this.plane.aircraftType === 'ch47' ? 7.95 : 7.75;
-    const backX = -Math.sin(this.plane.yaw) * backDist;
-    const backZ = -Math.cos(this.plane.yaw) * backDist;
+    const backX = -dsin(this.plane.yaw) * backDist;
+    const backZ = -dcos(this.plane.yaw) * backDist;
     p.cabinDisembarkStartAt = 0;
     p.cabinProgress = 1;
     p.state = PLAYER_STATE.SKYDIVING;

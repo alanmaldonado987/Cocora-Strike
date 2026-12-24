@@ -1,0 +1,221 @@
+//! El mundo de colisión de un mapa en Rapier (`shared/physics/rapierWorld.js`), solo para consultas: terreno, cajas y
+//! cilindros, creados en el mismo orden que en JavaScript para que un empate lo gane el mismo colisionador.
+//!
+//! Las edificaciones de malla (`eraStructures`) y los tramos de los puentes no están: los escenarios pequeños no tienen.
+//! Llegan con los mapas grandes (fase 3).
+
+use cocora_map::escenarios::Escenario;
+use cocora_map::espacial::{Colisionador, Forma, IndiceColisiones, Meta};
+use cocora_map::huella::Valor;
+use cocora_map::valle_datos::WORLD_HALF;
+use cocora_rules::rayos::{Golpe, GolpeNormal, MapaConRayos, Rayos, V3};
+use cocora_sim::mapa::MapaFisico;
+use rapier3d::parry::utils::Array2;
+use rapier3d::prelude::*;
+
+/// `user_data` del terreno: no es ningún colisionador del mapa.
+const TERRENO: u128 = u128::MAX;
+
+/// El mundo de Rapier de un mapa.
+pub struct MundoRayos {
+    mundo: PhysicsWorld,
+    /// Por índice de `allColliders`: su colisionador en Rapier, si tiene.
+    asas: Vec<Option<ColliderHandle>>,
+}
+
+fn v3(x: f64, y: f64, z: f64) -> Vector {
+    Vector::new(x as f32, y as f32, z as f32)
+}
+
+/// `meta.moving`: piezas que se mueven con el reloj del mapa; aquí quedarían quietas.
+fn se_mueve(idx: &IndiceColisiones, c: &Colisionador) -> bool {
+    let Some(Meta::Objeto(v)) = c.meta.map(|m| idx.meta(m)) else {
+        return false;
+    };
+    !matches!(
+        v.campo("moving"),
+        None | Some(Valor::Nulo | Valor::Bool(false))
+    )
+}
+
+/// El colisionador de Rapier de uno del mapa; `None` si no tiene volumen.
+fn construir(c: &Colisionador) -> Option<ColliderBuilder> {
+    match c.forma {
+        Forma::Caja {
+            min_x,
+            max_x,
+            min_y,
+            max_y,
+            min_z,
+            max_z,
+        } => {
+            let hx = (max_x - min_x) * 0.5;
+            let hy = (max_y - min_y) * 0.5;
+            let hz = (max_z - min_z) * 0.5;
+            (hx > 0.0 && hy > 0.0 && hz > 0.0).then(|| {
+                ColliderBuilder::cuboid(hx as f32, hy as f32, hz as f32).translation(v3(
+                    min_x + hx,
+                    min_y + hy,
+                    min_z + hz,
+                ))
+            })
+        }
+        Forma::Cilindro {
+            x,
+            z,
+            r,
+            min_y,
+            max_y,
+        } => {
+            let hh = (max_y - min_y) * 0.5;
+            (hh > 0.0 && r > 0.0).then(|| {
+                ColliderBuilder::cylinder(hh as f32, r as f32).translation(v3(x, min_y + hh, z))
+            })
+        }
+    }
+}
+
+impl MundoRayos {
+    /// `attachPhysicsWorld(map)`: `alturas` es `map.heightGrid` (por filas en Z) y `medio_ancho`, `map.worldHalf`.
+    pub fn armar(alturas: &[f32], medio_ancho: Option<f64>, idx: &IndiceColisiones) -> MundoRayos {
+        let mut mundo = PhysicsWorld::new();
+        let v = alturas.len().isqrt();
+        assert_eq!(v * v, alturas.len(), "la rejilla de alturas no es cuadrada");
+        // `buildTerrainHeightfield`: la matriz por columnas que espera Rapier
+        let mut por_columnas = vec![0f32; v * v];
+        for i in 0..v {
+            for j in 0..v {
+                por_columnas[i * v + j] = alturas[j * v + i];
+            }
+        }
+        let lado = medio_ancho.unwrap_or(WORLD_HALF) * 2.0;
+        let terreno =
+            ColliderBuilder::heightfield(Array2::new(v, v, por_columnas), v3(lado, 1.0, lado));
+        mundo.insert_collider(terreno.user_data(TERRENO).build(), None);
+
+        let asas = idx
+            .todos()
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                if se_mueve(idx, c) {
+                    return None;
+                }
+                let forma = construir(c)?.user_data(i as u128).build();
+                Some(mundo.insert_collider(forma, None))
+            })
+            .collect();
+        // Sin cuerpos: un paso arma la estructura de las consultas
+        mundo.step();
+        MundoRayos { mundo, asas }
+    }
+
+    /// El mundo de un escenario pequeño.
+    pub fn de_escenario(e: &Escenario) -> MundoRayos {
+        MundoRayos::armar(&e.alturas, None, &e.colisiones)
+    }
+
+    /// `physics.moveBox(col)`: la caja `id` cambió de altura. Después de moverlas todas, `refrescar`.
+    pub fn mover_caja(&mut self, idx: &IndiceColisiones, id: usize) {
+        let Forma::Caja {
+            min_x,
+            max_x,
+            min_y,
+            max_y,
+            min_z,
+            max_z,
+        } = idx.colisionador(id).forma
+        else {
+            return;
+        };
+        if let Some(c) = self.asas[id].and_then(|h| self.mundo.colliders.get_mut(h)) {
+            c.set_translation(v3(
+                (min_x + max_x) / 2.0,
+                (min_y + max_y) / 2.0,
+                (min_z + max_z) / 2.0,
+            ));
+        }
+    }
+
+    /// `physics.refresh()`: pone al día la estructura de las consultas.
+    pub fn refrescar(&mut self) {
+        self.mundo.step();
+    }
+
+    /// El mundo con el estado de los colisionadores: las puertas abiertas y los vidrios rotos (`enabled`) se miran en
+    /// cada rayo, como en JavaScript.
+    pub fn con<'a>(&'a self, idx: &'a IndiceColisiones) -> VistaRayos<'a> {
+        VistaRayos { mundo: self, idx }
+    }
+}
+
+/// Un `MundoRayos` listo para lanzar rayos.
+#[derive(Clone, Copy)]
+pub struct VistaRayos<'a> {
+    mundo: &'a MundoRayos,
+    idx: &'a IndiceColisiones,
+}
+
+impl VistaRayos<'_> {
+    /// `enabledFilter`
+    fn cuenta(&self, c: &Collider) -> bool {
+        c.user_data == TERRENO || self.idx.colisionador(c.user_data as usize).enabled
+    }
+}
+
+impl Rayos for VistaRayos<'_> {
+    fn rayo(&self, o: V3, d: V3, max: f64) -> Option<Golpe> {
+        let ray = Ray::new(v3(o[0], o[1], o[2]), v3(d[0], d[1], d[2]));
+        let filtro = |_: ColliderHandle, c: &Collider| self.cuenta(c);
+        let mundo = &self.mundo.mundo;
+        let (asa, t) = mundo
+            .query_pipeline_with_filter(QueryFilter::new().predicate(&filtro))
+            .cast_ray(&ray, max as f32, true)?;
+        let dato = mundo.colliders[asa].user_data;
+        Some(Golpe {
+            t: f64::from(t),
+            colisionador: (dato != TERRENO).then_some(dato as usize),
+        })
+    }
+
+    fn rayo_con_normal(&self, o: V3, d: V3, max: f64) -> Option<GolpeNormal> {
+        let ray = Ray::new(v3(o[0], o[1], o[2]), v3(d[0], d[1], d[2]));
+        let filtro = |_: ColliderHandle, c: &Collider| self.cuenta(c);
+        let (_, golpe) = self
+            .mundo
+            .mundo
+            .query_pipeline_with_filter(QueryFilter::new().predicate(&filtro))
+            .cast_ray_and_get_normal(&ray, max as f32, true)?;
+        let n = golpe.normal;
+        Some(GolpeNormal {
+            t: f64::from(golpe.time_of_impact),
+            normal: [f64::from(n.x), f64::from(n.y), f64::from(n.z)],
+        })
+    }
+}
+
+/// Un mapa con su mundo de Rapier: lo que lleva una sala.
+pub struct Campo<M> {
+    pub mapa: M,
+    pub mundo: MundoRayos,
+}
+
+impl Campo<Escenario> {
+    pub fn de_escenario(mapa: Escenario) -> Campo<Escenario> {
+        let mundo = MundoRayos::de_escenario(&mapa);
+        Campo { mapa, mundo }
+    }
+}
+
+impl<M: MapaFisico> MapaConRayos for Campo<M> {
+    fn mapa(&mut self) -> &mut dyn MapaFisico {
+        &mut self.mapa
+    }
+    fn rayo(&mut self, o: V3, d: V3, max: f64) -> Option<Golpe> {
+        self.mundo.con(self.mapa.colisiones()).rayo(o, d, max)
+    }
+    fn rayo_con_normal(&mut self, o: V3, d: V3, max: f64) -> Option<GolpeNormal> {
+        let vista = self.mundo.con(self.mapa.colisiones());
+        vista.rayo_con_normal(o, d, max)
+    }
+}

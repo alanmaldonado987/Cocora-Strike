@@ -5,14 +5,19 @@
 //   2) sin desincronización permanente: parados, la posición predicha del cliente converge a la del servidor;
 //   3) presupuesto: tráfico WebSocket < 30 KB/s por cliente y frame time p99 estable.
 // Ejecutar: npm run test:e2e   (usa el Chrome instalado; PW_CHANNEL=chromium para el navegador de Playwright)
+// E2E_MODO=resurgimiento juega Resurgimiento (sin avión) en vez de Battle Royale; con E2E_SERVIDOR=rust, además, contra el
+// servidor de Rust (cargo build --release -p cocora-server --manifest-path rust/Cargo.toml), que solo tiene ese modo.
 
 import { test, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { serverBinary } from '../../tools/rust/pruebaSocket.mjs';
 
 // E2E_ROOT permite correr la misma prueba contra otra copia del juego (p. ej. main) para comparar métricas
 const ROOT = process.env.E2E_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const RUST = process.env.E2E_SERVIDOR === 'rust';
+const RESURGENCE = RUST || process.env.E2E_MODO === 'resurgimiento';
 const ACTIVE_PLAY_MS = 30_000;
 // Presupuesto de red por cliente (KB/s). E2E_NET_BUDGET_KBPS permite medir otras configuraciones sin editar la prueba.
 const NET_BUDGET_KBPS = Number(process.env.E2E_NET_BUDGET_KBPS) || 30;
@@ -34,7 +39,8 @@ function startServer() {
   // un error del servidor. Se quita solo NO_COLOR del proceso hijo.
   const env = { ...process.env, PORT: String(port) };
   delete env.NO_COLOR;
-  const proc = spawn(process.execPath, ['server/index.js'], {
+  const [command, args] = RUST ? [serverBinary(), []] : [process.execPath, ['server/index.js']];
+  const proc = spawn(command, args, {
     cwd: ROOT,
     env,
     stdio: ['ignore', 'pipe', 'pipe']
@@ -123,6 +129,18 @@ async function dropToGround(page) {
   );
 }
 
+// Resurgimiento de 2 contra 2: un cliente en cada escuadra y un bot con cada uno
+async function startResurgence(clients) {
+  for (const [i, c] of clients.entries()) {
+    await c.page.evaluate((team) => window.__cocoro.net.socket.emit('set_team', { team }), i ? 'B' : 'A');
+  }
+  await clients[0].page.evaluate(() => {
+    const { net } = window.__cocoro;
+    net.socket.emit('set_resurgence_config', { config: { mapId: 'pueblo_atomico', teamSize: 2, durationSec: 300, weapons: 'all', fillBots: true } });
+    net.startGame({ resurgence: true });
+  });
+}
+
 // Distancia cliente (predicción) vs servidor (último snapshot autoritativo)
 const syncError = (page) =>
   page.evaluate(() => {
@@ -202,12 +220,15 @@ test('LAN: 2 clientes + bots, 30 s de juego sin errores, sincronizados y dentro 
     // El anfitrión pone 2 bots en el panel de la sala y arranca con JUGAR en Battle Royale (ui/mainMenu.js). Con la
     // cantidad elegida el servidor pone esos bots justos (server/room/lobby.js startGame), sin rellenar más
     await host.page.waitForFunction(() => document.querySelectorAll('.lb-tag-name').length >= 2, null, { timeout: 60_000 });
-    await host.page.click('#lb-room-chip');
-    await host.page.selectOption('#bot-count-select', '2');
-    await host.page.click('#lb-drawer-room .lb-drawer-close');
-    await host.page.waitForTimeout(500);
-    await host.page.waitForSelector('#lb-play:not([disabled])', { timeout: 60_000 });
-    await host.page.click('#lb-play');
+    if (RESURGENCE) await startResurgence(clients);
+    else {
+      await host.page.click('#lb-room-chip');
+      await host.page.selectOption('#bot-count-select', '2');
+      await host.page.click('#lb-drawer-room .lb-drawer-close');
+      await host.page.waitForTimeout(500);
+      await host.page.waitForSelector('#lb-play:not([disabled])', { timeout: 60_000 });
+      await host.page.click('#lb-play');
+    }
     for (const c of clients) {
       await c.page.waitForFunction(() => window.__cocoro.localPlayer.active, null, { timeout: 120_000 });
     }

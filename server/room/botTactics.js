@@ -26,6 +26,7 @@ import { shieldRaisedWith } from '../../shared/shield.js';
 import { CHASE_SKIP_MS } from './botLoot.js';
 import { isWetSpot } from './bots.js';
 import { normalizeAngle } from './constants.js';
+import { dsin, dcos, datan2 } from '../../shared/detMath.js';
 
 /** Cada cuánto (ms) mira si hay una granada cerca. */
 const DODGE_CHECK_MS = 200;
@@ -94,7 +95,7 @@ export const botTacticsMethods = {
       if (ai.dodged.size > 24) ai.dodged.clear();
       if (this.botDifficulty !== 'hard' && this.random() > 0.7) continue; // no siempre se dan cuenta
       // Lejos de la granada (si está justo encima, hacia cualquier lado)
-      ai.evadeYaw = d > 0.3 ? Math.atan2(bot.x - pr.x, bot.z - pr.z) : this.random() * Math.PI * 2;
+      ai.evadeYaw = d > 0.3 ? datan2(bot.x - pr.x, bot.z - pr.z) : this.random() * Math.PI * 2;
       ai.evadeUntil = now + DODGE_MS;
       ai.navRepathAt = 0;
       return true;
@@ -108,15 +109,15 @@ export const botTacticsMethods = {
    * @param {{ x: number, y: number, z: number }} threat
    */
   findBotCover(bot, threat) {
-    const away = Math.atan2(bot.x - threat.x, bot.z - threat.z);
+    const away = datan2(bot.x - threat.x, bot.z - threat.z);
     _eye.x = threat.x;
     _eye.y = threat.y + PLAYER_EYE_HEIGHT;
     _eye.z = threat.z;
     for (const da of COVER_ANGLES) {
       const a = away + da;
       for (const r of COVER_RADII) {
-        const x = bot.x + Math.sin(a) * r;
-        const z = bot.z + Math.cos(a) * r;
+        const x = bot.x + dsin(a) * r;
+        const z = bot.z + dcos(a) * r;
         const y = this.map.getFloorBelowY(x, bot.y + 3, z);
         if (!Number.isFinite(y) || Math.abs(y - bot.y) > 2.5) continue;
         if (isSwimmingAt(this.map, x, y, z)) continue;
@@ -160,8 +161,8 @@ export const botTacticsMethods = {
       ai.navRepathAt = 0;
       if (!ai.coverGoal) {
         // Sin cobertura a mano: se aleja corriendo un poco y se cura
-        const away = Math.atan2(bot.x - threat.x, bot.z - threat.z);
-        ai.coverGoal = { x: bot.x + Math.sin(away) * 10, z: bot.z + Math.cos(away) * 10 };
+        const away = datan2(bot.x - threat.x, bot.z - threat.z);
+        ai.coverGoal = { x: bot.x + dsin(away) * 10, z: bot.z + dcos(away) * 10 };
         ai.coverUntil = now + 1500;
       }
     }
@@ -303,8 +304,8 @@ export const botTacticsMethods = {
   botVehicleWaterAhead(veh, speed, turn = 0, lookScale = 1) {
     if (!isMaleconMapId(this.map?.mapId)) return false;
     const look = (BOT_VEHICLE_WATER_LOOK_M + speed * BOT_VEHICLE_WATER_LOOK_SEC) * lookScale;
-    const dx = Math.sin(veh.heading + turn);
-    const dz = Math.cos(veh.heading + turn);
+    const dx = dsin(veh.heading + turn);
+    const dz = dcos(veh.heading + turn);
     for (let d = BOT_VEHICLE_WATER_STEP_M; d <= look; d += BOT_VEHICLE_WATER_STEP_M) {
       if (isWetSpot(this.map, veh.x + dx * d, veh.z + dz * d)) return true;
     }
@@ -395,7 +396,7 @@ export const botTacticsMethods = {
       steer = trip.reverseSteer;
     } else {
       // Hacia el objetivo rodeando lo que tenga delante (los mismos bigotes que a pie, más largos)
-      const desired = Math.atan2(gx - veh.x, gz - veh.z);
+      const desired = datan2(gx - veh.x, gz - veh.z);
       _probeEntity.x = veh.x;
       _probeEntity.y = veh.y;
       _probeEntity.z = veh.z;

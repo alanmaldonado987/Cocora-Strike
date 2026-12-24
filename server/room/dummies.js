@@ -4,6 +4,7 @@
 // Métodos mezclados en GameRoom.prototype (usan `this` como la sala).
 
 import { PLAYER_STATE, MOVE_MODE, isSwimmingAt } from '../../shared/mapData.js';
+import { dsin, dcos, datan2 } from '../../shared/detMath.js';
 
 /** Distancias (m) de las filas de muñecos y cuántos hay en cada fila: de cerca a tiro de francotirador. */
 export const DUMMY_ROWS = Object.freeze([
@@ -26,8 +27,8 @@ const DUMMY_SPACING = 3.2;
  */
 export function dummyLayout(anchor) {
   // Convención del juego: yaw = atan2(dx, dz) → adelante = (sin yaw, cos yaw)
-  const fx = Math.sin(anchor.yaw || 0);
-  const fz = Math.cos(anchor.yaw || 0);
+  const fx = dsin(anchor.yaw || 0);
+  const fz = dcos(anchor.yaw || 0);
   const rx = fz;
   const rz = -fx;
   const out = [];
@@ -78,7 +79,7 @@ export const dummiesMethods = {
         vx: 0,
         vy: 0,
         vz: 0,
-        yaw: Math.atan2(anchor.x - x, anchor.z - z),
+        yaw: datan2(anchor.x - x, anchor.z - z),
         pitch: 0,
         alive: true,
         spectating: false,

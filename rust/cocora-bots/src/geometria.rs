@@ -1,0 +1,170 @@
+//! Geometría de entrada de la malla (`server/nav/navGeometry.js`): el terreno y las cajas y cilindros del mapa. Puertas
+//! y ventanas no entran: los bots las abren y las rompen al pasar.
+
+use crate::recast::Configuracion;
+use cocora_map::escenarios::barco::rampas;
+use cocora_map::escenarios::carguero::CARGUERO_SEA_Y;
+use cocora_map::escenarios::{Escenario, IdEscenario};
+use cocora_map::espacial::{Colisionador, Forma, IndiceColisiones, Meta};
+use cocora_map::huella::Valor;
+use cocora_map::valle_datos::{CELL_SIZE, GRID_SIZE};
+use cocora_math::js;
+
+/// Caja como 10 triángulos (sin la cara de abajo), con las normales hacia fuera (`BOX_TRIS`).
+const TRIS_CAJA: [u32; 30] = [
+    4, 7, 6, 4, 6, 5, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7,
+];
+
+/// `NAV_AGENT`, con las celdas más finas del barco (`map.navAgent`).
+struct Agente {
+    radio: f64,
+    alto: f64,
+    escalon: f64,
+    pendiente: f64,
+    celda: f64,
+    celda_alto: f64,
+    baldosa: f64,
+}
+
+/// `navAgentFor(map)`
+fn agente(id: IdEscenario) -> Agente {
+    let base = Agente {
+        radio: 0.4,
+        alto: 1.75,
+        escalon: 0.55,
+        pendiente: 48.0,
+        celda: 0.4,
+        celda_alto: 0.2,
+        baldosa: 64.0,
+    };
+    match id {
+        IdEscenario::Pueblo => base,
+        IdEscenario::Carguero => Agente {
+            radio: 0.38,
+            celda: 0.2,
+            celda_alto: 0.1,
+            ..base
+        },
+    }
+}
+
+/// `buildNavConfig(navAgentFor(map))`
+pub fn configuracion(id: IdEscenario) -> Configuracion {
+    let a = agente(id);
+    let (cs, ch) = (a.celda, a.celda_alto);
+    Configuracion {
+        cs,
+        ch,
+        tile_size: a.baldosa,
+        walkable_slope_angle: a.pendiente,
+        walkable_height: js::ceil(a.alto / ch),
+        walkable_climb: js::ceil(a.escalon / ch),
+        walkable_radius: js::ceil(a.radio / cs),
+        max_edge_len: js::round(12.0 / cs),
+        max_simplification_error: 1.3,
+        min_region_area: 8.0,
+        merge_region_area: 20.0,
+        max_verts_per_poly: 6.0,
+        detail_sample_dist: 6.0,
+        detail_sample_max_error: 1.0,
+        // Lo que usa generateTiledNavMesh si no se le dice otra cosa
+        tris_per_chunk: 256.0,
+    }
+}
+
+/// `buildTerrainTriangles(heightGrid)`
+fn terreno(alturas: &[f32], vertices: &mut Vec<f32>, indices: &mut Vec<u32>) {
+    let celdas = GRID_SIZE as usize;
+    let v = celdas + 1;
+    for vz in 0..v {
+        for vx in 0..v {
+            vertices.push(((vx as f64 - GRID_SIZE / 2.0) * CELL_SIZE) as f32);
+            vertices.push(alturas[vz * v + vx]);
+            vertices.push(((vz as f64 - GRID_SIZE / 2.0) * CELL_SIZE) as f32);
+        }
+    }
+    for gz in 0..celdas {
+        for gx in 0..celdas {
+            let i00 = (gz * v + gx) as u32;
+            let (i10, i01) = (i00 + 1, i00 + v as u32);
+            indices.extend([i00, i01, i10, i01 + 1, i10, i01]);
+        }
+    }
+}
+
+/// `col.meta?.noNav`
+fn sin_nav(idx: &IndiceColisiones, c: &Colisionador) -> bool {
+    matches!(
+        c.meta.map(|m| idx.meta(m)),
+        Some(Meta::Objeto(v)) if v.campo("noNav") == Some(&Valor::Bool(true))
+    )
+}
+
+/// `[x0, y0, z0, x1, y1, z1]` de un colisionador; `None` si no tiene volumen.
+fn caja(c: &Colisionador) -> Option<[f64; 6]> {
+    match c.forma {
+        Forma::Caja {
+            min_x,
+            max_x,
+            min_y,
+            max_y,
+            min_z,
+            max_z,
+        } => (max_x > min_x && max_y > min_y && max_z > min_z)
+            .then_some([min_x, min_y, min_z, max_x, max_y, max_z]),
+        Forma::Cilindro {
+            x,
+            z,
+            r,
+            min_y,
+            max_y,
+        } => (r > 0.0 && max_y > min_y).then_some([x - r, min_y, z - r, x + r, max_y, z + r]),
+    }
+}
+
+/// `buildNavGeometry(map)`: vértices (`x y z`) e índices de los triángulos.
+pub fn geometria(mapa: &Escenario) -> (Vec<f32>, Vec<u32>) {
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    // El barco (`multiLevel`): todos sus pisos son cajas, y debajo solo hay mar
+    let barco = mapa.id == IdEscenario::Carguero;
+    if !barco {
+        terreno(&mapa.alturas, &mut vertices, &mut indices);
+    }
+    for c in mapa.colisiones.todos() {
+        if c.tag == "door" || c.tag == "window" || sin_nav(&mapa.colisiones, c) {
+            continue;
+        }
+        let Some([x0, y0, z0, x1, y1, z1]) = caja(c) else {
+            continue;
+        };
+        let base = (vertices.len() / 3) as u32;
+        for y in [y0, y1] {
+            for [x, z] in [[x0, z0], [x1, z0], [x1, z1], [x0, z1]] {
+                vertices.extend([x as f32, y as f32, z as f32]);
+            }
+        }
+        indices.extend(TRIS_CAJA.map(|k| base + k));
+    }
+    // Escaleras angostas como rampas (`map.navRamps`): con los peldaños sueltos quedaban cortadas
+    let rampas = if barco {
+        rampas(CARGUERO_SEA_Y)
+    } else {
+        Vec::new()
+    };
+    for [a, b, c, d] in rampas {
+        let base = (vertices.len() / 3) as u32;
+        for p in [a, b, c, d] {
+            vertices.extend(p.map(|v| v as f32));
+        }
+        // Con la cara hacia arriba
+        let arriba = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) > 0.0;
+        let orden = if arriba {
+            [0, 1, 2, 0, 2, 3]
+        } else {
+            [0, 2, 1, 0, 3, 2]
+        };
+        indices.extend(orden.map(|k: u32| base + k));
+    }
+    (vertices, indices)
+}

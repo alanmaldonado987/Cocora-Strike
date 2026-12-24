@@ -19,6 +19,7 @@ import {
   droneSphereHit,
   halconOrbitPose
 } from '../../shared/drones.js';
+import { dsin, dcos } from '../../shared/detMath.js';
 
 /** El Atlas sigue el último mando hasta este tiempo sin mensajes nuevos (ms); luego se queda flotando. */
 const INPUT_STALE_MS = 400;
@@ -100,9 +101,9 @@ export const dronesMethods = {
       id,
       type: 'atlas',
       owner: p.id,
-      x: p.x + Math.sin(yaw) * 1.2,
+      x: p.x + dsin(yaw) * 1.2,
       y: p.y + 1.8,
-      z: p.z + Math.cos(yaw) * 1.2,
+      z: p.z + dcos(yaw) * 1.2,
       vx: 0,
       vy: 0,
       vz: 0,
@@ -122,7 +123,7 @@ export const dronesMethods = {
     let top = p.y;
     for (let a = 0; a < Math.PI * 2; a += Math.PI / 8) {
       for (const r of [0, spec.orbitRadius * 0.5, spec.orbitRadius]) {
-        top = Math.max(top, this.map.getTerrainHeightAt(p.x + Math.cos(a) * r, p.z + Math.sin(a) * r));
+        top = Math.max(top, this.map.getTerrainHeightAt(p.x + dcos(a) * r, p.z + dsin(a) * r));
       }
     }
     const id = `drone_${this.nextDroneId++}`;
@@ -191,8 +192,8 @@ export const dronesMethods = {
     // Sale de debajo del ala (las bombas caen primero; el misil sale disparado hacia el punto)
     const cfg = EXPLOSIVES[w.projectile];
     const s = data.weapon === 'missile' ? cfg.speed * 0.6 : 12;
-    const fx = Math.sin(d.yaw);
-    const fz = Math.cos(d.yaw);
+    const fx = dsin(d.yaw);
+    const fz = dcos(d.yaw);
     const pr = this.spawnProjectile(w.projectile, p, origin.x, origin.y, origin.z, fx * s, data.weapon === 'missile' ? -4 : -10, fz * s, now, 0);
     Object.assign(pr, { guided: true, guideStage: 'dive', tx: aim.x, ty: aim.y, tz: aim.z, startX: origin.x, startZ: origin.z, apexY: origin.y });
     this.io.emit(S2C.DRONE_FIRED, { droneId: d.id, weapon: data.weapon, x: quantize(aim.x, 1), y: quantize(aim.y, 1), z: quantize(aim.z, 1) });
@@ -283,8 +284,8 @@ export const dronesMethods = {
     const spec = DRONE_TYPES.halcon;
     if (d.leavingAt) {
       // Se va en línea recta y desaparece
-      d.x += Math.sin(d.yaw) * spec.speed * 1.4 * dt;
-      d.z += Math.cos(d.yaw) * spec.speed * 1.4 * dt;
+      d.x += dsin(d.yaw) * spec.speed * 1.4 * dt;
+      d.z += dcos(d.yaw) * spec.speed * 1.4 * dt;
       d.y += 4 * dt;
       if (this.now() >= d.leavingAt) this.destroyDrone(d, null, 'left');
       return;

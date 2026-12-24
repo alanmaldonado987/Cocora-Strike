@@ -8,6 +8,7 @@ import {
   PLAYER_STATE,
   STORM_STATE
 } from '../../shared/mapData.js';
+import { dsin, dcos } from '../../shared/detMath.js';
 
 const AIRBORNE = new Set([PLAYER_STATE.PLANE, PLAYER_STATE.SKYDIVING, PLAYER_STATE.PARACHUTING]);
 
@@ -55,8 +56,8 @@ export const stormMethods = {
     const dist = Math.sqrt(rng()) * maxShift * 0.8;
     st.startCenterX = st.centerX;
     st.startCenterZ = st.centerZ;
-    st.targetCenterX = st.centerX + Math.cos(ang) * dist;
-    st.targetCenterZ = st.centerZ + Math.sin(ang) * dist;
+    st.targetCenterX = st.centerX + dcos(ang) * dist;
+    st.targetCenterZ = st.centerZ + dsin(ang) * dist;
     // Mapas largos (el Gran Malecón): el centro siguiente queda sobre el mapa, no encima del río ni por fuera
     const clamp = this.map?.clampStormCenter?.(st.targetCenterX, st.targetCenterZ, st.targetRadius);
     if (clamp) {

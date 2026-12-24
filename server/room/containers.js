@@ -5,6 +5,7 @@
 
 import { S2C } from '../../shared/protocol.js';
 import { destroyContainers, destroyedContainerIds, distanceToContainer, resetContainers } from '../../shared/map/containers.js';
+import { dsin, dcos } from '../../shared/detMath.js';
 
 /** La onda alcanza a los contenedores en esta parte de su radio y les hace este múltiplo del daño. */
 const REACH = 0.5;
@@ -81,8 +82,8 @@ export const containersMethods = {
       const inside = this.map.containers.some((k) => k.stack === c.stack && !k.destroyed && !k.open && inFoot(k.foot, item) && y > k.y - 0.1 && y < k.y + 2);
       if (inside) {
         const half = Math.max(c.foot.maxX - c.foot.minX, c.foot.maxZ - c.foot.minZ) / 2;
-        item.x = Math.round((c.x + Math.sin(c.yaw) * (half + 1)) * 100) / 100;
-        item.z = Math.round((c.z + Math.cos(c.yaw) * (half + 1)) * 100) / 100;
+        item.x = Math.round((c.x + dsin(c.yaw) * (half + 1)) * 100) / 100;
+        item.z = Math.round((c.z + dcos(c.yaw) * (half + 1)) * 100) / 100;
         y = this.map.getFloorBelowY(item.x, this.map.containerBaseY + 0.2, item.z);
       }
       if (!inside && Math.abs(y - item.y) < 0.05) continue;

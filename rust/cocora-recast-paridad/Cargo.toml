@@ -1,0 +1,11 @@
+[package]
+name = "cocora-recast-paridad"
+version = "0.1.0"
+description = "Mide si Recast nativo da la misma malla, rutas y multitud que el WASM de Recast que usa el juego (fase 2a)"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cocora-bots = { path = "../cocora-bots" }
+flate2 = "1"

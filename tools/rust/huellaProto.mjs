@@ -1,7 +1,7 @@
 // tools/rust/huellaProto.mjs
 // Lo que rust/cocora-proto debe dar, sacado del código vivo de shared/: la lista plana de cada tabla binaria del
-// world_tick (flatFromJs) y los mensajes de prueba de WorldTickEncoder (mensajesProto). Lo usan vectoresProto.mjs,
-// hornearProto.mjs y test/cocoraWasm.test.js.
+// world_tick (flatFromJs), los mensajes de prueba de WorldTickEncoder (mensajesProto) y filas sueltas con lo que escriben
+// packRows y packDeltaRows (mensajesEscritura). Lo usan vectoresProto.mjs, hornearProto.mjs y test/cocoraWasm.test.js.
 //
 // Lista plana: primero el número de filas. En las tablas simples siguen las celdas de cada fila. En Jugadores, cada
 // fila es `id`, `máscara` y solo las celdas presentes. Un texto es su índice, un prefijo es su número y NaN es «está
@@ -12,7 +12,10 @@ import {
   WILDLIFE_COLUMNS,
   VEHICLE_COLUMNS,
   DRONE_COLUMNS,
+  StringTable,
   columnsFor,
+  packDeltaRows,
+  packRows,
   unpackRows,
   unpackDeltaRows
 } from '../../shared/snapshotBinary.js';
@@ -156,6 +159,48 @@ export function mensajesProto(seed, ticksPorGrupo) {
         if (msg[clave]) mensajes.push({ tableId, data: msg[clave], escapes: msg.bx ?? [] });
       });
     }
+  }
+  return mensajes;
+}
+
+/**
+ * Mensajes con las filas de entrada y lo que escriben packDeltaRows (Jugadores) y packRows (las demás): los bytes, la
+ * tabla de cadenas y los escapes, que comparten las tablas de un mismo mensaje.
+ * @param {number} seed
+ * @param {number} cuantos
+ */
+export function mensajesEscritura(seed, cuantos) {
+  const rng = createRNG(seed);
+  let unicos = 0;
+  const textoUnico = () => `texto_${unicos++}`;
+  const fila = (tabla, unico) => TABLAS[tabla].columnas.map((col) => valor(rng, col, unico));
+  /** @type {any[][]} la última fila de cada jugador */
+  const antes = [];
+  const mensajes = [];
+  for (let m = 0; m < cuantos; m++) {
+    const strings = new StringTable();
+    const escapes = [];
+    const tablas = [];
+    const ids = [];
+    const filas = [];
+    const bases = [];
+    for (let i = 0; i < m % 7; i++) {
+      const base = antes[i] && rng() < 0.85 ? antes[i] : null;
+      const nueva = base ? base.map((v, c) => (rng() < 0.2 ? valor(rng, TABLAS[0].columnas[c]) : v)) : fila(0);
+      antes[i] = nueva;
+      ids.push(i);
+      filas.push(nueva);
+      bases.push(base);
+    }
+    const poner = (id, data, resto) => tablas.push({ id, hex: Buffer.from(data).toString('hex'), ...resto });
+    poner(0, packDeltaRows(filas, bases, ids, TABLAS[0].columnas, strings, escapes, 0), { filas, bases, ids });
+    const lleno = m % 10 === 5; // más de 255 textos: la tabla de cadenas se llena
+    for (let t = 1; t < TABLAS.length; t++) {
+      const n = lleno && t === 1 ? 90 : Math.floor(rng() * 4);
+      const otras = Array.from({ length: n }, () => fila(t, lleno && t === 1 ? textoUnico : undefined));
+      poner(t, packRows(otras, TABLAS[t].columnas, strings, escapes, t), { filas: otras });
+    }
+    mensajes.push({ tablas, st: strings.list, bx: escapes });
   }
   return mensajes;
 }

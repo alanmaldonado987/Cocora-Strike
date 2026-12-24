@@ -36,6 +36,7 @@ import { VEHICLE_TYPES } from '../../shared/vehicles.js';
 import { rayHitsVehicle } from './vehicles.js';
 import { claymoreDamageFactor } from '../../shared/placedExplosives.js';
 import { bodyXZ } from '../../shared/revive.js';
+import { dsin, dcos, datan2, dasin } from '../../shared/detMath.js';
 
 const _body = { x: 0, z: 0 };
 
@@ -271,9 +272,9 @@ export const explosivesMethods = {
       // hasta que enciende el de vuelo (steerGuided)
       const J = JAVELIN_LAUNCH;
       const h = Math.hypot(dir.x, dir.z) || 1;
-      const el = Math.asin(Math.max(-1, Math.min(1, dir.y))) + J.ejectPitch;
-      const ch = Math.cos(el) * J.ejectSpeed;
-      const pr = this.spawnProjectile(type, p, sx, sy, sz, (dir.x / h) * ch, Math.sin(el) * J.ejectSpeed, (dir.z / h) * ch, now, J.ejectGravity);
+      const el = dasin(Math.max(-1, Math.min(1, dir.y))) + J.ejectPitch;
+      const ch = dcos(el) * J.ejectSpeed;
+      const pr = this.spawnProjectile(type, p, sx, sy, sz, (dir.x / h) * ch, dsin(el) * J.ejectSpeed, (dir.z / h) * ch, now, J.ejectGravity);
       const horiz = Math.hypot(aim.x - sx, aim.z - sz);
       Object.assign(pr, {
         guided: true,
@@ -523,7 +524,7 @@ export const explosivesMethods = {
       pr.vx = pr.vy = pr.vz = 0;
       if (pr.kind === 'mine') {
         const cfg = EXPLOSIVES[pr.type];
-        Object.assign(pr, { mine: true, placed: true, yaw: Math.atan2(_dir.x, _dir.z), nx: 0, ny: 1, nz: 0, armedAt: now + (cfg.armMs || 1500), fuseAt: Infinity });
+        Object.assign(pr, { mine: true, placed: true, yaw: datan2(_dir.x, _dir.z), nx: 0, ny: 1, nz: 0, armedAt: now + (cfg.armMs || 1500), fuseAt: Infinity });
         pr.sensorLen = this.claymoreSensorLength(pr, cfg);
       }
       return;

@@ -38,6 +38,7 @@ import { isAttachmentLoot } from './loot.js';
 import { TICK_DT } from './constants.js';
 import { DOWNED_BLEEDOUT_SEC, DOWNED_GRACE_MS, DOWNED_HP } from '../../shared/downed.js';
 import { reviveChestXZ, reviveShiftGoal, stepReviveShiftToward } from '../../shared/revive.js';
+import { dsin, dcos, datan2 } from '../../shared/detMath.js';
 
 const _chest = { x: 0, z: 0 };
 const _shiftGoal = { x: 0, z: 0 };
@@ -106,12 +107,12 @@ export function findTeamBases(map, rng, zone) {
       // Mapa completo: el centro va cerca del medio del valle para que las bases (muy separadas) quepan
       const r = zone.fullMap ? rng() * 40 : i < 40 ? 30 + rng() * 110 : rng() * 200;
       const a = rng() * Math.PI * 2;
-      cx = Math.cos(a) * r;
-      cz = Math.sin(a) * r;
+      cx = dcos(a) * r;
+      cz = dsin(a) * r;
       dir = rng() * Math.PI * 2;
     }
-    const hx = (Math.cos(dir) * zone.baseDistance) / 2;
-    const hz = (Math.sin(dir) * zone.baseDistance) / 2;
+    const hx = (dcos(dir) * zone.baseDistance) / 2;
+    const hz = (dsin(dir) * zone.baseDistance) / 2;
     const A = { x: cx + hx, z: cz + hz };
     const B = { x: cx - hx, z: cz - hz };
     if (!dry(A.x, A.z) || !dry(B.x, B.z) || !dry(cx, cz)) continue;
@@ -170,7 +171,7 @@ export function teamSpawnSlots(base, enemyBase, count) {
   const len = Math.hypot(dx, dz) || 1;
   const fx = dx / len;
   const fz = dz / len;
-  const yaw = Math.atan2(fx, fz);
+  const yaw = datan2(fx, fz);
   const PER_ROW = 4;
   const out = [];
   for (let i = 0; i < count; i++) {
@@ -819,8 +820,8 @@ export const teamsMethods = {
       for (let r = 0.5; r <= maxR + 1e-6 && !spot; r += 0.25) {
         for (let k = 0; k < 24; k++) {
           const a = (k / 24) * Math.PI * 2;
-          const x = dp.x + Math.sin(a) * r;
-          const z = dp.z + Math.cos(a) * r;
+          const x = dp.x + dsin(a) * r;
+          const z = dp.z + dcos(a) * r;
           const y = this.map.getGroundHeightAt(x, z, dp.y + 2.5);
           if (!Number.isFinite(y) || Math.abs(y - dp.y) > 2.5 || isSwimmingAt(this.map, x, y, z)) continue;
           spot = { x, y, z, wet: true };

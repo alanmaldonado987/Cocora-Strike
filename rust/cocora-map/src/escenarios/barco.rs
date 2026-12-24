@@ -10,7 +10,7 @@ use crate::huella::Valor;
 use cocora_math::js;
 
 /// Vida de una puerta de acero.
-const SHIP_DOOR_HP: f64 = 140.0;
+pub const SHIP_DOOR_HP: f64 = 140.0;
 /// Grueso (m) de la losa de la cubierta.
 const DECK_THICK: f64 = 0.2;
 /// Largo (m) de las franjas con que se arma la cubierta donde el casco se afila.

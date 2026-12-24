@@ -1,0 +1,34 @@
+[package]
+name = "cocora-server"
+version = "0.0.0"
+description = "Servidor de partidas en Rust: la sala de Resurgimiento con el cliente de hoy"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum = "0.8"
+base64 = "0.22"
+bytes = { version = "1", features = ["serde"] }
+# La hora de este equipo, para el registro y los nombres de las grabaciones
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
+cocora-bots = { path = "../cocora-bots" }
+cocora-map = { path = "../cocora-map" }
+cocora-math = { path = "../cocora-math" }
+cocora-rules = { path = "../cocora-rules" }
+cocora-sala = { path = "../cocora-sala" }
+getrandom = "0.4"
+# Los adaptadores de red de este equipo, con su dirección física
+if-addrs = "0.16"
+percent-encoding = "2.3"
+serde = { version = "1", features = ["derive"] }
+# float_roundtrip: sin él, algunos decimales del navegador se leen con el último bit cambiado y el movimiento ya no da igual.
+# Vale también para el lector de mensajes de socketioxide, que usa este mismo serde_json. preserve_order: los datos de un aviso
+# quedan en el registro en el orden en que llegaron
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+sha2 = "0.10"
+socketioxide = { version = "0.19", features = ["extensions"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+
+[lints.rust]
+unsafe_code = "forbid"

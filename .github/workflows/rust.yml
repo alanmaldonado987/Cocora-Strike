@@ -11,17 +11,24 @@ on:
             'shared/map/props.js', 'shared/map/rockShape.js', 'shared/map/natureColliders.js', 'shared/mapGen.js',
             'shared/map/mapRegistry.js', 'shared/maps.js', 'shared/physics/collision.js', 'shared/sights.js',
             'shared/suppressor.js', 'shared/physics/**', 'shared/shield.js', 'shared/armor.js', 'shared/downed.js',
-            'shared/weaponGroups.js', 'shared/vehicles.js',
+            'shared/weaponGroups.js', 'shared/vehicles.js', 'shared/weapons.js', 'shared/weaponVariants.js', 'shared/fireModes.js',
+            'shared/spread.js', 'shared/ballistics.js', 'shared/bulletSim.js', 'shared/hitbox.js', 'shared/grenade.js',
+            'shared/heavyFlight.js', 'shared/placedExplosives.js', 'shared/crate.js', 'shared/reloadPlan.js',
+            'shared/teamMode.js', 'shared/resurgenceMode.js', 'shared/revive.js',
             'shared/map/scenarios/**', 'shared/map/containers.js',
             'shared/map/malecon*.js', 'shared/map/skatepark*.js', 'shared/map/ferrisRide.js', 'shared/fruitTrees.js',
             'client/js/net/wasmSim.js', 'shared/physics/reconcile.js', 'test/wasmSim.test.js', 'client/js/net/prediction.js',
             'tools/perf/loader.mjs',
-            'shared/snapshot*.js', 'client/js/net/wasmProto.js', 'tools/replay/**', 'server/room/playerActions.js',
-            'test/wasmProto.test.js', 'test/replayRust.test.js', 'test/helpers/scriptedMatch.mjs',
+            'shared/snapshot*.js', 'client/js/net/wasmProto.js', 'tools/replay/**', 'server/room/**',
+            'shared/emotes.js', 'shared/pings.js', 'test/salaRust*.test.js',
+            'test/wasmProto.test.js', 'test/replayRust.test.js', 'test/helpers/*.mjs',
             'client/js/net/network.js', 'shared/protocol.js', 'server/gameRoom.js', 'server/roomInputs.js', 'server/validation.js',
             'server/recording/**', 'client/js/main.js', 'client/js/net/wasmReport.js',
-            'server/clientErrors.js', 'client/js/core/errorLog.js', 'client/js/net/pingMeter.js',
+            'server/clientErrors.js', 'server/lanAddresses.js', 'client/js/core/errorLog.js', 'client/js/net/pingMeter.js',
             'test/readReports.test.js', 'test/wasmReport.test.js', 'test/clientErrors.test.js',
+            'server/nav/**', 'package-lock.json', 'test/rustSocket.test.js', 'test/rustServidor*.test.js',
+            'server/connections.js', 'server/staticFiles.js', 'server/buildId.js', 'server/index.js',
+            'shared/text.js', 'shared/loadout.js', 'shared/testField.js', 'shared/gunGameMode.js',
             '.gitattributes', '.github/workflows/rust.yml']
   pull_request:
     paths: ['rust/**', 'tools/rust/**', 'test/cocoraWasm.test.js', 'shared/math.js', 'shared/detMath.js', 'shared/config.js',
@@ -32,17 +39,24 @@ on:
             'shared/map/props.js', 'shared/map/rockShape.js', 'shared/map/natureColliders.js', 'shared/mapGen.js',
             'shared/map/mapRegistry.js', 'shared/maps.js', 'shared/physics/collision.js', 'shared/sights.js',
             'shared/suppressor.js', 'shared/physics/**', 'shared/shield.js', 'shared/armor.js', 'shared/downed.js',
-            'shared/weaponGroups.js', 'shared/vehicles.js',
+            'shared/weaponGroups.js', 'shared/vehicles.js', 'shared/weapons.js', 'shared/weaponVariants.js', 'shared/fireModes.js',
+            'shared/spread.js', 'shared/ballistics.js', 'shared/bulletSim.js', 'shared/hitbox.js', 'shared/grenade.js',
+            'shared/heavyFlight.js', 'shared/placedExplosives.js', 'shared/crate.js', 'shared/reloadPlan.js',
+            'shared/teamMode.js', 'shared/resurgenceMode.js', 'shared/revive.js',
             'shared/map/scenarios/**', 'shared/map/containers.js',
             'shared/map/malecon*.js', 'shared/map/skatepark*.js', 'shared/map/ferrisRide.js', 'shared/fruitTrees.js',
             'client/js/net/wasmSim.js', 'shared/physics/reconcile.js', 'test/wasmSim.test.js', 'client/js/net/prediction.js',
             'tools/perf/loader.mjs',
-            'shared/snapshot*.js', 'client/js/net/wasmProto.js', 'tools/replay/**', 'server/room/playerActions.js',
-            'test/wasmProto.test.js', 'test/replayRust.test.js', 'test/helpers/scriptedMatch.mjs',
+            'shared/snapshot*.js', 'client/js/net/wasmProto.js', 'tools/replay/**', 'server/room/**',
+            'shared/emotes.js', 'shared/pings.js', 'test/salaRust*.test.js',
+            'test/wasmProto.test.js', 'test/replayRust.test.js', 'test/helpers/*.mjs',
             'client/js/net/network.js', 'shared/protocol.js', 'server/gameRoom.js', 'server/roomInputs.js', 'server/validation.js',
             'server/recording/**', 'client/js/main.js', 'client/js/net/wasmReport.js',
-            'server/clientErrors.js', 'client/js/core/errorLog.js', 'client/js/net/pingMeter.js',
+            'server/clientErrors.js', 'server/lanAddresses.js', 'client/js/core/errorLog.js', 'client/js/net/pingMeter.js',
             'test/readReports.test.js', 'test/wasmReport.test.js', 'test/clientErrors.test.js',
+            'server/nav/**', 'package-lock.json', 'test/rustSocket.test.js', 'test/rustServidor*.test.js',
+            'server/connections.js', 'server/staticFiles.js', 'server/buildId.js', 'server/index.js',
+            'shared/text.js', 'shared/loadout.js', 'shared/testField.js', 'shared/gunGameMode.js',
             '.gitattributes', '.github/workflows/rust.yml']
 
 jobs:
@@ -89,10 +103,13 @@ jobs:
       - run: node ../tools/rust/hornearProto.mjs --comprobar
       - run: node ../tools/rust/vectoresProto.mjs
       - run: git diff --exit-code -- cocora-sim/tests/data cocora-proto/tests/data
+      # Y las armas, los explosivos, el botín y los modos horneados en cocora-rules. Sus vectores se comprueban más abajo:
+      # los rayos de Node piden Rapier, que llega con npm ci
+      - run: node ../tools/rust/hornearReglas.mjs --comprobar
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
-      - run: cargo build --target wasm32-unknown-unknown -p cocora-math -p cocora-map
+      - run: cargo build --target wasm32-unknown-unknown -p cocora-math -p cocora-map -p cocora-rules
       - run: cargo build --target wasm32-unknown-unknown -p cocora-wasm
       # El núcleo como WASM cargado desde Node da lo mismo que shared/ (test/cocoraWasm.test.js): como compara con el
       # código vivo de shared/, también avisa si alguien cambió el terreno sin portarlo
@@ -104,6 +121,16 @@ jobs:
       # Las pruebas siguientes cargan el servidor, que pide las dependencias de npm (sin las de desarrollo)
       - run: npm ci --omit=dev --ignore-scripts
         working-directory: .
+      # Las reglas de combate y los rayos contra el mapa (cocora-rules y cocora-rayos), vueltos a sacar de shared/: si
+      # cambian, alguien tocó una regla en JS sin volver a generar los vectores ni portarla a Rust
+      - run: node ../tools/rust/vectoresReglas.mjs
+      - run: git diff --exit-code -- cocora-rules/tests/data cocora-rayos/tests/data
+      # La navegación de los bots (cocora-bots): la geometría, la malla, las rutas y la multitud de los dos escenarios
+      - run: node ../tools/rust/vectoresNav.mjs
+      - run: git diff --exit-code -- cocora-bots/tests/data
+      # Lo que el servidor acepta de cada mensaje y sus límites (cocora-server), vuelto a sacar de server/validation.js
+      - run: node ../tools/rust/vectoresLimpieza.mjs
+      - run: git diff --exit-code -- cocora-server/tests/data
       # El decodificador con ese WASM (?protowasm) lee lo mismo que shared/snapshotBinary.js
       - run: node --test ../test/wasmProto.test.js
       # Los informes de la sesión en la LAN: el que arma cada navegador, el registro y quien decide (npm run informes)
@@ -111,3 +138,17 @@ jobs:
       # Las grabaciones en Rust (npm run repetir:rust): partidas guionizadas con el WASM y, como hay cargo, también con
       # Rust nativo (--nativo)
       - run: node --test ../test/replayRust.test.js
+      # La sala sin red (cocora-sala): graba partidas de Resurgimiento en Node, con bots y sin ellos, las repite en Rust y
+      # compara el estado y los avisos de cada tick. Si alguien cambia server/room/ o server/nav/ sin portarlo, falla aquí
+      - run: cargo build --release --locked -p cocora-sala
+      - run: node --test ../test/salaRust.test.js ../test/salaRustPartidas.test.js ../test/salaRustBots.test.js ../test/salaRustBotsPartidas.test.js
+      # El cliente de Socket.IO del navegador contra el servidor de Rust
+      - run: cargo build --release --locked -p cocora-server -p cocora-recast-paridad
+      - run: node --test ../test/rustSocket.test.js
+      # El servidor completo: conexiones, archivos del juego, registro de errores y un minuto de partida con bots que Node
+      # repite sin diferencias
+      - run: node --test ../test/rustServidor.test.js ../test/rustServidorHttp.test.js ../test/rustServidorRegistro.test.js
+      - run: node --test ../test/rustServidorPartidas.test.js
+      # Recast nativo da lo mismo que el WASM del paquete instalado (avisa si se actualizó sin traer su C++)
+      - run: node ../tools/rust/escenaRecast.mjs carguero
+      - run: ./target/release/cocora-recast-paridad cocora-recast-paridad/escenas/carguero.bin.gz

@@ -145,6 +145,28 @@ pub const CAMPOS_FRIOS: [&str; 25] = [
     "downed",
 ];
 
+/// `DRONE_HOT_FIELDS`
+pub const DRONES_CALIENTES: [&str; 8] = [
+    "id",
+    "x",
+    "y",
+    "z",
+    "yaw",
+    "pitch",
+    "hp",
+    "aimYaw",
+];
+
+/// `DRONE_COLD_FIELDS`
+pub const DRONES_FRIOS: [&str; 6] = [
+    "type",
+    "owner",
+    "maxHp",
+    "ammo",
+    "fired",
+    "leaving",
+];
+
 /// `PLAYER_PRIVATE_FIELDS`
 pub const CAMPOS_PRIVADOS: [&str; 6] = [
     "reserveAmmo",

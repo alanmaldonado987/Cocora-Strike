@@ -1,22 +1,33 @@
 //! Los archivos del juego por HTTP, en las mismas direcciones que `server/index.js`: la página, `shared/`, los modelos y las
-//! librerías de `node_modules/` que resuelve el importmap. Todo se pregunta cada vez (`no-cache`, con ETag); las direcciones
-//! con versión y la compresión de `server/staticFiles.js` son para teléfonos por Wi-Fi y siguen siendo de Node.
+//! librerías de `node_modules/` que resuelve el importmap (`server/staticFiles.js`). Bajo `/v/<versión>/` una respuesta vale
+//! un año; sin versión se pregunta cada vez (`no-cache`, con ETag). La página sale de `pagina` y lo que se manda comprimido
+//! a otros equipos, de `comprimidos`.
 
-use axum::body::Body;
-use axum::extract::{Request, State};
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_NONE_MATCH};
-use axum::http::{HeaderMap, Method, StatusCode};
+use axum::body::{Body, Bytes};
+use axum::extract::{ConnectInfo, Request, State};
+use axum::http::header::{
+    ACCEPT_RANGES, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, ETAG,
+    IF_NONE_MATCH, VARY,
+};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use percent_encoding::percent_decode_str;
 use sha2::{Digest, Sha256};
-use std::fs;
+use std::fs::{self, Metadata};
 use std::io;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
+use tokio_util::io::ReaderStream;
 
-/// Prefijo de la dirección → carpeta del proyecto, del más largo al más corto (`mounts`).
-const CARPETAS: [(&str, &str); 14] = [
+use crate::comprimidos::{forma_para, se_comprime, Comprimidos, Forma};
+use crate::pagina::{Pagina, Paginas};
+use crate::red::Cable;
+
+/// Prefijo de la dirección → carpeta del proyecto, del más largo al más corto (`mounts`). Bajo la versión el cliente va en
+/// `/client/`, como en el repositorio: hay módulos que importan `../../../shared/…`.
+pub const CARPETAS: [(&str, &str); 15] = [
     (
         "/vendor/robust-predicates",
         "node_modules/robust-predicates",
@@ -41,14 +52,20 @@ const CARPETAS: [(&str, &str); 14] = [
     ),
     ("/vendor/three", "node_modules/three/build"),
     ("/Modelos 3D", "Modelos 3D"),
+    ("/client", "client"),
     ("/shared", "shared"),
     ("", "client"),
 ];
 /// El cliente de Socket.IO, que en Node sirve la propia librería.
 const CLIENTE_SOCKET: &str = "node_modules/socket.io/client-dist/socket.io.js";
+const SIN_GUARDAR: &str = "no-cache";
+const UN_ANO: &str = "public, max-age=31536000, immutable";
+const LETRAS_VERSION: usize = 12;
+/// Lo que se lee del disco cada vez mientras se manda un archivo.
+const TROZO: usize = 64 * 1024;
 
 /// `resolve(urlPath)`: el archivo de una dirección, o `None` si se sale de las carpetas o es uno escondido.
-fn archivo_de(raiz: &Path, direccion: &str) -> Option<PathBuf> {
+pub fn archivo_de(raiz: &Path, direccion: &str) -> Option<PathBuf> {
     let direccion = percent_decode_str(direccion).decode_utf8().ok()?;
     if direccion == "/socket.io/socket.io.js" {
         return Some(raiz.join(CLIENTE_SOCKET));
@@ -58,7 +75,6 @@ fn archivo_de(raiz: &Path, direccion: &str) -> Option<PathBuf> {
         resto.starts_with('/').then_some((carpeta, resto))
     })?;
     let mut archivo = raiz.join(carpeta);
-    let resto = if resto == "/" { "/index.html" } else { resto };
     for parte in resto[1..].split('/') {
         // Tramo a tramo: ni «..» ni escondidos, ni lo que Windows lee de otra forma (discos, flujos, un punto al final)
         let raro = parte.contains(['\\', ':', '\0']) || parte.ends_with(['.', ' ']);
@@ -71,9 +87,8 @@ fn archivo_de(raiz: &Path, direccion: &str) -> Option<PathBuf> {
 }
 
 /// `TYPES`
-fn tipo(archivo: &Path) -> &'static str {
-    let extension = archivo.extension().and_then(|e| e.to_str()).unwrap_or("");
-    match extension.to_ascii_lowercase().as_str() {
+fn tipo(extension: &str) -> &'static str {
+    match extension {
         "js" | "mjs" => "text/javascript; charset=utf-8",
         "css" => "text/css; charset=utf-8",
         "html" => "text/html; charset=utf-8",
@@ -95,27 +110,28 @@ fn tipo(archivo: &Path) -> &'static str {
     }
 }
 
-/// Lee el archivo, o solo su etiqueta si el navegador ya lo tiene.
-fn leer(archivo: &Path, tiene: Option<&str>) -> io::Result<(String, Option<Vec<u8>>)> {
-    let datos = fs::metadata(archivo)?;
-    if !datos.is_file() {
-        return Err(io::ErrorKind::NotFound.into());
+/// `createStaticFiles(opts)`
+pub struct Archivos {
+    raiz: Arc<Path>,
+    paginas: Paginas,
+    comprimidos: Comprimidos,
+}
+
+impl Archivos {
+    /// Lee el juego para dejar lista la página: la primera visita no espera.
+    pub fn abrir(raiz: Arc<Path>) -> Self {
+        Self {
+            paginas: Paginas::abrir(raiz.clone()),
+            raiz,
+            comprimidos: Comprimidos::nuevo(),
+        }
     }
-    let desde = datos.modified()?.duration_since(SystemTime::UNIX_EPOCH);
-    let cambio = desde.map_or(0, |d| d.as_millis());
-    let etiqueta = format!("\"{:x}-{cambio:x}\"", datos.len());
-    let igual = tiene.is_some_and(|t| t.split(',').any(|t| t.trim() == etiqueta));
-    let cuerpo = if igual {
-        None
-    } else {
-        Some(fs::read(archivo)?)
-    };
-    Ok((etiqueta, cuerpo))
 }
 
 /// `middleware(req, res)`
 pub async fn servir(
-    State(raiz): State<Arc<Path>>,
+    State(archivos): State<Arc<Archivos>>,
+    ConnectInfo(cable): ConnectInfo<Cable>,
     metodo: Method,
     cabeceras: HeaderMap,
     pedido: Request,
@@ -123,21 +139,130 @@ pub async fn servir(
     if metodo != Method::GET && metodo != Method::HEAD {
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
     }
-    let Some(archivo) = archivo_de(&raiz, pedido.uri().path()) else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    let tipo = tipo(&archivo);
-    let tiene = cabeceras.get(IF_NONE_MATCH).and_then(|v| v.to_str().ok());
-    let tiene = tiene.map(str::to_string);
-    let leido = tokio::task::spawn_blocking(move || leer(&archivo, tiene.as_deref())).await;
-    let Ok(Ok((etiqueta, cuerpo))) = leido else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    let comunes = [(ETAG, etiqueta), (CACHE_CONTROL, "no-cache".to_string())];
-    match cuerpo {
-        None => (StatusCode::NOT_MODIFIED, comunes).into_response(),
-        Some(cuerpo) => (comunes, [(CONTENT_TYPE, tipo)], Body::from(cuerpo)).into_response(),
+    let direccion = pedido.uri().path();
+    if direccion == "/" || direccion == "/index.html" {
+        let pagina = archivos.paginas.de_ahora().await;
+        return mandar_pagina(&pagina, cable.ip, &cabeceras).await;
     }
+    let (version, direccion) = sin_version(direccion);
+    let Some(archivo) = archivo_de(&archivos.raiz, direccion) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let mandado = mandar_archivo(&archivos, &archivo, version, cable.ip, &cabeceras).await;
+    mandado.unwrap_or_else(|_| StatusCode::NOT_FOUND.into_response())
+}
+
+/// `/v/<versión>/js/a.js` → la versión y `/js/a.js`.
+fn sin_version(direccion: &str) -> (Option<&str>, &str) {
+    let partes = direccion.strip_prefix("/v/").and_then(|resto| {
+        let (version, _) = resto.split_once('/')?;
+        let letra = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
+        let vale = version.len() == LETRAS_VERSION && version.bytes().all(letra);
+        vale.then(|| (Some(version), &resto[LETRAS_VERSION..]))
+    });
+    partes.unwrap_or((None, direccion))
+}
+
+fn ya_lo_tiene(cabeceras: &HeaderMap, etiqueta: &str) -> bool {
+    let tiene = cabeceras.get(IF_NONE_MATCH).and_then(|v| v.to_str().ok());
+    tiene.is_some_and(|t| t.split(',').any(|t| t.trim() == etiqueta))
+}
+
+/// `sendPage(req, res)`
+async fn mandar_pagina(pagina: &Pagina, ip: IpAddr, cabeceras: &HeaderMap) -> Response {
+    let comunes = [
+        (ETAG, pagina.etiqueta.as_str()),
+        (CACHE_CONTROL, SIN_GUARDAR),
+        (CONTENT_TYPE, tipo("html")),
+        (ACCEPT_RANGES, "none"),
+        (VARY, "Accept-Encoding"),
+    ];
+    if ya_lo_tiene(cabeceras, &pagina.etiqueta) {
+        return (StatusCode::NOT_MODIFIED, comunes).into_response();
+    }
+    if let Some(forma) = forma_para(ip, cabeceras, pagina.html.len() as u64) {
+        if let Some(comprimida) = pagina_en(pagina, forma).await {
+            return (comunes, [(CONTENT_ENCODING, forma.nombre())], comprimida).into_response();
+        }
+    }
+    (comunes, pagina.html.clone()).into_response()
+}
+
+/// La página comprimida. Se hace una vez por versión.
+async fn pagina_en(pagina: &Pagina, forma: Forma) -> Option<Bytes> {
+    let hecha = match forma {
+        Forma::Brotli => &pagina.en_brotli,
+        Forma::Gzip => &pagina.en_gzip,
+    };
+    let comprimir = || async {
+        let html = pagina.html.clone();
+        let hecha = tokio::task::spawn_blocking(move || forma.pagina(&html)).await;
+        hecha.map_err(io::Error::from)?.map(Bytes::from)
+    };
+    hecha.get_or_try_init(comprimir).await.ok().cloned()
+}
+
+/// `sendFile(req, res, file, immutable)`. Falla si no hay tal archivo.
+async fn mandar_archivo(
+    archivos: &Archivos,
+    archivo: &Path,
+    version: Option<&str>,
+    ip: IpAddr,
+    cabeceras: &HeaderMap,
+) -> io::Result<Response> {
+    let datos = tokio::fs::metadata(archivo).await?;
+    if !datos.is_file() {
+        return Err(io::ErrorKind::NotFound.into());
+    }
+    let extension = archivo.extension().and_then(|e| e.to_str());
+    let extension = extension.unwrap_or("").to_ascii_lowercase();
+    let comprimible = se_comprime(&extension);
+    let forma = forma_para(ip, cabeceras, datos.len()).filter(|_| comprimible);
+    let comprimido = match forma {
+        Some(forma) => {
+            let hecho = archivos.comprimidos.de(archivo, &datos, forma).await;
+            hecho.map(|(ruta, bytes)| (forma, ruta, bytes))
+        }
+        None => None,
+    };
+    let forma = comprimido.as_ref().map(|(forma, ..)| forma.nombre());
+    let etiqueta = etiqueta_de(&datos, forma)?;
+    // Cambió después de calcular la versión (alguien edita con el servidor abierto): que no se quede guardado un año
+    let ultima = archivos.paginas.ultima();
+    let vale = version == Some(&ultima.version) && datos.modified()? < ultima.mirada;
+    let comunes = [
+        (ETAG, etiqueta.as_str()),
+        (CACHE_CONTROL, if vale { UN_ANO } else { SIN_GUARDAR }),
+        (CONTENT_TYPE, tipo(&extension)),
+        (ACCEPT_RANGES, "none"), // a una petición de un trozo (Range) se responde con el archivo entero
+    ];
+    if ya_lo_tiene(cabeceras, &etiqueta) {
+        return Ok((StatusCode::NOT_MODIFIED, comunes).into_response());
+    }
+    let (ruta, bytes) = match &comprimido {
+        Some((_, ruta, bytes)) => (ruta.as_path(), *bytes),
+        None => (archivo, datos.len()),
+    };
+    let leido = tokio::fs::File::open(ruta).await?;
+    let cuerpo = Body::from_stream(ReaderStream::with_capacity(leido, TROZO));
+    let mut respuesta = (comunes, cuerpo).into_response();
+    let puestas = respuesta.headers_mut();
+    puestas.insert(CONTENT_LENGTH, bytes.into());
+    if comprimible {
+        puestas.insert(VARY, HeaderValue::from_static("Accept-Encoding"));
+    }
+    if let Some(forma) = forma {
+        puestas.insert(CONTENT_ENCODING, HeaderValue::from_static(forma));
+    }
+    Ok(respuesta)
+}
+
+/// La etiqueta de lo que se manda: cada forma de comprimirlo tiene la suya.
+fn etiqueta_de(datos: &Metadata, forma: Option<&str>) -> io::Result<String> {
+    let desde = datos.modified()?.duration_since(SystemTime::UNIX_EPOCH);
+    let cambio = desde.map_or(0, |d| d.as_millis());
+    let forma = forma.map(|f| format!("-{f}")).unwrap_or_default();
+    Ok(format!("\"{:x}-{cambio:x}{forma}\"", datos.len()))
 }
 
 fn codigo_de(carpeta: &Path, salen: &mut Vec<PathBuf>) {
@@ -194,13 +319,15 @@ mod tests {
             let archivo = archivo_de(Path::new("r"), d)?;
             Some(archivo.to_string_lossy().replace('\\', "/"))
         };
-        assert_eq!(en("/").as_deref(), Some("r/client/index.html"));
+        assert_eq!(en("/client/a.js").as_deref(), Some("r/client/a.js"));
         assert_eq!(en("/shared/a/b.js").as_deref(), Some("r/shared/a/b.js"));
         assert_eq!(en("/sharedx.js").as_deref(), Some("r/client/sharedx.js"));
         let tres = "r/node_modules/three/build/t.js";
         assert_eq!(en("/vendor/three/t.js").as_deref(), Some(tres));
         for mala in [
             "",
+            "/",
+            "/shared/",
             "/..",
             "/%2e%2e/x",
             "/a/..%5cx",
@@ -210,6 +337,20 @@ mod tests {
             "/%ff",
         ] {
             assert_eq!(en(mala), None, "{mala}");
+        }
+    }
+
+    #[test]
+    fn la_version_de_una_direccion() {
+        let con = "/v/abcDEF-12_34/js/a.js";
+        assert_eq!(sin_version(con), (Some("abcDEF-12_34"), "/js/a.js"));
+        for sin in [
+            "/v/corta/js/a.js",
+            "/v/abcDEF-12_34",
+            "/v/abcDEF.12.34/a.js",
+            "/js/a.js",
+        ] {
+            assert_eq!(sin_version(sin), (None, sin));
         }
     }
 }

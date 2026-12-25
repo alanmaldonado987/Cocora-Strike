@@ -2,11 +2,12 @@
 //! rebobinado de latencia; las que siguen volando avanzan en cada tick, y si caen en otro sitio del calculado al salir
 //! se avisa. Los daños se anotan y se aplican juntos: los perdigones de un tiro son un solo golpe.
 
-use crate::combate::{Atacante, Dano};
+use crate::combate::{rayo_a_cilindro, Atacante, Dano};
 use crate::jugador::Punto;
 use crate::puertas::puerta_de;
 use crate::rebobinado::MAX_REWIND_MS;
 use crate::sala::Sala;
+use crate::vehiculos::{rayo_a_vehiculo, Golpe};
 use cocora_map::espacial::Meta;
 use cocora_math::js;
 use cocora_rules::arma::{Arma, Zona};
@@ -19,6 +20,7 @@ use cocora_rules::equipos::son_aliados;
 use cocora_rules::impacto::dano_zona;
 use cocora_rules::rayos::{raycast_voxels, V3};
 use cocora_sim::config_datos::player_state;
+use cocora_sim::mapa::MapaFisico;
 use indexmap::IndexMap;
 use serde_json::{json, Value};
 
@@ -68,6 +70,12 @@ pub struct Golpeado {
 /// Los golpes por aplicar, en el orden en que cayó cada quien.
 pub type Golpes = IndexMap<String, Golpeado>;
 
+/// El daño anotado a un animal (`_bulletHits.animals`): quién le dio, cuánto y dónde.
+pub type GolpesAAnimales = IndexMap<String, (Atacante, f64, V3)>;
+
+/// El daño anotado a un vehículo o a un dron: quién le dio y cuánto.
+pub type GolpesAMaquinas = IndexMap<String, (String, f64)>;
+
 /// Lo que tocó el último tramo probado.
 #[derive(Clone, Debug)]
 enum Toque {
@@ -75,6 +83,9 @@ enum Toque {
     /// El colisionador, o `None` si es el terreno.
     Mapa(Option<usize>),
     Persona(String, Zona),
+    Animal(String),
+    Vehiculo(String),
+    Dron(String),
 }
 
 /// `TRACER` y su `_ctx`.
@@ -100,8 +111,8 @@ pub fn balas_nuevas() -> Balas<Tiro> {
 impl Trazador<Tiro> for Tramo<'_> {
     fn lanzar(&mut self, bala: &Bala<Tiro>, o: V3, d: V3, len: f64) -> f64 {
         let campo = self.sala.campo.as_ref().expect("sin mapa");
-        let rayos = campo.mundo.con(&campo.mapa.colisiones);
-        let mundo = raycast_voxels(&rayos, None, o, d, len);
+        let rayos = campo.vista();
+        let mundo = raycast_voxels(&rayos, o, d, len);
         let mut mejor = if mundo.hit { mundo.dist } else { len };
         self.toque = if mundo.hit {
             Toque::Mapa(mundo.colisionador)
@@ -109,6 +120,22 @@ impl Trazador<Tiro> for Tramo<'_> {
             Toque::Nada
         };
         let tiro = &bala.dato;
+        let mut ventana = None;
+        let suyo =
+            { self.sala.jugadores.get(&tiro.quien.id) }.and_then(|p| p.cuerpo.vehicle_id.as_ref());
+        let ajenos = self.sala.vehiculos.iter();
+        for (id, v) in ajenos.filter(|(id, v)| v.sirve() && Some(*id) != suyo) {
+            let g = rayo_a_vehiculo(v.tipo, &v.estaba(self.hora), o, d, mejor);
+            if let Some(g) = g.filter(|g| g.dist < mejor) {
+                mejor = g.dist;
+                self.toque = Toque::Vehiculo(id.clone());
+                ventana = g.ventana.and_then(|s| v.ocupantes[s].as_ref());
+            }
+        }
+        if let Some((dron, dist)) = self.sala.rayo_a_dron(o, d, mejor, &tiro.quien.id) {
+            mejor = dist;
+            self.toque = Toque::Dron(dron.id.clone());
+        }
         let de_mas = if tiro.arma.id == "fists" {
             MELEE_REACH_M
         } else {
@@ -118,11 +145,36 @@ impl Trazador<Tiro> for Tramo<'_> {
             if p.id == tiro.quien.id || !p.en_juego() || p.cuerpo.state == player_state::PLANE {
                 continue;
             }
+            // Dentro de una cabina solo se le alcanza por su ventana (abajo)
+            if self.sala.va_protegido(p) {
+                continue;
+            }
             if let Some(g) = p.donde_le_da(o, d, mejor, self.hora, de_mas) {
                 if g.dist < mejor {
                     mejor = g.dist;
                     self.toque = Toque::Persona(p.id.clone(), g.zona);
                 }
+            }
+        }
+        for (id, a) in self.sala.fauna.iter().filter(|(_, a)| a.vivo) {
+            let (en, e) = (a.estaba(self.hora), a.especie);
+            let dist = rayo_a_cilindro(o, d, en, e.radius + 0.14, e.height + 0.12, mejor);
+            if let Some(dist) = dist.filter(|&dist| dist < mejor) {
+                mejor = dist;
+                self.toque = Toque::Animal(id.clone());
+            }
+        }
+        // Por una ventana, el tiro es para quien va en ese asiento, si está expuesto
+        if matches!(self.toque, Toque::Vehiculo(_)) {
+            let expuesto = ventana.and_then(|id| self.sala.jugadores.get(id));
+            if let Some(p) = expuesto.filter(|p| p.vivo && !self.sala.va_protegido(p)) {
+                let en_la_cabeza = o[1] + d[1] * mejor > p.cuerpo.y + 1.05;
+                let zona = if en_la_cabeza {
+                    Zona::Cabeza
+                } else {
+                    Zona::Pecho
+                };
+                self.toque = Toque::Persona(p.id.clone(), zona);
             }
         }
         if matches!(self.toque, Toque::Nada) {
@@ -136,14 +188,25 @@ impl Trazador<Tiro> for Tramo<'_> {
         let tiro = &bala.dato;
         let poder = tiro.arma.pen_power.unwrap_or(0.0);
         let col = match std::mem::replace(&mut self.toque, Toque::Nada) {
-            Toque::Persona(id, zona) => {
+            toque @ (Toque::Persona(..)
+            | Toque::Animal(_)
+            | Toque::Vehiculo(_)
+            | Toque::Dron(_)) => {
                 if self.aplicar {
                     let v = &bala.vuelo;
                     let dano = tiro.arma.damage
                         * tiro.fuerza
                         * dano_por_distancia(tiro.arma, f64::from(v.travelled))
                         * f64::from(v.dmg_scale);
-                    self.sala.anotar_golpe(id, tiro, zona, p, dano);
+                    match toque {
+                        Toque::Persona(id, zona) => self.sala.anotar_golpe(id, tiro, zona, p, dano),
+                        Toque::Animal(id) => self.sala.anotar_golpe_a_animal(id, tiro, p, dano),
+                        Toque::Vehiculo(id) => {
+                            self.sala.anotar_golpe_a_vehiculo(id, &tiro.quien.id, dano)
+                        }
+                        Toque::Dron(id) => self.sala.anotar_golpe_a_dron(id, &tiro.quien.id, dano),
+                        _ => {}
+                    }
                 }
                 self.fin = Some(Llegada {
                     en: p,
@@ -154,15 +217,18 @@ impl Trazador<Tiro> for Tramo<'_> {
             Toque::Mapa(col) => col,
             Toque::Nada => None,
         };
-        let colisiones = &self.sala.campo.as_ref().expect("sin mapa").mapa.colisiones;
+        let campo = self.sala.campo.as_ref().expect("sin mapa");
+        let colisiones = campo.mapa.colisionadores();
         let fuerza = tiro.fuerza;
         let caja = col.map(|c| colisiones.colisionador(c));
-        // Ninguna puerta de los escenarios pequeños es contraventana (`shutter`)
-        let regla = regla_material(caja.map(|c| c.tag), false);
+        let puertas = &self.sala.plano.puertas;
+        let puerta = col.and_then(|c| puerta_de(colisiones, puertas, c));
+        let persiana = puerta.is_some_and(|d| puertas[d].contraventana);
+        let regla = regla_material(caja.map(|c| c.tag), persiana);
         let forma = caja.map(|c| c.forma);
         if self.aplicar {
             if let Some(c) = col {
-                self.sala.bala_en_el_mapa(tiro.arma, fuerza, c);
+                self.sala.bala_en_el_mapa(tiro.arma, fuerza, c, p, d);
             }
         }
         match regla.filter(|r| bala.vuelo.puede_atravesar(Some(r), poder)) {
@@ -316,6 +382,65 @@ impl Sala {
         g.en = en;
     }
 
+    /// `recordBulletHit(ref, HIT_ANIMAL, target, …, dmg)`
+    fn anotar_golpe_a_animal(&mut self, id: String, tiro: &Tiro, en: V3, dano: f64) {
+        let nuevo = (tiro.quien.clone(), dano, en);
+        match self.golpes_a_animales.get_mut(&id) {
+            Some((antes, suma, punto)) if antes.el_mismo(&tiro.quien) => {
+                *suma += dano;
+                *punto = en;
+            }
+            Some(de_otro) => {
+                let golpe = std::mem::replace(de_otro, nuevo);
+                self.aplicar_golpe_a_animal(&id, golpe);
+            }
+            None => {
+                self.golpes_a_animales.insert(id, nuevo);
+            }
+        }
+    }
+
+    fn aplicar_golpe_a_animal(&mut self, id: &str, (quien, dano, en): (Atacante, f64, V3)) {
+        let quien = self.como_esta(quien);
+        self.danar_animal(id, js::max(1.0, js::round(dano)), Some(&quien), en);
+    }
+
+    /// `recordBulletHit(ref, HIT_VEHICLE, target, …, dmg)`
+    fn anotar_golpe_a_vehiculo(&mut self, id: String, quien: &str, dano: f64) {
+        let nuevo = (quien.to_string(), dano);
+        match self.golpes_a_vehiculos.get_mut(&id) {
+            Some((antes, suma)) if antes == quien => *suma += dano,
+            Some(de_otro) => {
+                let golpe = std::mem::replace(de_otro, nuevo);
+                self.aplicar_golpe_a_vehiculo(&id, golpe);
+            }
+            None => {
+                self.golpes_a_vehiculos.insert(id, nuevo);
+            }
+        }
+    }
+
+    fn aplicar_golpe_a_vehiculo(&mut self, id: &str, (quien, dano): (String, f64)) {
+        if let Some(i) = self.vehiculos.get_index_of(id) {
+            self.danar_vehiculo(i, dano, Some(&quien), Golpe::Bala);
+        }
+    }
+
+    /// `recordBulletHit(ref, HIT_DRONE, target, …, dmg)`
+    fn anotar_golpe_a_dron(&mut self, id: String, quien: &str, dano: f64) {
+        let nuevo = (quien.to_string(), dano);
+        match self.golpes_a_drones.get_mut(&id) {
+            Some((antes, suma)) if antes == quien => *suma += dano,
+            Some(de_otro) => {
+                let (antes, suma) = std::mem::replace(de_otro, nuevo);
+                self.danar_dron(&id, suma, Some(&antes));
+            }
+            None => {
+                self.golpes_a_drones.insert(id, nuevo);
+            }
+        }
+    }
+
     /// `applyBulletPlayerHit(target, e, now)`
     fn aplicar_golpe(&mut self, id: &str, g: Golpeado) {
         let Some(i) = self.jugadores.get_index_of(id) else {
@@ -343,21 +468,46 @@ impl Sala {
         for (id, g) in std::mem::take(&mut self.golpes) {
             self.aplicar_golpe(&id, g);
         }
+        for (id, golpe) in std::mem::take(&mut self.golpes_a_animales) {
+            self.aplicar_golpe_a_animal(&id, golpe);
+        }
+        for (id, golpe) in std::mem::take(&mut self.golpes_a_vehiculos) {
+            self.aplicar_golpe_a_vehiculo(&id, golpe);
+        }
+        for (id, (quien, dano)) in std::mem::take(&mut self.golpes_a_drones) {
+            self.danar_dron(&id, dano, Some(&quien));
+        }
     }
 
-    /// `bulletHitsWorld(ref, col, door, …)`: rompe el vidrio y daña la puerta.
-    fn bala_en_el_mapa(&mut self, w: &Arma, fuerza: f64, col: usize) {
-        let mapa = &self.campo.as_ref().expect("sin mapa").mapa;
-        if let Some(d) = puerta_de(mapa, col) {
+    /// `bulletHitsWorld(ref, col, door, …)`: rompe el vidrio, daña la puerta y, la M2, el muro de una casa.
+    fn bala_en_el_mapa(&mut self, w: &Arma, fuerza: f64, col: usize, en: V3, d: V3) {
+        let campo = self.campo.as_ref().expect("sin mapa");
+        let colisiones = campo.mapa.colisionadores();
+        if let Some(d) = puerta_de(colisiones, &self.plano.puertas, col) {
             let dano = js::max(8.0, js::round(w.damage * fuerza));
             self.danar_puerta(d, w.door_damage.unwrap_or(dano));
             return;
         }
-        let meta = mapa.colisiones.colisionador(col).meta;
-        if let Some(Meta::Ventana { window_id }) = meta.map(|m| mapa.colisiones.meta(m)) {
-            if let Some(v) = mapa.vidrios.iter().position(|v| v.id == *window_id) {
-                self.estallar_vidrio(v);
+        let caja = colisiones.colisionador(col);
+        let meta = caja.meta;
+        if caja.tag == "malecon_tree" {
+            if let Some(m) = meta.map(|m| colisiones.meta(m).clone()) {
+                self.bala_en_arbol(w, fuerza, &m, en, d);
             }
+            return;
+        }
+        match meta.map(|m| colisiones.meta(m)) {
+            Some(Meta::Ventana { window_id }) => {
+                if let Some(v) = self.plano.vidrios.iter().position(|v| v.id == *window_id) {
+                    self.estallar_vidrio(v);
+                }
+            }
+            Some(&Meta::Casa { house, cell }) => {
+                if let Some(dano) = w.house_chunk_damage.filter(|&d| d != 0.0) {
+                    self.erosionar_fragmento(house as usize, cell as usize, dano, en);
+                }
+            }
+            _ => {}
         }
     }
 }

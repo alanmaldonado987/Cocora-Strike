@@ -1,26 +1,34 @@
-//! El mundo de colisión de un mapa en Rapier (`shared/physics/rapierWorld.js`), solo para consultas: terreno, cajas y
-//! cilindros, creados en el mismo orden que en JavaScript para que un empate lo gane el mismo colisionador.
-//!
-//! Las edificaciones de malla (`eraStructures`) y los tramos de los puentes no están: los escenarios pequeños no tienen.
-//! Llegan con los mapas grandes (fase 3).
+//! El mundo de colisión de un mapa en Rapier (`shared/physics/rapierWorld.js`), solo para consultas: terreno, mallas de
+//! las edificaciones (`mallas.rs`), cajas y cilindros, creados en el mismo orden que en JavaScript para que un empate lo
+//! gane el mismo colisionador.
+
+mod mallas;
 
 use cocora_map::escenarios::Escenario;
 use cocora_map::espacial::{Colisionador, Forma, IndiceColisiones, Meta};
+use cocora_map::estructuras::epoca::EraEstructura;
 use cocora_map::huella::Valor;
+use cocora_map::malecon::unido::mapa::MapaUnido;
+use cocora_map::mapa::Mapa;
 use cocora_map::valle_datos::WORLD_HALF;
-use cocora_rules::rayos::{Golpe, GolpeNormal, MapaConRayos, Rayos, V3};
-use cocora_sim::mapa::MapaFisico;
+use cocora_rules::rayos::{Golpe, GolpeNormal, Malla, MapaConRayos, Rayos, V3};
+use cocora_sim::mapa::{MapaFisico, MapaJugable};
 use rapier3d::parry::utils::Array2;
 use rapier3d::prelude::*;
 
 /// `user_data` del terreno: no es ningún colisionador del mapa.
 const TERRENO: u128 = u128::MAX;
+/// `user_data` de la primera malla de edificación: la `n` es `MALLAS + n`. Por debajo, los colisionadores del mapa.
+const MALLAS: u128 = 1 << 64;
 
 /// El mundo de Rapier de un mapa.
 pub struct MundoRayos {
+    medio_ancho: f64,
     mundo: PhysicsWorld,
     /// Por índice de `allColliders`: su colisionador en Rapier, si tiene.
     asas: Vec<Option<ColliderHandle>>,
+    /// Las mallas de las edificaciones y si cuentan (`enabled`): un tramo de puente caído, no.
+    mallas: Vec<(Malla, bool)>,
 }
 
 fn v3(x: f64, y: f64, z: f64) -> Vector {
@@ -78,6 +86,16 @@ fn construir(c: &Colisionador) -> Option<ColliderBuilder> {
 impl MundoRayos {
     /// `attachPhysicsWorld(map)`: `alturas` es `map.heightGrid` (por filas en Z) y `medio_ancho`, `map.worldHalf`.
     pub fn armar(alturas: &[f32], medio_ancho: Option<f64>, idx: &IndiceColisiones) -> MundoRayos {
+        MundoRayos::armar_con_mallas(alturas, medio_ancho, idx, &[])
+    }
+
+    /// `armar` con las edificaciones del mapa (`map.eraStructures`): entra su malla y no sus cajas de movimiento.
+    pub fn armar_con_mallas(
+        alturas: &[f32],
+        medio_ancho: Option<f64>,
+        idx: &IndiceColisiones,
+        eras: &[EraEstructura],
+    ) -> MundoRayos {
         let mut mundo = PhysicsWorld::new();
         let v = alturas.len().isqrt();
         assert_eq!(v * v, alturas.len(), "la rejilla de alturas no es cuadrada");
@@ -88,17 +106,32 @@ impl MundoRayos {
                 por_columnas[i * v + j] = alturas[j * v + i];
             }
         }
-        let lado = medio_ancho.unwrap_or(WORLD_HALF) * 2.0;
+        let medio_ancho = medio_ancho.unwrap_or(WORLD_HALF);
+        let lado = medio_ancho * 2.0;
         let terreno =
             ColliderBuilder::heightfield(Array2::new(v, v, por_columnas), v3(lado, 1.0, lado));
         mundo.insert_collider(terreno.user_data(TERRENO).build(), None);
 
+        let mut mallas = Vec::new();
+        for (i, e) in eras.iter().enumerate() {
+            for (malla, forma) in mallas::de_edificacion(i, e) {
+                let forma = forma.user_data(MALLAS + mallas.len() as u128).build();
+                mundo.insert_collider(forma, None);
+                mallas.push((malla, true));
+            }
+        }
+
+        // `meta.era` de una edificación con malla: sus cajas son del movimiento
+        let ya_en_malla = |c: &Colisionador| {
+            c.tag == "era_structure"
+                && matches!(c.meta.map(|m| idx.meta(m)), Some(Meta::Era { era, .. }) if (*era as usize) < eras.len())
+        };
         let asas = idx
             .todos()
             .iter()
             .enumerate()
             .map(|(i, c)| {
-                if se_mueve(idx, c) {
+                if ya_en_malla(c) || se_mueve(idx, c) {
                     return None;
                 }
                 let forma = construir(c)?.user_data(i as u128).build();
@@ -107,12 +140,37 @@ impl MundoRayos {
             .collect();
         // Sin cuerpos: un paso arma la estructura de las consultas
         mundo.step();
-        MundoRayos { mundo, asas }
+        MundoRayos {
+            medio_ancho,
+            mundo,
+            asas,
+            mallas,
+        }
+    }
+
+    /// El mundo del Valle.
+    pub fn del_valle(m: &Mapa) -> MundoRayos {
+        let eras = &m.estructuras.era_structures;
+        MundoRayos::armar_con_mallas(&m.ctx.terreno.heights, None, &m.ctx.colisiones, eras)
+    }
+
+    /// `map.bridgeRapier.get(bi)[k].enabled = !broken`: la malla de un tramo de puente.
+    pub fn apagar_tramo(&mut self, puente: usize, tramo: usize, roto: bool) {
+        for (malla, cuenta) in &mut self.mallas {
+            if malla.tramo == Some((puente, tramo)) {
+                *cuenta = !roto;
+            }
+        }
     }
 
     /// El mundo de un escenario pequeño.
     pub fn de_escenario(e: &Escenario) -> MundoRayos {
         MundoRayos::armar(&e.alturas, None, &e.colisiones)
+    }
+
+    /// El mundo del Gran Malecón. Las piezas que se mueven con su reloj quedan por fuera (`se_mueve`).
+    pub fn del_malecon(m: &MapaUnido) -> MundoRayos {
+        MundoRayos::armar(m.alturas(), MapaFisico::medio_ancho(m), m.colisiones())
     }
 
     /// `physics.moveBox(col)`: la caja `id` cambió de altura. Después de moverlas todas, `refrescar`.
@@ -159,11 +217,19 @@ pub struct VistaRayos<'a> {
 impl VistaRayos<'_> {
     /// `enabledFilter`
     fn cuenta(&self, c: &Collider) -> bool {
-        c.user_data == TERRENO || self.idx.colisionador(c.user_data as usize).enabled
+        match c.user_data {
+            TERRENO => true,
+            n if n >= MALLAS => self.mundo.mallas[(n - MALLAS) as usize].1,
+            n => self.idx.colisionador(n as usize).enabled,
+        }
     }
 }
 
 impl Rayos for VistaRayos<'_> {
+    fn medio_ancho(&self) -> f64 {
+        self.mundo.medio_ancho
+    }
+
     fn rayo(&self, o: V3, d: V3, max: f64) -> Option<Golpe> {
         let ray = Ray::new(v3(o[0], o[1], o[2]), v3(d[0], d[1], d[2]));
         let filtro = |_: ColliderHandle, c: &Collider| self.cuenta(c);
@@ -174,7 +240,9 @@ impl Rayos for VistaRayos<'_> {
         let dato = mundo.colliders[asa].user_data;
         Some(Golpe {
             t: f64::from(t),
-            colisionador: (dato != TERRENO).then_some(dato as usize),
+            colisionador: (dato < MALLAS).then_some(dato as usize),
+            malla: (dato != TERRENO && dato >= MALLAS)
+                .then(|| self.mundo.mallas[(dato - MALLAS) as usize].0),
         })
     }
 
@@ -204,6 +272,25 @@ impl Campo<Escenario> {
     pub fn de_escenario(mapa: Escenario) -> Campo<Escenario> {
         let mundo = MundoRayos::de_escenario(&mapa);
         Campo { mapa, mundo }
+    }
+}
+
+impl Campo<MapaJugable> {
+    /// El mapa con su mundo.
+    pub fn de_mapa(mapa: MapaJugable) -> Campo<MapaJugable> {
+        let mundo = match &mapa {
+            MapaJugable::Valle(m) => MundoRayos::del_valle(m),
+            MapaJugable::Escenario(m) => MundoRayos::de_escenario(m),
+            MapaJugable::Malecon(m) => MundoRayos::del_malecon(m),
+        };
+        Campo { mapa, mundo }
+    }
+}
+
+impl<M: MapaFisico> Campo<M> {
+    /// El mundo con las puertas y los vidrios como están: listo para lanzar rayos.
+    pub fn vista(&self) -> VistaRayos<'_> {
+        self.mundo.con(self.mapa.colisionadores())
     }
 }
 

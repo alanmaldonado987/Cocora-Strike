@@ -9,6 +9,7 @@
 // Generado por tools/rust/hornearSim.mjs: rustfmt no lo toca, para que `--comprobar` compare el texto tal cual.
 #[rustfmt::skip]
 pub mod config_datos;
+pub mod asientos;
 pub mod bitacora;
 pub mod carroceria;
 pub mod cliente;

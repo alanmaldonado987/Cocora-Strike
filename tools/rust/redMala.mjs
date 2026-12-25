@@ -1,17 +1,22 @@
 // tools/rust/redMala.mjs
 // Una red mala entre el cliente y el servidor, sin programas aparte ni permisos de administrador: un intermediario TCP que
 // entrega cada trozo tarde y, a ratos, no entrega nada. Detenido tampoco lee, así que al servidor se le llena el búfer como
-// con un teléfono sin señal. TCP no pierde datos: lo que en el Wi-Fi es un paquete perdido, aquí es más retardo.
+// con un teléfono sin señal. TCP no pierde datos: lo que en el Wi-Fi es un paquete perdido, aquí es más retardo para él y para
+// lo que viene detrás, que espera la retransmisión.
 import net from 'node:net';
 import { setTimeout as wait } from 'node:timers/promises';
 
+/** Lo menos que tarda TCP en volver a mandar un paquete perdido (`TCP_RTO_MIN` de Linux). */
+export const LOST_CHUNK_MS = 200;
+
 /**
  * @param {string} target dirección del servidor
- * @param {{ delayMs?: number, jitterMs?: number, pauseMs?: number, pauseEveryMs?: number }} [opts] retardo de cada sentido y
- *   su variación, y una pausa de `pauseMs` cada `pauseEveryMs`
+ * @param {{ delayMs?: number, jitterMs?: number, pauseMs?: number, pauseEveryMs?: number, lossPct?: number, random?: () => number }} [opts]
+ *   retardo de cada sentido y su variación, una pausa de `pauseMs` cada `pauseEveryMs`, y cuántos trozos de cada cien se
+ *   «pierden»: esperan LOST_CHUNK_MS más, o el doble del retardo si es mayor (`random` decide cuáles)
  * @returns {Promise<{ url: string, pause: (ms: number) => void, close: () => void }>} pause: detener la red ese tiempo
  */
-export async function startBadNetwork(target, { delayMs = 0, jitterMs = 0, pauseMs = 0, pauseEveryMs = 0 } = {}) {
+export async function startBadNetwork(target, { delayMs = 0, jitterMs = 0, pauseMs = 0, pauseEveryMs = 0, lossPct = 0, random = Math.random } = {}) {
   const { hostname, port } = new URL(target);
   /** @type {Set<net.Socket>} */
   const sockets = new Set();
@@ -35,7 +40,8 @@ export async function startBadNetwork(target, { delayMs = 0, jitterMs = 0, pause
       if (ended) to.end();
     };
     from.on('data', (chunk) => {
-      queue.push({ at: performance.now() + delayMs + (Math.random() * 2 - 1) * jitterMs, chunk });
+      const resent = random() * 100 < lossPct ? Math.max(LOST_CHUNK_MS, delayMs * 2) : 0;
+      queue.push({ at: performance.now() + delayMs + (Math.random() * 2 - 1) * jitterMs + resent, chunk });
       deliver();
     });
     from.on('end', () => {

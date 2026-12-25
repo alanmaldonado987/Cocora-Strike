@@ -4,6 +4,7 @@
 //!
 //! Lo que llega de fuera se limpia y se acorta: va a un archivo y a una terminal.
 
+use crate::consola::CONSOLA;
 use crate::limpieza::{numero_a_texto, recortar, sin_espacios_al_borde};
 use chrono::{DateTime, Local, TimeDelta};
 use serde_json::Value;
@@ -159,10 +160,8 @@ impl Registro {
         }
         if let Err(e) = self.agregar(&mut estado.dia, texto, Local::now()) {
             estado.roto = true;
-            println!(
-                "[errores] no se puede escribir en {}: {e}",
-                self.carpeta.display()
-            );
+            let carpeta = self.carpeta.display();
+            CONSOLA.decir(&format!("[errores] no se puede escribir en {carpeta}: {e}"));
         }
     }
 
@@ -201,6 +200,7 @@ impl Registro {
         let anterior = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |p| {
             anterior(p);
+            CONSOLA.guardar(&p.to_string());
             self.escribir(&format!("SERVIDOR\n{}", sangria(&p.to_string())));
         }));
     }

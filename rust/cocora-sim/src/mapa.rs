@@ -2,11 +2,12 @@
 //! responden: el Valle (`Mapa`), los escenarios (`Escenario`) y el Gran Malecón (`MapaUnido`), todos de `cocora-map`.
 
 use cocora_map::consultas::ConsultasMapa;
+use cocora_map::contexto::Botin;
 use cocora_map::escenarios::{Escenario, IdEscenario};
-use cocora_map::espacial::IndiceColisiones;
+use cocora_map::espacial::{IndiceColisiones, RejillaExclusion};
 use cocora_map::malecon::sur::levadizo::{Fase, MandoLevadizo};
 use cocora_map::malecon::unido::mapa::MapaUnido;
-use cocora_map::mapa::Mapa;
+use cocora_map::mapa::{Mapa, LANDMARKS};
 
 /// El mapa visto desde `shared/physics/`.
 pub trait MapaFisico {
@@ -18,6 +19,8 @@ pub trait MapaFisico {
     fn medio_ancho(&self) -> Option<f64>;
     /// `map.colliders`
     fn colisiones(&mut self) -> &mut IndiceColisiones;
+    /// `map.colliders`, solo para mirar
+    fn colisionadores(&self) -> &IndiceColisiones;
     /// `map.getGroundHeightAt(x, z, refY)`
     fn suelo(&mut self, x: f64, z: f64, ref_y: Option<f64>) -> f64;
     /// `map.getTerrainHeightAt(x, z)`
@@ -51,6 +54,9 @@ pub trait MapaFisico {
 impl MapaFisico for Mapa {
     fn map_id(&self) -> &str {
         "cocora"
+    }
+    fn colisionadores(&self) -> &IndiceColisiones {
+        &self.ctx.colisiones
     }
     fn nivel_agua(&self) -> Option<f64> {
         None
@@ -99,6 +105,9 @@ impl MapaFisico for Escenario {
     fn map_id(&self) -> &str {
         self.id.map_id()
     }
+    fn colisionadores(&self) -> &IndiceColisiones {
+        &self.colisiones
+    }
     fn nivel_agua(&self) -> Option<f64> {
         None
     }
@@ -138,6 +147,9 @@ impl MapaFisico for Escenario {
 impl MapaFisico for MapaUnido {
     fn map_id(&self) -> &str {
         cocora_map::malecon::unido::secciones::ID_MAPA_UNIDO
+    }
+    fn colisionadores(&self) -> &IndiceColisiones {
+        MapaUnido::colisiones(self)
     }
     fn nivel_agua(&self) -> Option<f64> {
         Some(MapaUnido::nivel_agua(self))
@@ -246,6 +258,82 @@ impl MapaJugable {
         Ok(())
     }
 
+    /// `map.findSafeLootPlacement(x, y, z)`: `(x, y, z, onFlatStructure)`.
+    pub fn botin_seguro(&mut self, x: f64, y: f64, z: f64) -> (f64, f64, f64, bool) {
+        match self {
+            MapaJugable::Valle(m) => ConsultasMapa::botin_seguro(m.as_mut(), x, y, z),
+            MapaJugable::Escenario(m) => ConsultasMapa::botin_seguro(m.as_mut(), x, y, z),
+            MapaJugable::Malecon(m) => {
+                let (x, y, z) = m.botin_seguro(x, y, z);
+                (x, y, z, true)
+            }
+        }
+    }
+
+    /// `map.getTopSolidY(x, z)`
+    pub fn cima_solida(&mut self, x: f64, z: f64) -> f64 {
+        match self {
+            MapaJugable::Valle(m) => ConsultasMapa::cima_solida(m.as_mut(), x, z),
+            MapaJugable::Escenario(m) => ConsultasMapa::cima_solida(m.as_mut(), x, z),
+            MapaJugable::Malecon(m) => m.cima_solida(x, z),
+        }
+    }
+
+    /// `map.landmarks`, `[x, z]`: los lugares a los que van los bots. En los escenarios se empieza en tierra y no hay
+    /// vehículos: nadie los usa.
+    pub fn lugares(&self) -> Vec<[f64; 2]> {
+        match self {
+            MapaJugable::Valle(_) => LANDMARKS.iter().map(|l| [l.x, l.z]).collect(),
+            MapaJugable::Escenario(_) => Vec::new(),
+            MapaJugable::Malecon(m) => m.lugares(),
+        }
+    }
+
+    /// `map.getSlopeAt(x, z)`: el Malecón siempre responde 0.
+    pub fn pendiente(&self, x: f64, z: f64) -> f64 {
+        match self {
+            MapaJugable::Valle(m) => m.pendiente_terreno(x, z),
+            MapaJugable::Escenario(m) => m.pendiente_terreno(x, z),
+            MapaJugable::Malecon(_) => 0.0,
+        }
+    }
+
+    /// `map.isConcealedInBush(x, z)`: en el Malecón nadie se esconde en un arbusto.
+    pub fn oculto_en_arbusto(&self, x: f64, z: f64) -> bool {
+        match self {
+            MapaJugable::Valle(m) => m.oculto_en_arbusto(x, z),
+            MapaJugable::Escenario(m) => m.oculto_en_arbusto(x, z),
+            MapaJugable::Malecon(_) => false,
+        }
+    }
+
+    /// `map.exclusion`: dónde ya hay algo puesto.
+    pub fn exclusion(&mut self) -> &mut RejillaExclusion {
+        match self {
+            MapaJugable::Valle(m) => &mut m.ctx.exclusion,
+            MapaJugable::Escenario(m) => &mut m.exclusion,
+            MapaJugable::Malecon(m) => &mut m.exclusion,
+        }
+    }
+
+    /// `map.lootSpawns`
+    pub fn puntos_de_botin(&self) -> Vec<Botin> {
+        match self {
+            MapaJugable::Valle(m) => m.ctx.botin.clone(),
+            MapaJugable::Escenario(m) => m.botin.clone(),
+            MapaJugable::Malecon(m) => {
+                let puntos = m.puntos_de_botin().map(|[x, y, z]| Botin {
+                    x,
+                    y,
+                    z,
+                    preferred_type: None,
+                    on_flat_structure: false,
+                });
+                puntos.collect()
+            }
+        }
+    }
+
     fn interno(&mut self) -> &mut dyn MapaFisico {
         match self {
             MapaJugable::Valle(m) => m.as_mut(),
@@ -266,6 +354,9 @@ impl MapaJugable {
 impl MapaFisico for MapaJugable {
     fn map_id(&self) -> &str {
         self.interno_ref().map_id()
+    }
+    fn colisionadores(&self) -> &IndiceColisiones {
+        self.interno_ref().colisionadores()
     }
     fn nivel_agua(&self) -> Option<f64> {
         self.interno_ref().nivel_agua()

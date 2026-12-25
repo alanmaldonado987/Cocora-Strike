@@ -194,7 +194,7 @@ pub(crate) fn filas<const N: usize>(v: Option<&Valor>) -> Vec<[f64; N]> {
         .unwrap_or_default()
 }
 
-fn ferris(v: &Valor) -> Ferris {
+pub(crate) fn ferris(v: &Valor) -> Ferris {
     Ferris {
         pivot_world: fijos(campo(v, "pivotWorld")),
         corridor_rot_y: num(v, "corridorRotY"),
@@ -217,7 +217,7 @@ fn ferris(v: &Valor) -> Ferris {
     }
 }
 
-fn carrusel(v: &Valor) -> Carrusel {
+pub(crate) fn carrusel(v: &Valor) -> Carrusel {
     Carrusel {
         center_world: fijos(campo(v, "centerWorld")),
         radius: num(v, "radius"),

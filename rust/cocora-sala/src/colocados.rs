@@ -1,25 +1,32 @@
 //! Explosivos que se colocan (`server/room/placedExplosives.js`): la Claymore plantada, con su sensor, y el C4 pegado,
-//! con su detonador. Los que van sobre un vehículo llegan con los vehículos.
+//! con su detonador. Una carga pegada a un vehículo va con él.
 
 use crate::contenedores::CajaCaida;
-use crate::explosivos::{Proyectil, Puesto, LANZABLE};
+use crate::explosivos::{Proyectil, Puesto, SobreVehiculo, LANZABLE};
 use crate::jugador::Jugador;
 use crate::sala::Sala;
-use cocora_map::escenarios::Escenario;
+use crate::vehiculos::{centro, rayo_a_vehiculo, Vehiculo};
 use cocora_math::js;
 use cocora_rayos::Campo;
 use cocora_rules::arma::explosivo;
 use cocora_rules::colocados::{
-    limite_plantados, linea_del_sensor, punto_de_plante, sensor_cruzado, Sonda, DETONATOR_DELAY_MS,
-    DETONATOR_MIN_EQUIP_MS, DETONATOR_STAGGER_MS, ORPHAN_C4_MS, SENSOR_MAX_SLOPE,
+    altura_del_sensor, distancia2_segmentos, limite_plantados, linea_del_sensor, punto_de_plante,
+    sensor_cruzado, Sensor, Sonda, DETONATOR_DELAY_MS, DETONATOR_MIN_EQUIP_MS,
+    DETONATOR_STAGGER_MS, ORPHAN_C4_MS, SENSOR_BODY_RADIUS, SENSOR_MAX_SLOPE,
 };
 use cocora_rules::equipos::son_aliados;
 use cocora_rules::rayos::{hay_vision, MapaConRayos, V3};
+use cocora_sim::carroceria::{local_a_mundo, mundo_a_local, Pose};
 use cocora_sim::colision::profundidad_agua;
+use cocora_sim::mapa::MapaJugable;
 use serde_json::json;
 
 /// `SENSOR_SWEEP_MAX`: un salto mayor entre dos ticks es un teletransporte, y no barre el sensor.
 const SENSOR_SWEEP_MAX: f64 = 3.0;
+/// `SENSOR_SWEEP_MAX_VEH`: lo mismo de un vehículo.
+const SENSOR_SWEEP_MAX_VEH: f64 = 7.0;
+/// Cuánto tarda un C4 en poder pegarse al vehículo desde el que se lanzó.
+const OWN_VEHICLE_GRACE_MS: f64 = 300.0;
 /// `STICK_OFFSET`: el C4 queda separado de la superficie lo justo para no hundirse en ella.
 const STICK_OFFSET: f64 = 0.03;
 /// `SUPPORT_MARGIN`: una carga a menos de esto de algo que cayó pudo estar apoyada en ello.
@@ -32,6 +39,20 @@ fn o(x: f64, y: f64) -> f64 {
     } else {
         x
     }
+}
+
+/// Una superficie donde se pega una carga (`stickRay`).
+struct Superficie {
+    en: V3,
+    normal: V3,
+    /// El vehículo, si no es del mapa.
+    vehiculo: Option<String>,
+}
+
+/// Una dirección de los ejes del vehículo, en el mundo: como la halla JavaScript, restando su sitio.
+fn normal_al_mundo(pose: &Pose, [x, y, z]: V3) -> V3 {
+    let (wx, wy, wz) = local_a_mundo(pose, x, y, z);
+    [wx - pose.x, wy - pose.y, wz - pose.z]
 }
 
 /// `nearGone(gone, x, y, z)`
@@ -48,7 +69,7 @@ fn junto_a_lo_caido(caido: &[CajaCaida], [x, y, z]: V3) -> bool {
 }
 
 /// Lo que `plantSpot` pregunta del mapa.
-struct SondaMapa<'a>(&'a mut Campo<Escenario>);
+struct SondaMapa<'a>(&'a mut Campo<MapaJugable>);
 
 impl Sonda for SondaMapa<'_> {
     fn piso(&mut self, x: f64, desde_y: f64, z: f64) -> f64 {
@@ -58,8 +79,25 @@ impl Sonda for SondaMapa<'_> {
         profundidad_agua(MapaConRayos::mapa(self.0), x, z) > 0.05
     }
     fn libre(&mut self, a: V3, b: V3) -> bool {
-        hay_vision(&self.0.mundo.con(&self.0.mapa.colisiones), None, a, b, 0.05)
+        hay_vision(&self.0.vista(), a, b, 0.05)
     }
+}
+
+/// `vehicleCrossesSensor(veh, s)`: los círculos de la carrocería, desde donde estaba en el tick anterior.
+fn carroceria_cruza(s: &Sensor, v: &Vehiculo, antes: Option<[f64; 2]>) -> bool {
+    let (c, t) = (&v.cuerpo, v.tipo);
+    let y = altura_del_sensor(s, [c.x, c.z]);
+    if y < c.y - 0.3 || y > c.y + t.height {
+        return false;
+    }
+    let antes = antes.filter(|a| js::hypot(&[a[0] - c.x, a[1] - c.z]) <= SENSOR_SWEEP_MAX_VEH);
+    let (fx, fz) = (js::sin(c.heading), js::cos(c.heading));
+    t.body_circles.iter().any(|circulo| {
+        let a = centro(c, circulo);
+        let de = antes.map_or(a, |[x, z]| [x + fx * circulo.z, z + fz * circulo.z]);
+        let r = circulo.r + SENSOR_BODY_RADIUS * 0.5;
+        distancia2_segmentos(de, a, [s.a[0], s.a[2]], [s.b[0], s.b[2]]) <= r * r
+    })
 }
 
 impl Sala {
@@ -81,7 +119,7 @@ impl Sala {
         let Some(cfg) = explosivo(tipo) else {
             return;
         };
-        let tope = limite_plantados(cfg, false) as usize;
+        let tope = limite_plantados(cfg, self.practica) as usize;
         for id in &suyos[..suyos.len().saturating_sub(tope)] {
             self.proyectiles.shift_remove(id);
         }
@@ -184,11 +222,12 @@ impl Sala {
         let l = o(js::hypot(&dir), 1.0);
         let d = dir.map(|v| v / l);
         let alcance = o(cfg.place_reach.unwrap_or(0.0), 2.0);
-        let pega = a_mano.then(|| self.donde_pega(de, d, alcance)).flatten();
-        if let Some((en, normal)) = pega {
-            let id = self.crear_proyectil(tipo, i, en, [0.0; 3], None);
+        let suyo = self.jugadores[i].cuerpo.vehicle_id.clone();
+        let pega = { a_mano.then(|| self.donde_pega(de, d, alcance, suyo.as_ref())) }.flatten();
+        if let Some(donde) = pega {
+            let id = self.crear_proyectil(tipo, i, donde.en, [0.0; 3], None);
             self.proyectiles[&id].yaw = yaw;
-            self.pegar_carga(id, en, normal);
+            self.pegar_carga(id, donde);
             return true;
         }
         let sale = [
@@ -206,15 +245,44 @@ impl Sala {
         false
     }
 
-    /// `stickRay(from, dir, maxDist)`: el punto y la normal de la primera superficie.
-    fn donde_pega(&mut self, de: V3, d: V3, max: f64) -> Option<(V3, V3)> {
+    /// `stickRay(from, dir, maxDist, skipVehId)`: la primera superficie, del mapa o de un vehículo que no sea `salvo`.
+    fn donde_pega(
+        &mut self,
+        de: V3,
+        d: V3,
+        max: f64,
+        salvo: Option<&String>,
+    ) -> Option<Superficie> {
         let campo = self.campo.as_mut().expect("sin mapa");
-        let g = campo.rayo_con_normal(de, d, max)?;
-        Some((std::array::from_fn(|e| de[e] + d[e] * g.t), g.normal))
+        let g = campo.rayo_con_normal(de, d, max);
+        let mut lejos = g.as_ref().map_or(max, |g| g.t);
+        let mut mejor = g.map(|g| Superficie {
+            en: std::array::from_fn(|e| de[e] + d[e] * g.t),
+            normal: g.normal,
+            vehiculo: None,
+        });
+        let otros = self.vehiculos.iter();
+        for (id, v) in otros.filter(|(id, v)| v.sirve() && Some(*id) != salvo) {
+            let pose = v.cuerpo.pose();
+            let Some(g) = rayo_a_vehiculo(v.tipo, &pose, de, d, lejos) else {
+                continue;
+            };
+            if mejor.is_some() && g.dist >= lejos {
+                continue;
+            }
+            lejos = g.dist;
+            mejor = Some(Superficie {
+                en: g.punto,
+                normal: normal_al_mundo(&pose, g.cara),
+                vehiculo: Some(id.clone()),
+            });
+        }
+        mejor
     }
 
-    /// `stickCharge(pr, point, n, null, now)`
-    fn pegar_carga(&mut self, id: u64, en: V3, n: V3) {
+    /// `stickCharge(pr, point, n, veh, now)`
+    fn pegar_carga(&mut self, id: u64, donde: Superficie) {
+        let (en, n) = (donde.en, donde.normal);
         let l = o(js::hypot(&n), 1.0);
         let pr = &mut self.proyectiles[&id];
         pr.normal = n.map(|v| v / l);
@@ -223,6 +291,15 @@ impl Sala {
         pr.quieto = true;
         pr.pegajoso = false;
         pr.puesto = Some(Puesto::Carga { huerfana: None });
+        let carro = { donde.vehiculo.as_ref() }.and_then(|v| self.vehiculos.get(v));
+        pr.sobre = carro.map(|v| {
+            let (pose, en, n) = (v.cuerpo.pose(), pr.pos, pr.normal);
+            SobreVehiculo {
+                id: donde.vehiculo.unwrap_or_default(),
+                en: mundo_a_local(&pose, en[0], en[1], en[2], false).into(),
+                normal: mundo_a_local(&pose, n[0], n[1], n[2], true).into(),
+            }
+        });
         let (dueno, tipo) = (pr.dueno.clone(), pr.tipo);
         self.retirar_sobrantes(&dueno, tipo);
         // Si la ranura se llegó a cerrar, con una carga pegada vuelve a abrirse con el C4
@@ -249,15 +326,23 @@ impl Sala {
             return;
         }
         let (de, d) = (pr.pos, mueve.map(|v| v / largo));
-        if let Some((en, normal)) = self.donde_pega(de, d, largo + 0.05) {
-            self.pegar_carga(id, en, normal);
+        let recien = self.ahora - pr.nacio < OWN_VEHICLE_GRACE_MS;
+        let suyo = { self.jugadores.get(&pr.dueno).filter(|_| recien) }
+            .and_then(|p| p.cuerpo.vehicle_id.clone());
+        if let Some(donde) = self.donde_pega(de, d, largo + 0.05, suyo.as_ref()) {
+            self.pegar_carga(id, donde);
             return;
         }
         let en: V3 = std::array::from_fn(|e| de[e] + mueve[e]);
         self.proyectiles[&id].pos = en;
         let piso = self.piso_bajo(en[0], en[1] + 0.3, en[2]);
         if en[1] <= piso {
-            self.pegar_carga(id, [en[0], piso, en[2]], [0.0, 1.0, 0.0]);
+            let suelo = Superficie {
+                en: [en[0], piso, en[2]],
+                normal: [0.0, 1.0, 0.0],
+                vehiculo: None,
+            };
+            self.pegar_carga(id, suelo);
         } else if en[1] < -40.0 {
             self.proyectiles.shift_remove(&id);
         }
@@ -266,6 +351,7 @@ impl Sala {
     /// `updatePlaced(pr, now)`: la Claymore armada que alguien cruza, y el C4 cuyo dueño murió o se fue.
     pub(crate) fn avanzar_colocado(&mut self, id: u64) {
         let ahora = self.ahora;
+        self.llevar_en_el_vehiculo(id);
         let pr = &self.proyectiles[&id];
         match pr.puesto {
             Some(Puesto::Mina { armada, .. }) => {
@@ -299,6 +385,30 @@ impl Sala {
         }
     }
 
+    /// La carga pegada a un vehículo lo sigue, y cae al suelo si ya no está (`updatePlaced`).
+    fn llevar_en_el_vehiculo(&mut self, id: u64) {
+        let pr = &self.proyectiles[&id];
+        let Some(s) = &pr.sobre else {
+            return;
+        };
+        if let Some(v) = self.vehiculos.get(&s.id).filter(|v| v.sirve()) {
+            let pose = v.cuerpo.pose();
+            let (en, normal) = (
+                local_a_mundo(&pose, s.en[0], s.en[1], s.en[2]).into(),
+                normal_al_mundo(&pose, s.normal),
+            );
+            let pr = &mut self.proyectiles[&id];
+            (pr.pos, pr.normal) = (en, normal);
+            return;
+        }
+        let [x, y, z] = pr.pos;
+        let piso = self.piso_bajo(x, y + 0.3, z);
+        let pr = &mut self.proyectiles[&id];
+        pr.sobre = None;
+        pr.pos[1] = if piso.is_finite() { piso } else { y } + STICK_OFFSET;
+        pr.normal = [0.0, 1.0, 0.0];
+    }
+
     /// `claymoreTriggered(pr)`: ¿un enemigo del dueño cruzó el sensor desde el tick anterior?
     fn cruzan_la_mina(&self, pr: &Proyectil) -> bool {
         let Some(Puesto::Mina {
@@ -328,7 +438,20 @@ impl Sala {
             }
             sensor_cruzado(&s, antes, [c.x, c.z], js::min(y0, c.y), t.alto())
         };
+        // Un vehículo cuenta si lleva a algún enemigo
+        let con_enemigo = |v: &Vehiculo| {
+            let mut gente = v.ocupantes.iter().flatten().filter(|id| **id != pr.dueno);
+            gente.any(|id| {
+                self.jugadores.get(id).is_some_and(|t| {
+                    t.vivo && !dueno.is_some_and(|d| son_aliados(d.ficha(), t.ficha()))
+                })
+            })
+        };
         self.jugadores.values().any(|t| cruza(&t))
+            || self.vehiculos.iter().any(|(id, v)| {
+                let antes = self.vehiculos_antes_del_sensor.get(id).copied();
+                v.sirve() && con_enemigo(v) && carroceria_cruza(&s, v, antes)
+            })
     }
 
     /// `rememberSensorPositions()`: el próximo tick barre el sensor desde aquí. Solo con alguna Claymore plantada.
@@ -339,6 +462,13 @@ impl Sala {
         }
         if previas.len() > self.jugadores.len() {
             previas.retain(|id, _| self.jugadores.contains_key(id));
+        }
+        let previas = &mut self.vehiculos_antes_del_sensor;
+        for (id, v) in &self.vehiculos {
+            previas.insert(id.clone(), [v.cuerpo.x, v.cuerpo.z]);
+        }
+        if previas.len() > self.vehiculos.len() {
+            previas.retain(|id, _| self.vehiculos.contains_key(id));
         }
     }
 
@@ -384,7 +514,8 @@ impl Sala {
             let Some(puesto) = pr.puesto else {
                 continue;
             };
-            if pr.estalla != f64::INFINITY || !junto_a_lo_caido(caido, pr.pos) {
+            if pr.sobre.is_some() || pr.estalla != f64::INFINITY || !junto_a_lo_caido(caido, pr.pos)
+            {
                 continue;
             }
             // ¿Sigue habiendo superficie detrás? Rayo corto desde la carga hacia donde estaba apoyada

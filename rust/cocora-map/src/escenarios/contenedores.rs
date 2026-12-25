@@ -365,6 +365,21 @@ impl Contenedor {
     }
 }
 
+/// `resetContainers(map)`, sin el mundo de rayos: todos enteros y en su sitio. Devuelve los que hubo que mover.
+pub fn reponer(lista: &mut [Contenedor], col: &mut IndiceColisiones, base_y: f64) -> Vec<usize> {
+    let mut movidos = Vec::new();
+    for (i, c) in lista.iter_mut().enumerate() {
+        c.hp = CONTAINER_HP;
+        let sitio = base_y + c.tier * c.alto();
+        if !c.destroyed && js::abs(c.y - sitio) < 0.01 {
+            continue;
+        }
+        c.poner(col, sitio, false);
+        movidos.push(i);
+    }
+    movidos
+}
+
 /// Un contenedor que bajó (`fallen`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Caido {

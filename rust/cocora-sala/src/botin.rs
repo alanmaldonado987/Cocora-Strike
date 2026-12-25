@@ -1,11 +1,14 @@
 //! El botín (`server/room/loot.js`): cómo se reparte al empezar, los regalos, las cajas y qué pasa al recoger algo.
 
+use crate::equipos::Tipo;
 use crate::explosivos::LANZABLE;
 use crate::jugador::{accesorios_json, armas_json, mapa_json, Jugador, Punto};
 use crate::resurgimiento::cuantizar;
 use crate::sala::{Azar, Sala};
-use cocora_map::consultas::ConsultasMapa;
+use cocora_map::datos::estructuras;
 use cocora_map::escenarios::IdEscenario;
+use cocora_map::espacial::Forma;
+use cocora_map::rio::river_center_x;
 use cocora_map::valle_datos::WATER_LEVEL;
 use cocora_math::js;
 use cocora_rules::arma::{arma, explosivo, tipo_botin, Botin};
@@ -14,14 +17,16 @@ use cocora_rules::datos::{
     MIRAS_BOTIN, MIRAS_RECOGIBLES, MODELOS_REGALO, RANURAS_ARMAS, VARIANTES,
 };
 use cocora_rules::disparo::{puede_silenciar, SUPPRESSOR_LOOT_COPIES, SUPPRESSOR_LOOT_SHARE};
+use cocora_rules::dron::TipoDron;
 use cocora_rules::grupos::{arma_del_grupo, sincronizar_primarias};
 use cocora_rules::proteccion::{ARMOR_MAX, SHIELD_MAX};
 use cocora_rules::rayos::hay_vision;
 use cocora_rules::recarga::miras_compatibles;
 use cocora_sim::cobertura::alto_impacto;
 use cocora_sim::config_datos::{
-    PLAYER_CROUCH_HEIGHT, PLAYER_HEIGHT, PLAYER_PRONE_HEIGHT, PLAYER_SLIDE_HEIGHT,
+    PLAYER_CROUCH_HEIGHT, PLAYER_HEIGHT, PLAYER_PRONE_HEIGHT, PLAYER_SLIDE_HEIGHT, SEATED_HEIGHT,
 };
+use cocora_sim::mapa::{MapaFisico, MapaJugable};
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
@@ -52,11 +57,23 @@ const SHIELD_LOOT_SHARE: f64 = 0.015;
 const LOOT_SPOT_USE: f64 = 0.65;
 /// `SCENARIO_FIELD_SPOTS`
 const SCENARIO_FIELD_SPOTS: usize = 12;
+/// `LOOT_FIELD_SPOTS`, `LOOT_EXPECTED_SPOTS` y `fieldHalf` del Valle
+const LOOT_FIELD_SPOTS: usize = 65;
+const LOOT_EXPECTED_SPOTS: usize = 170;
+const FIELD_HALF_VALLE: f64 = 260.0;
+/// A cuánto del centro del río no cae botín en el Valle.
+const ORILLA_VALLE: f64 = 16.0;
+/// A cuánto del límite del Malecón no cae botín.
+const MARGEN_MALECON: f64 = 4.0;
 /// Intentos para encontrar los sueltos.
 const INTENTOS_SUELTOS: usize = 1500;
 const GIFT_MIN: usize = 2;
 const GIFT_MAX: usize = 4;
 const GIFT_BOXES: usize = 150;
+/// `ZONE_LOOT_*`: en Equipos, un regalo más por cada tantos metros de radio de la zona, entre un mínimo y un máximo.
+const ZONE_LOOT_M: f64 = 4.0;
+const ZONE_LOOT_MIN: f64 = 10.0;
+const ZONE_LOOT_MAX: f64 = 30.0;
 /// `HEAVY_WEAPON_IDS`
 pub const PESADAS: [&str; 4] = ["lmg_m60", "hmg_m2", "rocket_launcher", "javelin"];
 /// `FIREARM_LOOT_WEIGHTS`
@@ -139,11 +156,15 @@ pub struct Objeto {
     /// `model` y `rotY` de un regalo
     pub modelo: usize,
     pub giro: f64,
+    /// `scatter` de un regalo del árbol de Navidad (`treeGift`): a cuánto cae lo suyo.
+    pub del_arbol: Option<f64>,
     /// `fromGift`
     pub de_regalo: Option<String>,
     pub soltada: Option<Soltada>,
     /// `ownerName` de la caja de un caído
     pub dueno: Option<String>,
+    /// `airdrop`: la caja de un paquete aéreo
+    pub del_avion: bool,
 }
 
 /// Una entrada por repartir: el objeto y su sitio.
@@ -300,8 +321,8 @@ fn barajar<T>(lista: &mut [T], azar: &mut Azar) {
     }
 }
 
-/// `groupIntoGifts(entries, rng)`: regalos de `GIFT_MIN` a `GIFT_MAX` objetos, cada uno con su arma.
-fn en_regalos(todo: Vec<PorPoner>, azar: &mut Azar) -> Vec<Vec<PorPoner>> {
+/// `groupIntoGifts(entries, rng, count)`: `cuantas` cajas o más, regalos de `GIFT_MIN` a `GIFT_MAX` objetos, cada uno con su arma.
+fn en_regalos(todo: Vec<PorPoner>, cuantas: usize, azar: &mut Azar) -> Vec<Vec<PorPoner>> {
     let (armas, mut resto): (Vec<_>, Vec<_>) =
         todo.into_iter().partition(|e| es_arma_de_fuego(e.que.tipo));
     let mut cajas: Vec<Vec<PorPoner>> = armas.into_iter().map(|e| vec![e]).collect();
@@ -324,7 +345,7 @@ fn en_regalos(todo: Vec<PorPoner>, azar: &mut Azar) -> Vec<Vec<PorPoner>> {
         }
     }
     for &e in &resto {
-        if cajas.len() >= GIFT_BOXES {
+        if cajas.len() >= cuantas {
             break;
         }
         cajas.push(vec![arma_en(e, azar)]);
@@ -395,6 +416,10 @@ impl Objeto {
             v["model"] = json!(self.modelo);
             v["rotY"] = json!(self.giro);
             v["opened"] = json!(self.abierto);
+            if let Some(cerca) = self.del_arbol {
+                v["scatter"] = json!(cerca);
+                v["treeGift"] = json!(true);
+            }
         }
         match &self.contenido {
             Contenido::Regalo(dentro) => {
@@ -405,6 +430,9 @@ impl Objeto {
         }
         if let Some(d) = &self.dueno {
             v["ownerName"] = json!(d);
+        }
+        if self.del_avion {
+            v["airdrop"] = json!(true);
         }
         v
     }
@@ -419,7 +447,11 @@ pub fn caja_json(dentro: &[Entrada]) -> Value {
             mag,
             reserva,
         } => {
-            json!({ "kind": "weapon", "type": id, "variant": variante, "mag": mag, "reserve": reserva })
+            let mut v = json!({ "kind": "weapon", "type": id, "mag": mag, "reserve": reserva });
+            if let Some(variante) = variante {
+                v["variant"] = json!(variante);
+            }
+            v
         }
         Entrada::Municion(n) => json!({ "kind": "ammo", "amount": n }),
         Entrada::Botiquin(n) => json!({ "kind": "medkit", "count": n }),
@@ -458,36 +490,154 @@ impl Sala {
             abierto: false,
             modelo: 0,
             giro: 0.0,
+            del_arbol: None,
             de_regalo: None,
             soltada: None,
             dueno: None,
+            del_avion: false,
         };
         self.botin.entry(id).insert_entry(objeto).into_mut()
     }
 
     /// `findSafeLootPlacement(x, y, z)`
     pub(crate) fn sitio_seguro(&mut self, x: f64, y: f64, z: f64) -> (Punto, bool) {
-        let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
-        let (x, y, z, plano) = mapa.botin_seguro(x, y, z);
+        let (x, y, z, plano) =
+            { &mut self.campo.as_mut().expect("sin mapa").mapa }.botin_seguro(x, y, z);
         (Punto { x, y, z }, plano)
     }
 
-    /// `spawnInitialLoot()` de un escenario pequeño.
+    /// `createGiftItem(contents, x, y, z, onFlatStructure)`
+    fn crear_regalo(&mut self, dentro: Vec<EnRegalo>, sitio: Punto, plano: bool) -> &mut Objeto {
+        let modelo = self.azar.indice(MODELOS_REGALO);
+        let giro = cuantizar(self.azar.pedir() * PI * 2.0, 2);
+        let regalo = self.crear_objeto("gift", sitio, plano, None);
+        regalo.contenido = Contenido::Regalo(dentro);
+        regalo.modelo = modelo;
+        regalo.giro = giro;
+        regalo
+    }
+
+    /// `spawnInitialLoot()`
     pub(crate) fn botin_inicial(&mut self) {
         self.botin.clear();
         self.siguiente_botin = 1.0;
         let todo = self.por_repartir();
-        for mut grupo in en_regalos(todo, &mut self.azar) {
+        self.poner_regalos(todo, GIFT_BOXES);
+        self.regalos_del_arbol();
+    }
+
+    /// `spawnZoneLoot(center, radius)`: en Equipos, más regalos dentro de la zona de combate. Se compara con el agua del
+    /// Valle también en el Malecón, como en Node: allá no sale ninguno.
+    pub(crate) fn botin_de_la_zona(&mut self, centro: [f64; 2], radio: f64) {
+        let cuantos = js::round(js::max(
+            ZONE_LOOT_MIN,
+            js::min(ZONE_LOOT_MAX, radio / ZONE_LOOT_M),
+        ));
+        let azar = &mut self.azar;
+        let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
+        let mut todo: Vec<PorPoner> = Vec::new();
+        for _ in 0..600 {
+            if todo.len() as f64 >= cuantos {
+                break;
+            }
+            let a = azar.pedir() * PI * 2.0;
+            let r = azar.pedir().sqrt() * radio * 0.85;
+            let (x, z) = (centro[0] + js::cos(a) * r, centro[1] + js::sin(a) * r);
+            let y = mapa.terreno(x, z);
+            if y <= WATER_LEVEL + 0.8 || mapa.pendiente(x, z) > 0.55 {
+                continue;
+            }
+            let junto = |o: &PorPoner| js::hypot(&[o.sitio.x - x, o.sitio.z - z]) < 3.0;
+            if todo.iter().any(junto) {
+                continue;
+            }
+            let (x, y, z, plano) = mapa.botin_seguro(x, y, z);
+            let tipo = ["ammo", "bandage", "medkit", "armor", "throwable"][azar.indice(5)];
+            todo.push(PorPoner {
+                que: suelto(tipo, None),
+                sitio: Punto { x, y, z },
+                plano,
+                fijo: false,
+            });
+        }
+        for e in &mut todo {
+            e.que.variante = variante_al_azar(e.que.tipo, azar);
+        }
+        let cajas = todo.len();
+        self.poner_regalos(todo, cajas);
+    }
+
+    /// Los reparte en regalos (`groupIntoGifts`) y pone cada uno en su sitio.
+    fn poner_regalos(&mut self, todo: Vec<PorPoner>, cajas: usize) {
+        for mut grupo in en_regalos(todo, cajas, &mut self.azar) {
             for e in &mut grupo {
                 montar_accesorios(&mut e.que, &mut self.azar);
             }
             let en = grupo[0];
-            let modelo = self.azar.indice(MODELOS_REGALO);
-            let giro = cuantizar(self.azar.pedir() * PI * 2.0, 2);
-            let regalo = self.crear_objeto("gift", en.sitio, en.plano, None);
-            regalo.contenido = Contenido::Regalo(grupo.iter().map(|e| e.que).collect());
-            regalo.modelo = modelo;
-            regalo.giro = giro;
+            let dentro = grupo.iter().map(|e| e.que).collect();
+            self.crear_regalo(dentro, en.sitio, en.plano);
+        }
+    }
+
+    /// `spawnTreeGifts()`: los drones del árbol de Navidad del Valle, dos en la copa y uno a media escalera.
+    fn regalos_del_arbol(&mut self) {
+        let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
+        let MapaJugable::Valle(valle) = mapa else {
+            return;
+        };
+        let e = &valle.estructuras;
+        let era = e.era_structures.iter().find(|s| s.key == "arbol_navidad");
+        let modelo = estructuras().modelo("arbol_navidad");
+        let peldanos = modelo.and_then(|m| m.treads.as_deref());
+        let (Some(arbol), Some(era), Some(peldanos)) = (&e.christmas_tree, era, peldanos) else {
+            return;
+        };
+        let (arbol, era) = (arbol.clone(), era.clone());
+        let tablas = || peldanos.as_chunks::<6>().0.iter();
+        let copa = tablas().fold(f64::NEG_INFINITY, |alto, t| js::max(alto, era.y + t[5]));
+
+        let mut arriba: Vec<(f64, f64)> = Vec::new();
+        'anillos: for r in 6..=10 {
+            for k in 0..16 {
+                if arriba.len() >= 2 {
+                    break 'anillos;
+                }
+                let a = (f64::from(k) / 16.0) * PI * 2.0 + 0.3;
+                let x = arbol.x + js::cos(a) * f64::from(r);
+                let z = arbol.z + js::sin(a) * f64::from(r);
+                let aparte = |t: &(f64, f64)| js::hypot(&[t.0 - x, t.1 - z]) > 6.0;
+                if libre_en_la_copa(mapa, x, z, copa) && arriba.iter().all(aparte) {
+                    arriba.push((x, z));
+                }
+            }
+        }
+        for ((x, z), dron) in arriba.into_iter().zip(["drone_halcon", "drone_atlas"]) {
+            let sitio = Punto {
+                x,
+                y: copa + 0.02,
+                z,
+            };
+            let regalo = self.crear_regalo(vec![suelto(dron, None)], sitio, true);
+            regalo.del_arbol = Some(1.2);
+        }
+
+        // Media escalera: el peldaño más cerca de la mitad del árbol
+        let medio = arbol.y + arbol.height * 0.5;
+        let mut mejor: Option<Punto> = None;
+        for t in tablas() {
+            let y = era.y + t[5];
+            if mejor.is_none_or(|m| (y - medio).abs() < (m.y - medio).abs()) {
+                mejor = Some(Punto {
+                    x: era.x + t[0],
+                    y,
+                    z: era.z + t[1],
+                });
+            }
+        }
+        if let Some(p) = mejor {
+            let sitio = Punto { y: p.y + 0.02, ..p };
+            let regalo = self.crear_regalo(vec![suelto("drone_atlas", None)], sitio, true);
+            regalo.del_arbol = Some(0.6);
         }
     }
 
@@ -507,7 +657,8 @@ impl Sala {
                 catalogo.insert(i, suelto(tipo, None));
             }
         }
-        let mut puntos = mapa.botin.clone();
+        let mut puntos = mapa.puntos_de_botin();
+        let puntos_del_mapa = puntos.len();
         puntos.retain(|_| azar.pedir() < LOOT_SPOT_USE);
         barajar(&mut puntos, azar);
 
@@ -534,7 +685,7 @@ impl Sala {
         }
         // Los demás reparten el resto del catálogo y, agotado, botín al azar
         let mut pendiente = catalogo.into_iter();
-        let mut que_toca = |azar: &mut Azar| {
+        let que_toca = |pendiente: &mut std::vec::IntoIter<EnRegalo>, azar: &mut Azar| {
             pendiente.next().unwrap_or_else(|| {
                 let tipo = tipo_al_azar(azar);
                 suelto(tipo, variante_al_azar(tipo, azar))
@@ -542,7 +693,7 @@ impl Sala {
         };
         for p in puntos.iter().filter(|p| p.preferred_type.is_none()) {
             todo.push(PorPoner {
-                que: que_toca(azar),
+                que: que_toca(&mut pendiente, azar),
                 sitio: Punto {
                     x: p.x,
                     y: p.y,
@@ -552,32 +703,65 @@ impl Sala {
                 fijo: false,
             });
         }
-        // Unos pocos sueltos, siempre dentro de las paredes del escenario
-        let a = mapa.area;
+        // Los sueltos: en un escenario, unos pocos dentro de sus paredes; en el Valle, hasta acabar además el catálogo
+        let limites = mapa.limites_juego();
+        let en_el_campo = match limites {
+            Some(_) => SCENARIO_FIELD_SPOTS,
+            None => {
+                let sin_usar = puntos_del_mapa - puntos.len();
+                LOOT_FIELD_SPOTS + sin_usar + LOOT_EXPECTED_SPOTS.saturating_sub(puntos_del_mapa)
+            }
+        };
+        // El Malecón va a lo largo del río, con el agua más abajo; `limitPosition` marca su lado de la ciudad
+        let agua = mapa.nivel_agua().unwrap_or(WATER_LEVEL);
+        let (medio_campo, sobre_el_agua) = match mapa {
+            MapaJugable::Malecon(_) => (mapa.medio_ancho().unwrap_or(300.0) - 10.0, 0.1),
+            _ => (FIELD_HALF_VALLE, 0.8),
+        };
         let mut puestos = 0;
         for _ in 0..INTENTOS_SUELTOS {
-            if puestos >= SCENARIO_FIELD_SPOTS {
+            if puestos >= en_el_campo && (limites.is_some() || pendiente.len() == 0) {
                 break;
             }
-            let x = a.min_x + 3.0 + azar.pedir() * (a.max_x - a.min_x - 6.0);
-            let z = a.min_z + 3.0 + azar.pedir() * (a.max_z - a.min_z - 6.0);
+            let (x, z) = match limites {
+                Some([min_x, max_x, min_z, max_z]) => (
+                    min_x + 3.0 + azar.pedir() * (max_x - min_x - 6.0),
+                    min_z + 3.0 + azar.pedir() * (max_z - min_z - 6.0),
+                ),
+                None => (
+                    (azar.pedir() - 0.5) * 2.0 * medio_campo,
+                    (azar.pedir() - 0.5) * 2.0 * medio_campo,
+                ),
+            };
+            let fuera = match mapa {
+                MapaJugable::Valle(_) => (x - river_center_x(z)).abs() < ORILLA_VALLE,
+                MapaJugable::Escenario(_) => false,
+                MapaJugable::Malecon(_) => {
+                    let limite = mapa.limitar_posicion(x, z, MARGEN_MALECON);
+                    limite != Some((x, z)) || mapa.en_agua(x, agua + 0.2, z)
+                }
+            };
+            if fuera {
+                continue;
+            }
             // El Carguero tiene pisos (`multiLevel`): su suelo no es el del terreno
-            let y = if mapa.id == IdEscenario::Carguero {
+            let y = if mapa.map_id() == IdEscenario::Carguero.map_id() {
                 mapa.suelo(x, z, None)
             } else {
                 mapa.terreno(x, z)
             };
-            if y <= WATER_LEVEL + 0.8 || y >= 40.0 || mapa.pendiente_terreno(x, z) > 0.55 {
+            if y <= agua + sobre_el_agua || y >= 40.0 || mapa.pendiente(x, z) > 0.55 {
                 continue;
             }
-            if !mapa.exclusion.puede_colocar(x, z, 0.95) {
+            let ocupado = mapa.exclusion();
+            if !ocupado.puede_colocar(x, z, 0.95) {
                 continue;
             }
-            mapa.exclusion.registrar(x, z, 0.9);
+            ocupado.registrar(x, z, 0.9);
             let (x, y, z, plano) = mapa.botin_seguro(x, y, z);
             puestos += 1;
             todo.push(PorPoner {
-                que: que_toca(azar),
+                que: que_toca(&mut pendiente, azar),
                 sitio: Punto { x, y, z },
                 plano,
                 fijo: false,
@@ -586,12 +770,13 @@ impl Sala {
         todo
     }
 
-    /// `spawnCrate(contents, x, y, z, { ownerName })`: el id de la caja, si hay algo que guardar.
+    /// `spawnCrate(contents, x, y, z, meta)`: el id de la caja, si hay algo que guardar. Sin dueño, es la de un paquete
+    /// aéreo.
     pub(crate) fn soltar_caja(
         &mut self,
         dentro: Vec<Entrada>,
         en: Punto,
-        dueno: String,
+        dueno: Option<String>,
     ) -> Option<String> {
         if dentro.is_empty() {
             return None;
@@ -599,7 +784,8 @@ impl Sala {
         let (sitio, plano) = self.sitio_seguro(en.x, en.y, en.z);
         let caja = self.crear_objeto("crate", sitio, plano, None);
         caja.contenido = Contenido::Caja(dentro);
-        caja.dueno = Some(dueno);
+        caja.del_avion = dueno.is_none();
+        caja.dueno = dueno;
         let (id, datos) = (caja.id.clone(), caja.json());
         self.emitir("loot_spawned", json!({ "items": [datos] }));
         Some(id)
@@ -615,6 +801,27 @@ impl Sala {
     }
 }
 
+/// `free(x, z, y)` de `spawnTreeGifts`: hay piso a esa altura y nada sólido a la altura del pecho.
+fn libre_en_la_copa(mapa: &mut MapaJugable, x: f64, z: f64, y: f64) -> bool {
+    if (mapa.piso_bajo(x, y + 1.0, z) - y).abs() > 0.4 {
+        return false;
+    }
+    let cerca = mapa.colisiones().cerca(x, z, 1.2, 1.2);
+    let col = mapa.colisionadores();
+    let estorba = |&id: &usize| {
+        let c = col.colisionador(id);
+        let [min_x, max_x, min_z, max_z] = c.xz();
+        matches!(c.forma, Forma::Caja { .. })
+            && !c.walkable_top
+            && max_x > x - 0.8
+            && min_x < x + 0.8
+            && max_z > z - 0.8
+            && min_z < z + 0.8
+            && c.min_y() < y + 1.2
+            && c.max_y() > y + 0.3
+    };
+    !cerca.iter().any(estorba)
+}
 /// `GIFT_SCATTER_MIN` y `GIFT_SCATTER_MAX`: a cuánto cae lo que sale de un regalo.
 const GIFT_SCATTER_MIN: f64 = 2.1;
 const GIFT_SCATTER_MAX: f64 = 2.9;
@@ -639,7 +846,7 @@ impl Sala {
     /// Lo que recoge solo al pasar (en `stepTick`). Por índice: lo que sale de un regalo o de un arma soltada en este
     /// recorrido también se mira.
     pub(crate) fn recoger_al_pasar(&mut self, i: usize) {
-        if !self.jugadores[i].en_tierra() {
+        if !self.jugadores[i].en_tierra() || self.jugadores[i].abatido.is_some() {
             return;
         }
         let alcance_2 = radio_automatico_2();
@@ -687,10 +894,10 @@ impl Sala {
         }
         let tolerancia = if a_mano { 0.3 } else { 0.22 };
         let campo = self.campo.as_ref().expect("sin mapa");
-        let rayos = campo.mundo.con(&campo.mapa.colisiones);
+        let rayos = campo.vista();
         let ve_desde = |y: f64| {
             let a = [o.x, o.y + 0.16, o.z];
-            hay_vision(&rayos, None, [c.x, y, c.z], a, tolerancia)
+            hay_vision(&rayos, [c.x, y, c.z], a, tolerancia)
         };
         ve_desde(c.y + 0.95) || (a_mano && ve_desde(c.y + js::max(1.2, alto - 0.15)))
     }
@@ -797,22 +1004,25 @@ impl Sala {
             y: regalo.y,
             z: regalo.z,
         };
+        let cerca = regalo.del_arbol;
         let n = js::max(1.0, dentro.len() as f64);
         let inicio = self.azar.pedir() * PI * 2.0;
         let mut salieron = Vec::new();
         for (k, e) in dentro.iter().enumerate() {
             let a = inicio + (k as f64 / n) * PI * 2.0 + (self.azar.pedir() - 0.5) * 0.5;
-            let mut r =
-                GIFT_SCATTER_MIN + self.azar.pedir() * (GIFT_SCATTER_MAX - GIFT_SCATTER_MIN);
+            // Los del árbol dejan lo suyo cerca, sin pedir azar
+            let mut r = cerca.unwrap_or_else(|| {
+                GIFT_SCATTER_MIN + self.azar.pedir() * (GIFT_SCATTER_MAX - GIFT_SCATTER_MIN)
+            });
             let mut lugar = None;
             for _ in 0..3 {
                 let (s, plano) =
                     self.sitio_seguro(en.x + js::cos(a) * r, en.y, en.z + js::sin(a) * r);
                 r *= 0.6;
                 let campo = self.campo.as_ref().expect("sin mapa");
-                let rayos = campo.mundo.con(&campo.mapa.colisiones);
+                let rayos = campo.vista();
                 let de = [en.x, en.y + 0.5, en.z];
-                if hay_vision(&rayos, None, de, [s.x, s.y + 0.3, s.z], 0.2) {
+                if hay_vision(&rayos, de, [s.x, s.y + 0.3, s.z], 0.2) {
                     lugar = Some((s, plano));
                     break;
                 }
@@ -835,6 +1045,10 @@ impl Sala {
 
     /// `handleDropWeapon(socketId)`
     pub(crate) fn soltar_la_empunada(&mut self, id: &str) {
+        // En la Carrera de armas, el arma es la de su nivel
+        if { self.partida.as_ref() }.is_some_and(|p| matches!(p.tipo, Tipo::Carrera(_))) {
+            return;
+        }
         let Some(i) = self.jugadores.get_index_of(id) else {
             return;
         };
@@ -904,6 +1118,16 @@ impl Sala {
             "crate" => return self.vaciar_caja(i, id, Toma::Todo),
             "gift" => return self.abrir_regalo(i, id),
             _ => {}
+        }
+        if let Some(tipo) = o.tipo.strip_prefix("drone_").and_then(TipoDron::desde) {
+            let tecla = match tipo {
+                TipoDron::Atlas => "J",
+                TipoDron::Halcon => "K",
+            };
+            let mensaje = format!("¡{}! Pulsa {tecla} para activarlo", tipo.nombre());
+            if !self.dar_dron(i, tipo, Some(&mensaje)) {
+                return;
+            }
         }
         if es_arma_de_fuego(o.tipo) {
             if let Some(otra) = arma_del_grupo(&mut self.jugadores[i].lleva, o.tipo) {
@@ -1049,13 +1273,17 @@ impl Jugador {
             "ammo" => l.reserve_ammo += ficha_de("ammo").amount.unwrap_or(0.0),
             "medkit" if l.medkits < 3.0 => l.medkits += 1.0,
             "bandage" if l.bandages < 5.0 => l.bandages += 1.0,
+            "drone_atlas" | "drone_halcon" => {} // ya lo guardó `dar_dron`
             _ => return mira_de(o.tipo).is_some_and(|m| self.montar(m)),
         }
         true
     }
 
-    /// `getParticipantHeight(p)`, a pie.
+    /// `getParticipantHeight(p)`
     pub(crate) fn alto(&self) -> f64 {
+        if self.sentado() {
+            return SEATED_HEIGHT;
+        }
         let c = &self.cuerpo;
         if c.is_prone || c.is_diving {
             return PLAYER_PRONE_HEIGHT;

@@ -2,7 +2,7 @@
 
 17 de diciembre de 2026 · Dairo Carrasquilla · Documento vivo: https://claude.ai/artifact/DUNrDjnRSUs4uELK3D4w8C
 
-**Estado (24-12-2026):** fase 0 terminada (código en `dev-dairo`, commit `9ee1f16`); falta su prueba de salida con las 5 partidas grabadas en la LAN. Fase 1a (riesgos y matemáticas) hecha: Rapier nativo da los mismos rayos que el WASM del juego, así que el servidor de Node sigue en JavaScript hasta la fase 2. Como `sin`, `cos`, `pow` y `atan2` de V8 no se pueden reproducir con `libm`, `shared/` usa desde el 19-12 sus propias versiones (`shared/detMath.js`, opción B en «Fase 1a»), iguales bit a bit a las de Rust. Fase 1b (terreno base del Valle) hecha el 19-12: `rust/cocora-map` genera la misma malla que Node en cinco semillas, 3 veces más rápido. Fase 1c-1 (estructuras del Valle) hecha el 19-12: cuevas, puentes, plaza, edificaciones de época, casas destructibles, colisiones, botín y `getGroundHeightAt` iguales bit a bit en cinco semillas. Fase 1c-2 (props y mapa armado) hecha el 19-12: el mapa completo del Valle tiene el mismo hash que `generateMap(seed, 'cocora')` en cinco semillas, contando 3.500 respuestas de sus consultas; con eso la fase 1c queda cerrada. Fase 1d-1 (escenarios pequeños) hecha el 19-12: Pueblo atómico y Carguero tienen el mismo hash que `generateMap` en cinco semillas. La 1d-2 (Malecón) se partió en tres; la 1d-2a (datos del Malecón y sectores Central y Norte) quedó hecha el 20-12: `generateMaleconMap` de los dos sectores tiene el mismo hash en cinco semillas, contando el reloj de la Luna del Río y del carrusel. La 1d-2b (Zona Sur) se partió en dos, y las dos quedaron hechas el 20-12: la 1d-2b-1 (trazado y suelo) y la 1d-2b-2 (colisionadores y piezas móviles). Con ellas, `generateMaleconMap(seed, 'malecon_sur')` tiene el mismo hash en cinco semillas, contando el reloj del parque y la secuencia del puente levadizo. La 1d-2c (mapa unido) también se partió en dos, y las dos quedaron hechas el 20-12: la 1d-2c-1 (datos y piezas del mapa unido que se calculan sin armarlo) y la 1d-2c-2 (el ensamblado). Con ellas, `generateMap(seed, 'malecon_rio')` tiene el mismo hash en cinco semillas, contando sus 3.391 consultas, y la fase 1d queda cerrada: todos los mapas de `generateMap` tienen puerto. La 1e (`cocora-sim`) se partió en dos. La 1e-1 (movimiento a pie) quedó hecha el 20-12: `paso_jugador` da, paso a paso, el mismo estado y los mismos eventos que `stepPlayer` en 10.000 pasos por mapa, en los cuatro mapas jugables, entre 2 y 5 veces más rápido. La 1e-2 (vehículos y Luna del Río) quedó hecha el 20-12: `stepVehicle` (con el helicóptero) y `stepPlayer` al volante, de pasajero, saltando carros y en la rueda dan lo mismo paso a paso en los cuatro mapas, unas 2 veces más rápido; con ella `stepPlayer` queda completo en Rust. La 1f (predicción del cliente con el WASM y decodificador de `cocora-proto`) se partió en dos. La 1f-1 quedó hecha el 22-12: con `?simwasm` el cliente predice y re-simula con `paso_jugador` compilado a WASM, sin pérdida de FPS en calidad baja y sin más correcciones que en JS en el Valle y el Malecón (contadas antes de acotar `syncMap`; después no se contaron); falta la sesión en la LAN con `?simwasm=sombra`. La 1f-2 (decodificador) tiene el código hecho el 22-12: `cocora-proto` lee las cuatro tablas binarias del `world_tick` igual que JS y el cliente la usa con `?protowasm`, apagado por defecto porque no da FPS. También quedaron listas las herramientas del cierre (`npm run repetir:rust` y el informe de cada jugador). **La fase 1 sigue abierta**: falta la sesión en la LAN ([PRUEBA_LAN_RUST.md](PRUEBA_LAN_RUST.md)) y llenar la tabla de «Cierre de la fase 1». La fase 2 se partió en 2a–2f y empezó sin esperar la sesión, por decisión del usuario. La 2a quedó hecha el 24-12: la rama está unida con `main`, las grabaciones guardan más estado, y Socket.IO y Recast funcionan en Rust (Recast, igual bit a bit). La 2b también quedó hecha el 24-12: las reglas de combate, el inventario y los modos están en `cocora-rules`, y los rayos contra el mapa en `cocora-rayos`, iguales bit a bit. La 2c (la sala), la 2d (los bots a pie) y la 2e (el servidor con red) quedaron hechas el mismo día: `cocora-server` abre el juego en el navegador y se juega Resurgimiento con bots en los dos escenarios. La 2f tiene el código hecho el mismo día (registro en `logs/`, sala llena, red mala y una hora seguida). **La fase 2 sigue abierta**: falta la sesión en la LAN, que cierra también la fase 1.
+**Estado (25-12-2026):** fase 0 terminada (código en `dev-dairo`, commit `9ee1f16`); falta su prueba de salida con las 5 partidas grabadas en la LAN. Fase 1a (riesgos y matemáticas) hecha: Rapier nativo da los mismos rayos que el WASM del juego, así que el servidor de Node sigue en JavaScript hasta la fase 2. Como `sin`, `cos`, `pow` y `atan2` de V8 no se pueden reproducir con `libm`, `shared/` usa desde el 19-12 sus propias versiones (`shared/detMath.js`, opción B en «Fase 1a»), iguales bit a bit a las de Rust. Fase 1b (terreno base del Valle) hecha el 19-12: `rust/cocora-map` genera la misma malla que Node en cinco semillas, 3 veces más rápido. Fase 1c-1 (estructuras del Valle) hecha el 19-12: cuevas, puentes, plaza, edificaciones de época, casas destructibles, colisiones, botín y `getGroundHeightAt` iguales bit a bit en cinco semillas. Fase 1c-2 (props y mapa armado) hecha el 19-12: el mapa completo del Valle tiene el mismo hash que `generateMap(seed, 'cocora')` en cinco semillas, contando 3.500 respuestas de sus consultas; con eso la fase 1c queda cerrada. Fase 1d-1 (escenarios pequeños) hecha el 19-12: Pueblo atómico y Carguero tienen el mismo hash que `generateMap` en cinco semillas. La 1d-2 (Malecón) se partió en tres; la 1d-2a (datos del Malecón y sectores Central y Norte) quedó hecha el 20-12: `generateMaleconMap` de los dos sectores tiene el mismo hash en cinco semillas, contando el reloj de la Luna del Río y del carrusel. La 1d-2b (Zona Sur) se partió en dos, y las dos quedaron hechas el 20-12: la 1d-2b-1 (trazado y suelo) y la 1d-2b-2 (colisionadores y piezas móviles). Con ellas, `generateMaleconMap(seed, 'malecon_sur')` tiene el mismo hash en cinco semillas, contando el reloj del parque y la secuencia del puente levadizo. La 1d-2c (mapa unido) también se partió en dos, y las dos quedaron hechas el 20-12: la 1d-2c-1 (datos y piezas del mapa unido que se calculan sin armarlo) y la 1d-2c-2 (el ensamblado). Con ellas, `generateMap(seed, 'malecon_rio')` tiene el mismo hash en cinco semillas, contando sus 3.391 consultas, y la fase 1d queda cerrada: todos los mapas de `generateMap` tienen puerto. La 1e (`cocora-sim`) se partió en dos. La 1e-1 (movimiento a pie) quedó hecha el 20-12: `paso_jugador` da, paso a paso, el mismo estado y los mismos eventos que `stepPlayer` en 10.000 pasos por mapa, en los cuatro mapas jugables, entre 2 y 5 veces más rápido. La 1e-2 (vehículos y Luna del Río) quedó hecha el 20-12: `stepVehicle` (con el helicóptero) y `stepPlayer` al volante, de pasajero, saltando carros y en la rueda dan lo mismo paso a paso en los cuatro mapas, unas 2 veces más rápido; con ella `stepPlayer` queda completo en Rust. La 1f (predicción del cliente con el WASM y decodificador de `cocora-proto`) se partió en dos. La 1f-1 quedó hecha el 22-12: con `?simwasm` el cliente predice y re-simula con `paso_jugador` compilado a WASM, sin pérdida de FPS en calidad baja y sin más correcciones que en JS en el Valle y el Malecón (contadas antes de acotar `syncMap`; después no se contaron); falta la sesión en la LAN con `?simwasm=sombra`. La 1f-2 (decodificador) tiene el código hecho el 22-12: `cocora-proto` lee las cuatro tablas binarias del `world_tick` igual que JS y el cliente la usa con `?protowasm`, apagado por defecto porque no da FPS. También quedaron listas las herramientas del cierre (`npm run repetir:rust` y el informe de cada jugador). **La fase 1 sigue abierta**: falta la sesión en la LAN ([PRUEBA_LAN_RUST.md](PRUEBA_LAN_RUST.md)) y llenar la tabla de «Cierre de la fase 1». La fase 2 se partió en 2a–2f y empezó sin esperar la sesión, por decisión del usuario. La 2a quedó hecha el 24-12: la rama está unida con `main`, las grabaciones guardan más estado, y Socket.IO y Recast funcionan en Rust (Recast, igual bit a bit). La 2b también quedó hecha el 24-12: las reglas de combate, el inventario y los modos están en `cocora-rules`, y los rayos contra el mapa en `cocora-rayos`, iguales bit a bit. La 2c (la sala), la 2d (los bots a pie) y la 2e (el servidor con red) quedaron hechas el mismo día: `cocora-server` abre el juego en el navegador y se juega Resurgimiento con bots en los dos escenarios. La 2f tiene el código hecho el mismo día (registro en `logs/`, sala llena, red mala y una hora seguida). **La fase 2 sigue abierta**: falta la sesión en la LAN, que cierra también la fase 1. La fase 3 se partió en 3a–3g; están hechas las siete: todos los modos en sus mapas, con vehículos y bots, menos el campo de pruebas; el panel de administración, y la carga con 30 personas. **La fase 3 también sigue abierta** por la misma sesión en la LAN, que cierra las tres. Sigue la fase 4, con plan escrito.
 
 ## Fases atendidas
 
@@ -684,6 +684,362 @@ La red mala (`tools/rust/redMala.mjs`) es un intermediario que atrasa 80 ± 40 m
 - **El sondeo desde otra página (CORS) queda cerrado a propósito.** El cliente siempre se conecta al servidor que le dio la página.
 - **Con pocas personas la red mala no llega a frenar nada:** el sistema guarda los 10 s de datos. El freno por cliente (`Compuerta`) solo se ve con la sala llena o en `test/rustSocket.test.js`.
 - **La prueba que abre el servidor a la red** no corre sola en Windows, para que no pregunte por el firewall: `COCORA_PROBAR_RED=1`.
+
+### Fase 3a · Battle Royale en Pueblo atómico y Carguero — 24-12-2026
+
+Plan y reparto de la fase 3: [docs/superpowers/plans/2026-12-24-fase3a-battle-royale-en-escenarios.md](superpowers/plans/2026-12-24-fase3a-battle-royale-en-escenarios.md). El servidor de Rust juega Battle Royale completo en los dos escenarios: zona que se cierra, último en pie, espectadores, drones y bots. Las partidas de prueba se repiten con el mismo estado y los mismos avisos que Node en cada tick. `npm start` sigue en Node, y la sesión con personas de las fases 1 y 2 sigue pendiente.
+
+La fase 3 va en siete partes: **3a**, esta; **3b**, el Valle a pie y sin bots; **3c**, vehículos; **3d**, bots en el Valle; **3e**, el Gran Malecón; **3f**, Equipos, Carrera de armas y Práctica; **3g**, administración, carga con 30 personas y sesión en la LAN.
+
+| Guion, en Pueblo atómico y Carguero | Qué cubre | Ticks por mapa |
+| --- | --- | --- |
+| `royaleQuieto` | Empezar en tierra, con cuatro personas y con una sola | 200 |
+| `zona` | Las cuatro fases, el daño por fuera, el cierre total y los dos últimos a la vez | 4.700 |
+| `ultimoEnPie` | Bajas con su caja, un abandono, una desconexión y alguien que entra a mirar | 1.200 |
+| `drones` | El Halcón de cada baja, sus tres armas y las formas de perderlo | 3.000 |
+| `royaleConBots` | Dos personas y ocho bots, en las 3 dificultades | 7.200 |
+| `royaleSinPersonas` | Caen las personas, gana un bot y la sala vuelve sola | 700 |
+| `intercalada` | Resurgimiento, Battle Royale y Resurgimiento seguidos, en mapas distintos | 2.400 |
+| `azar` | Mensajes de todo tipo, válidos y a destiempo, en 10 semillas | 12.000 |
+
+**Cómo está hecho:**
+
+- **En `cocora-sala`:** `royale.rs` (empezar, bajas y final), `tormenta.rs` y `drones.rs`. Con `partida` en `None` la sala juega Battle Royale, como `teamMatch` en Node. El vuelo de los drones está en `cocora-rules` (`dron.rs`).
+- **Grabaciones versión 5.** El resumen de cada tick mira también vehículos, fauna, drones, avión, paquetes, casas y puentes, para toda la fase 3. Las de la versión 4 ya no se pueden repetir. Con 30 personas en el Valle, el p99 del resumen es de 0,69 ms.
+- **`cocora-server` ofrece Resurgimiento y Battle Royale en un escenario.** Lo demás lo rechaza con un aviso en el chat, y la sala sigue abierta.
+
+**Carga** (`tools/rust/medirServidor.mjs --modo royale`, 24 personas y 8 bots en fácil, 25 s por caso):
+
+| | Node, Pueblo | Rust, Pueblo | Node, Carguero | Rust, Carguero |
+| --- | --- | --- | --- | --- |
+| Tick, mediana y p95 | 1,90 y 2,91 ms | 0,99 y 1,22 ms | 2,25 y 3,78 ms | 1,22 y 1,60 ms |
+| Tick más largo | 13,6 ms | 2,9 ms | 17,5 ms | 2,9 ms |
+| Memoria | 407 MB | 21 MB | 413 MB | 25 MB |
+
+**En el navegador** (`?simwasm&protowasm`): partidas en los dos mapas, con bajas, el Halcón, la muerte por la zona, la repetición, la vista de espectador y la pantalla final, y un Resurgimiento en la misma sala. Ningún paso falló ni cayó a JavaScript. Node repitió la grabación de toda la sesión (10.211 ticks) sin diferencias.
+
+**Lo que hay que saber:**
+
+- **Cada baja de una persona regala un Halcón,** porque `DRONE_KILL_BONUS_TEST` está en `true` (`shared/drones.js`), con el aviso «modo TEST». Se portó como está.
+- **Se comparó una sola vez, con un enganche temporal que ya no está:** el Atlas, las balas contra un dron y el Javelin contra un dron. En los escenarios no aparece el Atlas y el techo invisible queda por debajo del Halcón, así que ninguna partida llega ahí. **Sin probar:** recoger un dron del suelo. Los dos puntos quedaron cubiertos en la 3b.
+- **Error de Node, portado igual:** después de un Resurgimiento con «Arsenal completo», `fullArsenal` sigue encendido en la partida siguiente.
+- **Con una sola persona, la partida acaba al morir ella,** aunque queden bots. Para ver la vista de espectador hacen falta dos.
+
+```bash
+cargo build --release -p cocora-sala -p cocora-server --manifest-path rust/Cargo.toml
+node --test test/salaRustRoyale.test.js test/salaRustRoyalePartidas.test.js
+```
+
+### Fase 3b · Battle Royale en el Valle del Cocora, a pie — 24-12-2026
+
+Plan: [docs/superpowers/plans/2026-12-24-fase3b-valle-a-pie.md](superpowers/plans/2026-12-24-fase3b-valle-a-pie.md). La sala de Rust juega un Battle Royale completo en el Valle, entre personas y a pie: avión, paracaídas, botín, casas y puentes que se rompen, animales, paquetes aéreos y vehículos parados. Cada tick da el mismo estado y los mismos avisos que Node. `npm start` sigue en Node, y la sesión con personas de las fases 1 y 2 sigue pendiente.
+
+**Cambios al reparto de la 3a:** el servidor de Rust ofrece el Valle al terminar la 3d, con vehículos y bots, y armar el mapa en otro hilo también pasa a la 3d. Hasta entonces, el Valle se prueba repitiendo grabaciones; quien lo pida en el servidor recibe el aviso de siempre en el chat. Los vehículos sin conductor entraron aquí; subirse a ellos es la 3c.
+
+| Guion | Qué cubre | Ticks |
+| --- | --- | --- |
+| `salto` | El avión, la rampa, abrir el paracaídas, no saltar y desconectarse dentro | 1.650 |
+| Reparto | El botín, los regalos y los animales con que empiezan 5 mapas distintos | 300 |
+| `botinValle` | Los regalos del árbol, un segundo Atlas que no cabe, y los dos drones derribados por balas, un Javelin y un choque | 1.300 |
+| `rio` | Nadar, ahogarse, apagar el fuego, una Claymore que no se planta en el agua y caer al río en paracaídas | 1.500 |
+| `demolicion` | Tres casas y los dos puentes que se rompen, y quien entra a mitad recibe el daño | 3.000 |
+| `faunaQuieta` y `fauna` | Los animales solos, los que persiguen, los que huyen y sus bajas con botín | 4.100 |
+| `paquetes` | La zona hasta cerrarse y los cuatro paquetes aéreos | 19.600 |
+| `vehiculosParados` | Cada tipo con vida explota, cargas pegadas, el Javelin y saltar por encima de una moto | 2.700 |
+| `valleCompleta` | Cuatro personas desde el avión hasta que gana una, y otra partida enseguida en el Carguero | 5.000 |
+| `azarValle` | Mensajes de todo tipo, válidos y a destiempo, en 10 semillas | 12.000 |
+
+**Cómo está hecho:**
+
+- **Mallas de las edificaciones.** Dos puentes, el árbol de Navidad, el parque, los barriles, el refugio, las ruinas y los dos helicópteros caídos chocan con su propia malla. `tools/rust/hornearMallas.mjs` las saca de los `.glb`, ya simplificadas como en el juego, y las guarda en `rust/cocora-rayos/datos/edificaciones.bin` (3,4 MB).
+- **La sala usa `MapaJugable`** y ya no solo un escenario. Lo nuevo está en `avion.rs`, `casas.rs`, `puentes.rs`, `fauna.rs`, `paquetes.rs` y `vehiculos.rs`.
+- **Los fragmentos que quedan sin apoyo** se calculan en `cocora-map` (`Casa::sin_apoyo`) y se comparan aparte con `vectoresValle.mjs derrumbe`.
+- **Quedaron cubiertas las dos deudas de la 3a:** recoger un dron del suelo, y el Atlas, las balas y el Javelin contra un dron.
+
+**Tiempo por tick,** con dos a nueve personas y sin red, en partidas del Valle:
+
+| Guion | Node, promedio | Rust, promedio |
+| --- | --- | --- |
+| `valleCompleta` (los primeros 1.000 ticks) | 0,32 ms | 0,34 ms |
+| `vehiculosParados` | 0,37 ms | 0,28 ms |
+| `fauna` | 0,49 ms | 0,33 ms |
+
+Son partidas con poca gente y las dos cifras no miden lo mismo: la de Rust incluye leer la grabación y comparar cada tick. Sirven para ver que nada se dispara; la carga real se mide en la 3g, con el servidor y 30 personas.
+
+**Lo que hay que saber:**
+
+- **Error de Node, portado igual:** si el juego de alguien se congela en el aire y deja de mandar mensajes, la zona no empieza nunca, para nadie. Espera a que todos aterricen.
+- **Las bicicletas no se destruyen:** no tienen vida.
+- **Sin conductor no hay atropellos ni choques entre vehículos.** Esas reglas ya están portadas, pero en esta fase ninguna partida las ejecuta. Quedaron cubiertas en la 3c.
+- **La memoria de cada animal no sale en `--traza`.** El resumen de cada tick sí trae su posición, su vida y su estado.
+
+```bash
+cargo build --release -p cocora-sala --manifest-path rust/Cargo.toml
+node --test test/salaRustValle.test.js test/salaRustVallePartidas.test.js
+```
+
+### Fase 3c · Vehículos del Valle con gente adentro — 24-12-2026
+
+Plan: [docs/superpowers/plans/2026-12-24-fase3c-vehiculos.md](superpowers/plans/2026-12-24-fase3c-vehiculos.md). En la sala de Rust las personas ya se suben al Hummer, la moto, la bicicleta y el helicóptero del Valle: conducen, chocan, atropellan, disparan desde el asiento y vuelan. Cada tick da el mismo estado y los mismos avisos que Node. `npm start` sigue en Node, el servidor de Rust todavía no ofrece el Valle (faltan los bots, 3d) y la sesión con personas de las fases 1 y 2 sigue pendiente.
+
+| Guion (`test/helpers/vehiculoScripts.mjs`) | Qué cubre | Ticks |
+| --- | --- | --- |
+| `asientos` | Llenar un carro, pedir el mismo asiento a la vez, cambiar de puesto, bajarse contra una pared y lo que interrumpe subirse | 1.500 |
+| `conducir` | Volcar, saltar en marcha, hundirse, estrellarse y morir al volante | 1.500 |
+| `conductorAusente` | Quien conduce deja de mandar mensajes o se desconecta, y vuelve | 1.200 |
+| `atropellos` | A personas y a animales, por los dos costados, sin conductor y por encima del capó | 1.300 |
+| `choques` | Entre vehículos, con la baja del otro conductor, y enderezar uno volcado | 1.300 |
+| `tirosDesdeElAsiento` | Disparar por la ventana, los ángulos de cada puesto y quedar expuesto 1,5 s | 1.900 |
+| `explotaConGente` | Un carro lleno que estalla por balas, por un misil, por un C4 pegado y por una Claymore | 2.400 |
+| `helicoptero` | Saltar en el aire, posarse solo, golpear con el rotor, caer sin piloto y ser derribado | 1.400 |
+| `valleEnVehiculos` | Una partida entera, dos en el Hummer y dos en el helicóptero, hasta que gana una persona | 2.060 |
+| `azarValle` (de la 3b) | Ahora también sube, conduce, cambia de puesto y endereza, en 10 semillas | 12.000 |
+
+Además se compararon, una sola vez y por fuera de las pruebas, otras 20 semillas de `azarValle` de 3.000 ticks: 60.000 ticks sin diferencias.
+
+**Cómo está hecho:**
+
+- **`cocora-sim/src/asientos.rs`:** hacia dónde se puede disparar desde cada puesto y por dónde se baja la gente, comparado con los vectores de `vectoresSim.mjs`.
+- **`cocora-sala/src/ocupantes.rs`:** subir, bajar, cambiar de puesto, enderezar y quién va protegido por la carrocería. El choque, el atropello y el conductor ausente están en `vehiculos.rs`.
+- **Una regla no la alcanza ningún guion:** los 500 ms entre dos golpes del mismo vehículo a la misma persona. La cubre una prueba de Rust en `vehiculos.rs`.
+
+**Tiempo por tick,** sin red y con dos a diez personas. Las dos cifras no miden lo mismo: la de Rust incluye leer la grabación y comparar cada tick.
+
+| Guion | Node, promedio | Rust, promedio |
+| --- | --- | --- |
+| `conducir` | 0,34 ms | 0,32 ms |
+| `helicoptero` | 0,43 ms | 0,37 ms |
+| `valleEnVehiculos` | 0,30 ms | 0,25 ms |
+
+**Lo que hay que saber:**
+
+- **Si el helicóptero se destruye, mueren todos los que van adentro,** a cualquier altura. Cae ardiendo y estalla al tocar el suelo.
+- **Quien no abre el paracaídas no se mata:** se abre solo cerca del suelo. Así es en Node.
+- **Para la 3d:** los bots apuntan a la altura de quien va sentado (`SEATED_HEIGHT`, 1,45 m). Esa rama de `getParticipantHeight` no está portada, porque entre personas no se usa.
+
+```bash
+cargo build --release -p cocora-sala --manifest-path rust/Cargo.toml
+node --test test/salaRustVehiculos.test.js test/salaRustVallePartidas.test.js
+```
+
+### Fase 3d · Bots en el Valle y el Valle en el servidor — 25-12-2026
+
+Plan: [docs/superpowers/plans/2026-12-24-fase3d-bots-en-el-valle.md](superpowers/plans/2026-12-24-fase3d-bots-en-el-valle.md). Los bots ya juegan el Valle en la sala de Rust igual que en Node en cada tick: saltan del avión, pelean, cruzan el río y conducen. Con eso, el servidor de Rust ofrece el Battle Royale del Valle. `npm start` sigue en Node, y la sesión con personas de las fases 1 y 2 sigue pendiente.
+
+| Guion (`test/helpers/botValleScripts.mjs`) | Qué cubre | Ticks |
+| --- | --- | --- |
+| `botsSaltan` | Los ocho saltan en momentos distintos, planean y caen en tierra firme | 1.000 |
+| `botsSaltan`, con más tiempo | Toman un carro o una moto, llegan, se atascan, no lo alcanzan, se bajan a pelear o embisten, en cinco semillas | 12.000 |
+| `botsEnElValle` | Se arman, se curan, persiguen y huyen de la zona: en fácil sin malla, en normal con ella y en difícil con ella a mitad de partida | 6.000 |
+| `botsEnElRio` | Con los dos puentes caídos, cruzan a nado | 5.000 |
+| `botsContraVehiculos` | Le disparan a quien baja en paracaídas, a la moto y al Hummer | 1.500 |
+| `valleConBots` y `valleSinPersonas` | Partidas enteras, en las tres dificultades, y la que gana un bot cuando ya no queda nadie | Hasta que acaban |
+| `azarConBots` | Personas que hacen cualquier cosa, vehículos incluidos, contra bots, en 10 semillas | 12.000 |
+
+Además se compararon, una sola vez y por fuera de las pruebas, otras 24 semillas de `azarConBots` de 3.000 ticks: 72.000 ticks sin diferencias.
+
+**Cómo está hecho:**
+
+- **`cocora-bots`:** la malla del Valle, igual a la de Node en las semillas 7 y 202699. Se arma en 2,5 s (en Node, 3,3 s); hasta que llega, los bots esquivan sin ella, como en Node.
+- **`cocora-sala/src/bots_aire.rs`:** esperar el salto, elegir dónde caer y planear. **`bots_conducir.rs`:** planear el viaje, ir por el vehículo, conducir, embestir y bajarse.
+- **`cocora-server/src/mallas.rs`:** arma el mapa en otro hilo apenas se elige en la sala, y después la malla. Si la partida empieza antes de que esté listo, la sala lo arma en ese momento.
+
+**Lo que cuesta,** con el equipo quieto y un servidor a la vez:
+
+| Medida | Node | Rust |
+| --- | --- | --- |
+| Tick con 24 clientes automáticos y bots, un minuto (mitad / 95 % / máximo) | 3,32 / 4,55 / 7,85 ms | 1,52 / 1,88 / 3,82 ms |
+| Retraso máximo de un tick en ese minuto | 14,4 ms | 0,9 ms |
+| Memoria jugando | 475 MB | 82 MB |
+| Retraso máximo al empezar una partida, con el mapa listo | 133 ms | 0,8 ms |
+
+**En el navegador** (`?simwasm&protowasm`): dos partidas del Valle contra bots, con salto, Hummer, bicicleta y la zona. Las dos acabaron en la clasificación, con un bot de campeón, y Node repitió la grabación: 9.113 ticks idénticos. En la primera hubo errores de audio en la consola después de que el script de prueba puso un giro inválido; en la segunda, sin eso, ninguno. `?protowasm` no tuvo pasos por JavaScript; `?simwasm`, uno por cada subida a un vehículo (abajo).
+
+**Lo que hay que saber:**
+
+- **Un paso de cada subida a un vehículo va por JavaScript:** a la copia que usa la re-simulación del cliente le falta `wheelSpin`. Así es también con el servidor de Node. No cambia lo que se ve ni lo que se calcula; está en Pendientes de `CAMBIOS.md`.
+- **Ramas que ningún guion alcanza:** el bot que sale del agua por tener menos de 55 de aire, el que va de pasajero, el expulsado al final de la ruta del avión y el que desiste tras atascarse cuatro veces. Están portadas, pero no comprobadas.
+- **Tampoco se vio nunca** que alguien le gane el vehículo a un bot que va por él (unas 150 partidas): el bot ve a esa persona y cambia de idea antes.
+- **Las contraventanas de las casas** (`contraventana`) no son puertas para los bots: Rust las abría y Node no. Lo encontraron las pruebas.
+
+```bash
+cargo build --release -p cocora-sala --manifest-path rust/Cargo.toml
+node --test test/salaRustBotsValle.test.js test/salaRustBotsVallePartidas.test.js test/salaRustBotsValleAzar.test.js
+```
+
+### Fase 3e · El Gran Malecón — 25-12-2026
+
+Plan: [docs/superpowers/plans/2026-12-25-fase3e-gran-malecon.md](superpowers/plans/2026-12-25-fase3e-gran-malecon.md). La sala de Rust ya juega el Battle Royale del Gran Malecón igual que Node en cada tick, con personas, bots, vehículos, río y atracciones, y el servidor de Rust lo ofrece. Con esto juega Battle Royale en los cuatro mapas. `npm start` sigue en Node, y la sesión con personas de las fases 1 y 2 sigue pendiente. Los sectores sueltos del Malecón no se juegan en Rust.
+
+| Guion (`test/helpers/maleconScripts.mjs`) | Qué cubre | Ticks |
+| --- | --- | --- |
+| Reparto | Botín, vehículos y zona de cinco semillas | 200 |
+| `maleconAPie` | Tres personas a pie, con la zona alargada del mapa | 3.500 |
+| `maleconRio` | Nadar, ahogarse, el rescate y reaparecer en el paseo | 1.500 |
+| `maleconCarros` | Carros por las vías, el río y los límites | 1.100 |
+| `maleconSeRompe` | Árboles, fruta, quioscos y pabellón | 2.800 |
+| `maleconRueda` | Subir, sentarse, bajar y destruir la Luna del Río | 1.900 |
+| `maleconPuente` | El puente levadizo con gente y carros encima | 1.600 |
+
+| Guion (`test/helpers/botMaleconScripts.mjs`) | Qué cubre | Ticks |
+| --- | --- | --- |
+| `botsEnElMalecon`, `botsAlAgua` y `botsConRio` | Bots que caen, pelean, conducen, esquivan el agua y salen de ella, con y sin malla | 12.400 |
+| `maleconEntero` | Partidas enteras en las tres dificultades, y otra seguida en el mismo mapa | Hasta que acaban |
+| `azarConBots` | Personas que hacen cualquier cosa contra bots, en 10 semillas | 12.000 |
+
+Además se compararon, una sola vez y por fuera de las pruebas, otras 20 semillas de `azarConBots` de 3.000 ticks: 60.000 ticks sin diferencias.
+
+**Cómo está hecho:**
+
+- **`cocora-sala/src/malecon.rs`:** lo que se rompe y la fruta. **`atracciones.rs`:** rueda, carrusel y puente levadizo, con el reloj de atracciones. **`bots_agua.rs`:** los bots y el río.
+- **`cocora-map/src/malecon/unido/partida.rs`:** lo que cambia del mapa durante la partida.
+- **`cocora-bots`:** la malla del Malecón, igual a la de Node.
+
+**Un error corregido, de las fases 3b y 3c:** `quantize` y `Math.round(v * k) / k` redondean distinto en un empate (1,0525 da 1,052 o 1,053). Rust usaba el primero para los vehículos, los tramos de puente y los trozos de casa, y mandaba 1 mm o 1 cm de diferencia. Lo encontró `maleconEntero`. Ahora son dos funciones, `cuantizar` y `redondear`.
+
+**Lo que cuesta,** con el equipo quieto y un servidor a la vez:
+
+| Medida | Node | Rust |
+| --- | --- | --- |
+| Tick con 24 clientes automáticos y bots, un minuto (mitad / 95 % / máximo) | 3,25 / 12,22 / 55,43 ms | 1,53 / 3,62 / 17,65 ms |
+| Retraso máximo de un tick en ese minuto | 23,1 ms | 1,2 ms |
+| Memoria jugando | 523 MB | 92 MB |
+| Retraso máximo al empezar una partida, con el mapa listo (tres veces) | 28 a 54 ms | 0,8 a 0,9 ms |
+
+Si la partida empieza apenas se elige el mapa, Rust todavía lo está armando y un tick se retrasa unos 100 ms, una sola vez.
+
+**En el navegador** (`?simwasm&protowasm`): tres partidas contra bots, con salto, la Luna del Río (subir y sentarse), el puente levadizo arriba, un árbol tumbado a machete, nado en el río y en el caño, y la zona. La tercera se dejó correr hasta que terminó sola. Sin errores en la consola ni pasos por JavaScript, y Node repitió la grabación: 12.713 ticks idénticos.
+
+**Lo que hay que saber:**
+
+- **Errores de Node, copiados igual** (están en Pendientes de `CAMBIOS.md`): no llega el aviso de rescate del río; quien se ahoga en la zona Central reaparece lejos; quedan los choques de las cabinas de la rueda destruida, y quien no salta del avión que va al norte cae por fuera del límite.
+- **Correr rozando un carro estacionado** hace que el servidor corrija al jugador varias veces seguidas (de 0 a 7 en metro y medio). Fuera de eso casi no hubo correcciones.
+- **Ramas que los guiones no fijan:** salir del andén del muro y del borde de un puente, y no perseguir a quien nada con 60 de vida o menos. Tienen prueba propia en Rust con valores de Node, y además se compararon 4.000 puntos junto al agua.
+
+```bash
+cargo build --release -p cocora-sala --manifest-path rust/Cargo.toml
+node --test test/salaRustMalecon.test.js test/salaRustBotsMalecon.test.js test/salaRustMaleconPartidas.test.js
+```
+
+### Fase 3f · Equipos, Carrera de armas y Práctica — 25-12-2026
+
+Plan: [docs/superpowers/plans/2026-12-25-fase3f-equipos-carrera-practica.md](superpowers/plans/2026-12-25-fase3f-equipos-carrera-practica.md). La sala de Rust ya juega los tres modos que faltaban igual que Node en cada tick, y el servidor de Rust los ofrece. Con esto juega todos los modos en sus mapas, menos el campo de pruebas, que se queda en Node: quien lo pide recibe el aviso en el chat. `npm start` sigue en Node, y la sesión con personas de las fases 1 y 2 sigue pendiente.
+
+| Guiones (`test/helpers/`) | Qué cubren | Ticks por mapa |
+| --- | --- | --- |
+| `teamScripts.mjs`: `equiposRonda`, `equiposZona`, `equiposAbatidos`, `equiposPelea`, `equiposRescate` | Rondas ganadas por bajas, por tiempo y empatadas; la zona; caer, arrastrarse, revivir, rematar y desangrarse | De 1.500 a 6.000 |
+| `equiposEnElMapa`, `equiposTrasRoyale` | El Valle y el Malecón: avión, vehículos, puente roto y la segunda ronda con todo repuesto | De 5.000 a 5.500 |
+| `teamBotScripts.mjs` | Bandos con bots en las tres dificultades, y bots que levantan a los suyos o desisten | De 1.200 a 2.400 |
+| `gunGameScripts.mjs` | Todos los niveles, la baja con el machete, ganar por tiempo y la bala de quien ya salió | De 500 a 6.300 |
+| `practiceScripts.mjs` | Muñecos, munición y curas sin fin, la consola y dos prácticas seguidas | De 1.250 a 3.150 |
+| `modosScripts.mjs` | Partidas al azar de cada modo, y los cinco modos seguidos en la misma sala | De 1.200 a 2.500 |
+
+Hay además partidas enteras de Equipos en los cuatro mapas y de Carrera de armas en los dos escenarios. Por fuera de las pruebas se compararon tres tandas de 80 partidas al azar de 3.000 ticks. Las dos primeras encontraron tres partidas distintas, ya corregidas; la última, con semillas nuevas, dio 240.000 ticks sin diferencias.
+
+**Cómo está hecho** (`rust/cocora-sala/src/`):
+
+- **`rondas.rs` y `bases.rs`:** la partida por rondas, la zona de Equipos y dónde empieza cada bando.
+- **`abatidos.rs`:** caer, desangrarse y revivir. **`bots_equipo.rs`:** los bots que van por un compañero.
+- **`carrera.rs`:** niveles y final; las reglas puras están en `cocora-rules/src/carrera.rs`.
+- **`practica.rs`:** los muñecos y la consola. Lo demás es la partida de `royale.rs`, que pregunta por `Sala::practica`.
+
+**Errores corregidos en Rust que encontró el azar,** todos de Práctica:
+
+- Un muñeco recién puesto empujaba a la gente un tick antes que en Node.
+- Al empezar otra práctica en un escenario, quien iba en un carro de la consola seguía sentado.
+- Un carro pedido mirando a −0 guardaba ese −0 como rumbo.
+- En el Malecón, el hueco para un carro se buscaba con la pendiente del terreno. Allí `getSlopeAt` siempre responde 0, y el carro salía en otro sitio.
+
+**Lo que cuesta,** con el equipo quieto y un servidor a la vez, un minuto con clientes automáticos y bots:
+
+| Medida (mitad / 95 % / máximo) | Node | Rust |
+| --- | --- | --- |
+| Tick, Equipos en el Malecón con 8 personas | 1,64 / 2,17 / 23,43 ms | 0,94 / 1,11 / 7,81 ms |
+| Tick, Carrera de armas en el Carguero con 4 personas y 4 bots | 1,43 / 1,89 / 3,59 ms | 0,66 / 0,81 / 1,13 ms |
+| Retraso máximo de un tick (Equipos / Carrera) | 14,2 / 14,1 ms | 1,0 / 1,0 ms |
+| Memoria jugando (Equipos / Carrera) | 487 / 416 MB | 89 / 33 MB |
+
+**En el navegador** (`?simwasm&protowasm`): dos rondas y el comienzo de la tercera de Equipos en Pueblo atómico, con el jugador abatido y un bot revivido; parte de una Carrera de armas en el Carguero, y la Práctica con los muñecos y un carro pedido. Sin errores en la consola ni pasos por JavaScript, y Node repitió la grabación: 5.306 ticks idénticos. El menú no se usó: las partidas se pidieron desde la consola del navegador.
+
+**Lo que hay que saber:**
+
+- **Errores de Node, copiados igual** (están en Pendientes de `CAMBIOS.md`): en Equipos en el Malecón no salen los regalos extra de la zona, y la lista de carros de la consola no se vacía entre prácticas.
+- **Las pruebas de estos modos tardan:** las de azar van en su propio archivo (`salaRustModosAzar`) para que corran a la vez que las demás.
+- **Un abatido solo puede arrastrarse y mirar.** Eso lo decide `cocora-server` antes de la sala, así que una grabación no lo comprueba; lo prueba `rustServidor`.
+
+```bash
+cargo build --release -p cocora-sala --manifest-path rust/Cargo.toml
+node --test test/salaRustEquipos.test.js test/salaRustEquiposMapas.test.js test/salaRustEquiposBots.test.js
+node --test test/salaRustCarrera.test.js test/salaRustPractica.test.js test/salaRustModosPartidas.test.js test/salaRustModosAzar.test.js
+```
+
+### Fase 3g · Administración, red para teléfonos y carga — 25-12-2026
+
+Plan: [docs/superpowers/plans/2026-12-25-fase3g-administracion-carga-y-lan.md](superpowers/plans/2026-12-25-fase3g-administracion-carga-y-lan.md). `cocora-server` ya tiene lo que Node daba por fuera de la partida, y aguantó 30 personas con bots y una red con pérdidas. `npm start` sigue en Node. **La fase 3 queda con el código terminado y abierta:** falta la sesión con personas.
+
+| Pieza (`rust/cocora-server/src/`) | Qué hace | Prueba |
+| --- | --- | --- |
+| `pagina.rs`, `archivos.rs` | La página sale con la versión de cada módulo en su dirección, y esos archivos se guardan un año. La versión es la misma que calcula Node | `rustServidorHttp` |
+| `comprimidos.rs` | Brotli o gzip para quien no es este equipo; lo comprimido queda en la carpeta temporal del sistema | `rustServidorHttp` |
+| `admin.rs`, `consola.rs` | El panel `/admin` con las mismas variables, cabeceras, cookie y límites; `consola.rs` guarda las últimas 500 líneas | `rustServidorAdmin` |
+| `informe.rs` | Un renglón `[perf]` por cada cliente con `?perf`, solo desde la red local | `rustServidorRegistro` y 2.064 informes de Node (`informe.jsonl`) |
+| `red.rs` (`Proxy`) | `TRUST_PROXY=1`: la dirección y el HTTPS que dice el proxy | `rustServidorAdmin` |
+
+Las pruebas piden lo mismo a los dos servidores y comparan estado, cabeceras y cuerpo.
+
+**Abrir el juego desde otro equipo,** con Chrome, 20 Mbit/s y 30 ms:
+
+| Medida | Node | Rust |
+| --- | --- | --- |
+| Primera visita | 73,7 MB en 995 archivos, 44,8 s | 73,8 MB en 996 archivos, 44,0 s |
+| Segunda visita | 0,40 MB en 19 archivos, 8,4 s | 0,25 MB en 19 archivos, 8,6 s |
+
+**30 personas y 8 bots,** Battle Royale, un minuto por caso, con el equipo quieto y un servidor a la vez (mitad / 95 % / máximo):
+
+| Medida | Node | Rust |
+| --- | --- | --- |
+| Tick, Valle | 4,29 / 6,01 / 11,56 ms | 1,67 / 2,42 / 4,74 ms |
+| Tick, Malecón | 3,74 / 14,00 / 74,06 ms | 1,55 / 4,70 / 18,37 ms |
+| Retraso máximo de un tick (Valle / Malecón) | 14,8 / 48,0 ms | 1,1 / 1,0 ms |
+| Memoria jugando (Valle / Malecón) | 480 / 513 MB | 86 / 97 MB |
+| Bajada por persona (Valle / Malecón) | 33 / 30 KB/s | 31 / 26 KB/s |
+
+A nadie le faltó un tick, y Node repitió las cuatro grabaciones sin diferencias.
+
+**Con paquetes perdidos** (`--perdida`): 8 personas y 8 bots en el Valle, la mitad con 30 ± 10 ms y un 1, 3 o 5 % de trozos perdidos. Es un intermediario TCP: lo perdido llega 200 ms tarde y frena lo que viene detrás. En los seis casos nadie se desconectó, todos recibieron más del 99 % de sus ticks y el tick de la sala no cambió (95 % en 1,5 ms o menos en Rust y 3,4 o menos en Node). Un paquete perdido todavía detiene a esa persona unos 200 ms: eso es lo que ataca la fase 4.
+
+**Casi una hora de partidas seguidas** (`cargaServidor.mjs`, 52 minutos): 24 partidas por los cinco modos y los cuatro mapas, con 8 personas, 63 cortes de red y 84 salidas. Todas volvieron, ninguna conexión se cerró sola y el tick más largo duró 35 ms. La grabación (64.644 ticks) se repite igual en Node y en Rust. La memoria media por vuelta fue de 150, 161, 167 y 171 MB: crece 10 MB desde la segunda (el límite eran 20). No parece una fuga: en 25 partidas cortas e iguales subió y bajó entre 33 y 114 MB, sin tendencia. Si se cambia de mapa y se empieza en el acto, el primer tick espera a que el mapa se arme (entre 0,1 y 0,2 s, con la pantalla de carga puesta).
+
+**En el navegador** (Chrome): el panel deja entrar, muestra a quien está conectado, apaga y prende el registro, lo limpia y cierra la sesión, sin errores en la consola. También se ensayaron las partidas 7 a 10 de la guía, de minuto y medio cada una, con un navegador de anfitrión y seis jugadores automáticos. El modo y el mapa se eligieron en el menú. Sin errores en la consola ni pasos por JavaScript, y las cuatro grabaciones se repiten igual en Node y en Rust nativo.
+
+Las correcciones por minuto de ese navegador fueron las mismas con los dos servidores: 13 en el Valle con Node y 12 con Rust. En el Malecón fueron de 24 a 50 con Node y de 24 a 48 con Rust, según dónde cayó.
+
+**Tabla de salida de la fase 3.** La última fila ya se cumplió; las demás se llenan después de la sesión, sin nombres. El documento solo pedía «30 jugadores con bots y sesión LAN de 7 o más sin regresiones»; los umbrales son los de la fase 2.
+
+| Criterio | Pasa si | De dónde sale | Resultado |
+| --- | --- | --- | --- |
+| Personas | 7 o más en las partidas 7 a 10 de [la guía](PRUEBA_LAN_RUST.md) | La sesión | |
+| Grabaciones | Las 4 dan `OK` con `npm run repetir:rust -- <archivo> --nativo` | `recordings/` | |
+| Ping | En el Valle y el Malecón, la mediana del p50 en Rust ≤ la de Node + 5 ms y la del p99 ≤ la de Node + 20 ms | `Por mapa`, en `npm run informes` | |
+| Correcciones | En el Valle y el Malecón, Rust ≤ Node + 1 por minuto. Si no, jueguen otra vez las dos antes de decidir: en el ensayo, la misma partida varió más que eso con un mismo servidor | `Por mapa` | |
+| Cortes y cierres | Ninguno que haya causado el servidor; ninguna línea `SERVIDOR` en el registro | Consola y `logs/` | |
+| Ticks | En las 4 partidas, el más largo < 50 ms y `pausas: 0` | Línea `[ticks]` al cerrar | |
+| Teléfonos, si hay | Entran, juegan hasta el final y vuelven después de bloquear la pantalla | La sesión y `[perf]` | |
+| 30 jugadores con bots | El 95 % de los ticks < 10 ms y ninguno > 50 ms | `medirServidor.mjs --personas 30` | Pasa: 95 % en 2,4 ms (Valle) y 4,7 ms (Malecón); el más largo, 18,4 ms |
+
+**Lo que hay que saber:**
+
+- **El servidor de Rust no lee el archivo `.env`:** las variables van en el sistema o en la consola. El panel sigue diciendo que se puede, porque es la misma página de Node. Se decide en la fase 5.
+- **`TRUST_PROXY=1` cree en la primera dirección de `X-Forwarded-For`,** como Node. Si el proxy solo agrega la suya al final, quien se conecta puede escribir la que quiera y saltarse `ADMIN_ALLOWED_IPS` y el bloqueo por intentos: el proxy debe reemplazar la cabecera.
+- **En vez del retraso del bucle de eventos,** el panel muestra el del tick, que es lo que nota quien juega.
+- **Una red `10.0.0.0/` sin número** en `ADMIN_ALLOWED_IPS` deja entrar a cualquiera en Node; en Rust, a nadie.
+- **La primera visita después de cambiar el código comprime mientras sirve;** lo ya comprimido se reutiliza al reiniciar.
+
+```bash
+cargo build --release -p cocora-server --manifest-path rust/Cargo.toml
+node --test test/rustServidorHttp.test.js test/rustServidorRegistro.test.js test/rustServidorAdmin.test.js test/redMala.test.js
+node tools/rust/medirServidor.mjs rust --modo royale --mapa cocora --personas 30 --repetir
+```
 
 ## Resumen
 

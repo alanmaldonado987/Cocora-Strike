@@ -2,6 +2,7 @@
 //! red en su orden y corre cada tick a su hora. Nadie más toca la sala.
 
 use crate::conexiones::{reloj, Conexiones, Orden};
+use crate::consola::CONSOLA;
 use cocora_sala::sala::TICK_MS;
 use serde_json::{json, Value};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -160,7 +161,7 @@ pub fn correr(mut sala: Conexiones, ordenes: &Receiver<Orden>, propias: Sender<O
                 responder.send(estado).ok(); // (falla si quien preguntó ya se fue)
             }
             Orden::Parar(responder) => {
-                println!("{}", medidas.resumen());
+                CONSOLA.decir(&medidas.resumen());
                 responder.send(sala.cerrar()).ok();
                 return;
             }

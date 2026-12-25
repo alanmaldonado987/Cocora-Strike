@@ -1,7 +1,7 @@
 // tools/rust/hornearReglas.mjs
 // Hornea a Rust los datos que leen las reglas de combate (rust/cocora-rules, fase 2b de docs/MIGRACION_RUST.md): armas,
 // explosivos, botín y constantes de shared/config.js, y las tablas de hitbox.js, reloadPlan.js, sights.js,
-// weaponVariants.js, heavyFlight.js, teamMode.js y resurgenceMode.js.
+// weaponVariants.js, heavyFlight.js, drones.js, teamMode.js y resurgenceMode.js.
 //
 //   node tools/rust/hornearReglas.mjs              escribe rust/cocora-rules/src/datos.rs
 //   node tools/rust/hornearReglas.mjs --comprobar  no escribe: sale con código 1 si no está al día
@@ -18,6 +18,7 @@ import { SIGHTS, compatibleSights } from '../../shared/sights.js';
 import { SUPPRESSIBLE_WEAPONS } from '../../shared/suppressor.js';
 import { WEAPON_VARIANTS } from '../../shared/weaponVariants.js';
 import { ROCKET_FLIGHT, JAVELIN_LAUNCH, LOB_ELEVATION } from '../../shared/heavyFlight.js';
+import { DRONE_KILL_BONUS_TEST, DRONE_TYPES, HALCON_WEAPONS } from '../../shared/drones.js';
 import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS } from '../../shared/weaponGroups.js';
 import * as equipos from '../../shared/teamMode.js';
 import * as abatido from '../../shared/downed.js';
@@ -96,6 +97,14 @@ const CAMPOS_BOT = {
   id: 't', label: '-', reactionMs: 'n', spreadMult: 'n', damageMult: 'n', fireChance: 'n', burstPauseMs: 'n', visionRange: 'n',
   grenadeCooldownMs: 'n'
 };
+/** Cómo se porta cada especie de `WILDLIFE_TYPES`. */
+const CONDUCTAS = { predator: 'Conducta::Depredador', timid: 'Conducta::Timido', aerial: 'Conducta::Volador' };
+const CAMPOS_ESPECIE = {
+  id: 't', name: 't',
+  behavior: (v, d) => CONDUCTAS[v] ?? (() => { throw new Error(`${d}: conducta desconocida: ${v}`); })(),
+  maxHp: 'n', radius: 'n', height: 'n', walkSpeed: 'n', runSpeed: 'n', attackRange: 'n', attackDamage: 'n', attackCooldownMs: 'n',
+  lootDrop: (v, d) => `&[${v.map((x) => t(x, d)).join(', ')}]`
+};
 const CAMPOS_BOTIN = { id: 't', label: 't', color: '-', pickupRadius: 'n', autoPickup: 'b', amount: 'n?', heal: 'n?', sight: 't?' };
 const ESTILOS = { mag: 'EstiloRecarga::Cargador', revolver: 'EstiloRecarga::Revolver', shells: 'EstiloRecarga::Cartuchos' };
 const CAMPOS_RECARGA = {
@@ -160,13 +169,32 @@ const CAMPOS_EQUIPOS = {
 const CAMPOS_CARRERA = { players: 'n', durationSec: 'n', fillBots: 'b', botDifficulty: 't', mapId: 't' };
 const CAMPOS_RESURGIMIENTO = { teamSize: 'n', durationSec: 'n', weapons: 't', fillBots: 'b', botDifficulty: 't', mapId: 't' };
 
+/** Los números de un dron de `DRONE_TYPES`; el nombre va aparte y el choque del Atlas, como un explosivo más. */
+const numeros = (obj) => Object.fromEntries(Object.entries(obj).filter(([, v]) => typeof v === 'number'));
+function drones() {
+  const { atlas, halcon } = DRONE_TYPES;
+  const armas = Object.entries(HALCON_WEAPONS).map(([id, w]) => {
+    if (w.parts.length !== w.count) throw new Error(`HALCON_WEAPONS.${id}: ${w.count} armas y ${w.parts.length} piezas`);
+    return `    ArmaHalcon { id: ${t(id, 'halcon')}, projectile: ${t(w.projectile, id)}, cooldown_ms: ${f(w.cooldownMs, id)}, parts: &[${w.parts.map((p) => t(p, id)).join(', ')}] },\n`;
+  });
+  return (
+    `/// \`DRONE_KILL_BONUS_TEST\`: cada baja da el Halcón\npub const DRONE_KILL_BONUS_TEST: bool = ${b(DRONE_KILL_BONUS_TEST, 'bono')};\n` +
+    `/// \`DRONE_TYPES\`: los nombres, en su orden\npub const NOMBRES_DRON: [&str; 2] = [${t(atlas.name, 'atlas')}, ${t(halcon.name, 'halcon')}];\n` +
+    modulo('ATLAS', numeros(atlas)) +
+    `/// \`DRONE_TYPES.atlas.crashBlast\`, con el tipo que le pone \`crashDrone\`\npub const ESTALLIDO_ATLAS: Explosivo = ${literal('Explosivo', CAMPOS_EXPLOSIVO, { kind: 'frag', ...atlas.crashBlast }, 'crashBlast')};\n` +
+    modulo('HALCON', numeros(halcon)) +
+    `/// \`HALCON_WEAPONS\`, en su orden\npub const ARMAS_HALCON: [ArmaHalcon; ${armas.length}] = [\n${armas.join('')}];\n`
+  );
+}
+
 function generar() {
   if (Object.keys(LOB_ELEVATION).length) throw new Error('LOB_ELEVATION ya no está vacía: falta portar lobElevationDeg');
   const E = equipos;
   const R = resurgimiento;
   const partes = [
     `//! Datos de las reglas de combate horneados desde \`shared/\`: \`config.js\`, \`hitbox.js\`, \`reloadPlan.js\`, \`sights.js\`,
-//! \`suppressor.js\`, \`weaponVariants.js\`, \`weaponGroups.js\`, \`heavyFlight.js\`, \`teamMode.js\` y \`resurgenceMode.js\`.
+//! \`suppressor.js\`, \`weaponVariants.js\`, \`weaponGroups.js\`, \`heavyFlight.js\`, \`drones.js\`, \`teamMode.js\` y
+//! \`resurgenceMode.js\`.
 //!
 //! ARCHIVO GENERADO: no editar a mano. Se regenera con \`node tools/rust/hornearReglas.mjs\` (el CI lo comprueba con
 //! \`--comprobar\`).
@@ -174,7 +202,9 @@ function generar() {
 use crate::arma::{Arma, Botin, DisparoAlterno, EstiloRecarga, Explosivo, RecargaArma, TipoAlterno, Zona};
 use crate::bots::NivelBot;
 use crate::carrera::ConfigCarrera;
+use crate::dron::ArmaHalcon;
 use crate::equipos::ConfigEquipos;
+use crate::fauna::{Conducta, Especie};
 use crate::resurgimiento::ConfigResurgimiento;
 use crate::vuelo::PerfilCohete;
 
@@ -200,6 +230,8 @@ use crate::vuelo::PerfilCohete;
     variantes(),
     `/// \`ROCKET_FLIGHT\` (\`heavyFlight.js\`)\npub const VUELO_COHETES: [(&str, PerfilCohete); ${Object.keys(ROCKET_FLIGHT).length}] = [${Object.entries(ROCKET_FLIGHT).map(([k, v]) => `(${t(k, k)}, ${literal('PerfilCohete', { ejectSpeed: 'n', igniteS: 'n', accel: 'n', maxSpeed: 'n' }, v, k)})`).join(', ')}];\n`,
     modulo('JAVELIN_LAUNCH', JAVELIN_LAUNCH),
+    drones(),
+    tabla('`WILDLIFE_TYPES`, en su orden', 'ESPECIES', 'Especie', CAMPOS_ESPECIE, config.WILDLIFE_TYPES),
     lista('`BOT_DIFFICULTIES`: sus ids', 'DIFICULTADES_BOT', Object.keys(config.BOT_DIFFICULTIES)),
     tabla('`BOT_DIFFICULTIES`, en su orden', 'NIVELES_BOT', 'NivelBot', CAMPOS_BOT, config.BOT_DIFFICULTIES),
     modulo('BOT_AI_CONFIG', config.BOT_AI_CONFIG),
@@ -214,9 +246,11 @@ use crate::vuelo::PerfilCohete;
     `/// \`ZONE_SIZES\`: id, \`baseDistance\`, \`radius\` y \`fullMap\`\npub const ZONE_SIZES: [(&str, f64, f64, bool); ${Object.keys(E.ZONE_SIZES).length}] = [${Object.entries(E.ZONE_SIZES).map(([k, v]) => `(${t(k, k)}, ${f(v.baseDistance, k)}, ${f(v.radius, k)}, ${v.fullMap === true})`).join(', ')}];\n`,
     `/// \`DEFAULT_TEAM_CONFIG\`\npub const EQUIPOS_DE_FABRICA: ConfigEquipos = ${literal('ConfigEquipos', CAMPOS_EQUIPOS, E.DEFAULT_TEAM_CONFIG, 'DEFAULT_TEAM_CONFIG')};\n`,
     ...['RESURGENCE_TEAM_SIZES', 'RESURGENCE_DURATIONS', 'RESURGENCE_MAP_IDS', 'RESURGENCE_WEAPON_MODES'].map((k) => lista(`\`${k}\``, k, R[k])),
+    ...[['STORM_PHASES', 'del Valle'], ['STORM_PHASES_LONG', 'del Gran Malecón']].map(([k, de]) => `/// \`${k}\`: \`[waitSec, shrinkSec, targetRadius, dps]\` de cada fase ${de}\npub const ${k}: [[f64; 4]; ${config[k].length}] = [${config[k].map((p, i) => `[${['waitSec', 'shrinkSec', 'targetRadius', 'dps'].map((c) => f(p[c], `${k}[${i}].${c}`)).join(', ')}]`).join(', ')}];\n`),
+    num('`STORM_CLOSED_DPS`', 'STORM_CLOSED_DPS', config.STORM_CLOSED_DPS),
     num('`RESPAWN_DELAY_MS`', 'RESPAWN_DELAY_MS', R.RESPAWN_DELAY_MS),
     `/// \`DEFAULT_RESURGENCE_CONFIG\`\npub const RESURGIMIENTO_DE_FABRICA: ConfigResurgimiento = ${literal('ConfigResurgimiento', CAMPOS_RESURGIMIENTO, R.DEFAULT_RESURGENCE_CONFIG, 'DEFAULT_RESURGENCE_CONFIG')};\n`,
-    ...['GUN_GAME_PLAYER_COUNTS', 'GUN_GAME_DURATIONS', 'GUN_GAME_MAP_IDS'].map((k) => lista(`\`${k}\``, k, carrera[k])),
+    ...['GUN_GAME_WEAPON_IDS', 'GUN_GAME_PLAYER_COUNTS', 'GUN_GAME_DURATIONS', 'GUN_GAME_MAP_IDS'].map((k) => lista(`\`${k}\``, k, carrera[k])),
     `/// \`DEFAULT_GUN_GAME_CONFIG\`\npub const CARRERA_DE_FABRICA: ConfigCarrera = ${literal('ConfigCarrera', CAMPOS_CARRERA, carrera.DEFAULT_GUN_GAME_CONFIG, 'DEFAULT_GUN_GAME_CONFIG')};\n`,
     lista('`TRANSPORT_AIRCRAFT_TYPES`', 'AVIONES', config.TRANSPORT_AIRCRAFT_TYPES),
     lista('`CHARACTER_OPTIONS`: sus ids', 'PERSONAJES', CHARACTER_OPTIONS.map((o) => o.id)),

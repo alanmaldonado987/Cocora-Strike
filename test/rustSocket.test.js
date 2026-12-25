@@ -87,11 +87,15 @@ describe('Socket.IO en Rust', { skip: serverBinary() ? false : 'falta compilar c
 
   test('empieza por sondeo y sube a WebSocket, como el respaldo del cliente', async () => {
     const socket = await connect(server.url, { transports: ['polling', 'websocket'] });
+    // Un solo oyente para todos: si dos ticks llegan juntos, esperar uno y luego el otro se salta el segundo
+    const seen = [];
+    socket.on('world_tick', ({ n }) => seen.push(n));
     if (socket.io.engine.transport.name !== 'websocket') {
       await new Promise((resolve) => socket.io.engine.once('upgrade', resolve));
     }
-    const before = (await nextEvent(socket, 'world_tick')).n;
-    assert.equal((await nextEvent(socket, 'world_tick')).n, before + 1, 'no se pierde ningún tick al subir');
+    const last = (await nextEvent(socket, 'world_tick')).n + 3;
+    await nextEvent(socket, 'world_tick', ({ n }) => n >= last);
+    assert.deepEqual(seen, seen.map((_, i) => seen[0] + i), 'no se pierde ningún tick al subir');
     socket.close();
   });
 });

@@ -15,7 +15,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 /// `RECORDING_VERSION`
-pub const VERSION: f64 = 4.0;
+pub const VERSION: f64 = 5.0;
 
 #[derive(Clone, Debug)]
 pub struct Cabecera {

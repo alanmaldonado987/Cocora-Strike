@@ -1,9 +1,13 @@
 //! Un participante de la sala (`createFreshParticipant` de `server/gameRoom.js`): su cuerpo, lo que lleva y su lugar en
 //! la partida.
 
+use crate::abatidos::{Abatido, Reanimacion};
+use crate::avion::Cabina;
 use crate::bots::Memoria;
+use crate::bots_equipo::Puesto;
 use crate::explosivos::Fuego;
 use crate::rebobinado::Pasado;
+use crate::vehiculos::Atropello;
 use cocora_rules::disparo::RelojTiro;
 use cocora_rules::equipos::Bando;
 use cocora_rules::grupos::{Inventario, Mapa, Portador};
@@ -35,6 +39,8 @@ pub struct Jugador {
     pub id: String,
     pub nombre: String,
     pub es_bot: bool,
+    /// `isDummy`: muñeco de tiro de la Práctica; cuenta como bot, pero sin memoria.
+    pub muneco: bool,
     /// Posición, velocidad y postura: lo que mueve `cocora-sim`.
     pub cuerpo: EstadoJugador,
     /// Armas, munición, curas, escudo y lanzables. `lleva.equipped` y `lleva.shield` mandan sobre los de `cuerpo`.
@@ -56,8 +62,10 @@ pub struct Jugador {
     pub mirando: bool,
     /// `away`: perdió la red.
     pub ausente: bool,
-    /// Si ya tiene `droneItems` (se los da `resetDrones` al empezar la partida): quien entra a mitad, no.
-    pub con_drones: bool,
+    /// `droneItems`: cuántos Atlas y Halcones guarda. `None` antes de la primera partida: los da `resetDrones` al empezar.
+    pub drones: Option<[f64; 2]>,
+    /// `droneControl`: el dron que maneja.
+    pub dron: Option<String>,
     /// `leftMatch`
     pub se_fue: bool,
 
@@ -69,12 +77,22 @@ pub struct Jugador {
     pub aliento: f64,
     /// `drownDamageAccum`
     pub ahogo: f64,
+    /// `ridingAttraction` del carrusel (`type: 'carousel'`); el de la rueda va en `cuerpo.riding_attraction`.
+    pub en_carrusel: bool,
 
     pub bando: Option<Bando>,
     /// `teamPref`
     pub bando_elegido: Option<Bando>,
     pub bajas: f64,
     pub puesto: f64,
+    /// `downed` y lo suyo: tendido, con «Revivir».
+    pub abatido: Option<Abatido>,
+    /// `reviveSpotCache`: desde dónde lo levanta un bot, y para qué sitio se buscó.
+    pub puesto_visto: Option<([f64; 2], Option<Puesto>)>,
+    /// `reviving`
+    pub reviviendo: Option<Reanimacion>,
+    /// `reviveShiftX` y `reviveShiftZ`: lo que se acerca su cuerpo al caído que reanima.
+    pub acercado: [f64; 2],
 
     /// `healingUntil` y `healingItem`
     pub cura_hasta: f64,
@@ -99,6 +117,7 @@ pub struct Jugador {
     pub tiro_con_mira: bool,
     /// `posHistory`
     pub recorrido: VecDeque<Pasado>,
+    pub(crate) atropello: Atropello,
     pub fuego: Fuego,
 
     /// `ai`: lo que recuerda un bot. Una persona no tiene.
@@ -124,6 +143,7 @@ pub struct Jugador {
     pub andar: f64,
     /// `jumpAltitude`
     pub altura_de_salto: f64,
+    pub cabina: Cabina,
     /// `selfSig`: lo privado que ya sabe su cliente.
     pub privado: Option<Value>,
 }
@@ -168,6 +188,7 @@ impl Jugador {
             id: id.to_string(),
             nombre: nombre_limpio(nombre),
             es_bot,
+            muneco: false,
             cuerpo,
             lleva: Portador {
                 reserve_ammo: MUNICION_INICIAL,
@@ -182,7 +203,8 @@ impl Jugador {
             vivo: true,
             mirando: false,
             ausente: false,
-            con_drones: false,
+            drones: None,
+            dron: None,
             se_fue: false,
             hp: 100.0,
             hp_max: 100.0,
@@ -193,6 +215,10 @@ impl Jugador {
             bando_elegido: None,
             bajas: 0.0,
             puesto: 0.0,
+            abatido: None,
+            puesto_visto: None,
+            reviviendo: None,
+            acercado: [0.0; 2],
             cura_hasta: 0.0,
             cura: None,
             fin_de_cura: None,
@@ -207,6 +233,7 @@ impl Jugador {
             silenciador_puesto: false,
             tiro_con_mira: false,
             recorrido: VecDeque::new(),
+            atropello: None,
             fuego: Fuego::default(),
             ia: None,
             bot_de_equipo: false,
@@ -215,11 +242,13 @@ impl Jugador {
             alertado_hasta: 0.0,
             aturdido_hasta: 0.0,
             pasos: PasosPendientes::default(),
+            en_carrusel: false,
             gesto: Gesto::default(),
             bailes: 0,
             apunta: false,
             andar: 0.0,
             altura_de_salto: parachute_config::PLANE_HEIGHT_ABOVE_VALLEY,
+            cabina: Cabina::default(),
             privado: None,
         }
     }
@@ -233,6 +262,11 @@ impl Jugador {
     /// `p.alive && !p.spectating`
     pub fn en_juego(&self) -> bool {
         self.vivo && !self.mirando
+    }
+
+    /// En juego y de los que cuentan para que la partida siga (`getAliveCount`): un muñeco no.
+    pub fn sigue_vivo(&self) -> bool {
+        self.en_juego() && !self.muneco
     }
 
     /// Vivo y a pie (`p.alive && p.state === 'ground'`).

@@ -1,5 +1,5 @@
 //! Compensación de la latencia (`server/room/lagCompensation.js`): por dónde pasó cada quien en el último segundo, para
-//! que un tiro acierte donde el tirador vio a su blanco. Los vehículos y los animales llegan con sus modos.
+//! que un tiro acierte donde el tirador vio a su blanco. También los animales y los vehículos.
 
 use crate::jugador::Jugador;
 use crate::sala::Sala;
@@ -11,6 +11,37 @@ use std::collections::VecDeque;
 pub const MAX_REWIND_MS: f64 = 300.0;
 const HISTORY_MS: f64 = 1000.0;
 
+/// Por dónde pasó algo en el último segundo (`posHistory`): la hora y cómo estaba.
+pub type Historial<T> = VecDeque<(f64, T)>;
+
+/// Los dos momentos entre los que cae `t` y cuánto va del uno al otro; `None`: vale lo de ahora.
+pub(crate) fn entre<T: Copy>(h: &Historial<T>, t: f64) -> Option<(T, T, f64)> {
+    let (primero, ultimo) = (h.front()?, h.back()?);
+    if t >= ultimo.0 {
+        return None;
+    }
+    if t <= primero.0 {
+        return Some((primero.1, primero.1, 0.0));
+    }
+    let i = (1..h.len()).rev().find(|&i| h[i - 1].0 <= t)?;
+    let ((ta, a), (tb, b)) = (h[i - 1], h[i]);
+    let dt = tb - ta;
+    Some((a, b, (t - ta) / if dt == 0.0 { 1.0 } else { dt }))
+}
+
+/// `a + (b - a) * k`
+pub(crate) fn vaiven(a: f64, b: f64, k: f64) -> f64 {
+    a + (b - a) * k
+}
+
+/// `pushHistory(entity, t)`
+pub(crate) fn apuntar<T>(h: &mut Historial<T>, t: f64, como: T) {
+    h.push_back((t, como));
+    while h.len() > 2 && t - h[0].0 > HISTORY_MS {
+        h.pop_front();
+    }
+}
+
 /// Cómo estaba un cuerpo en un tick (una entrada de `posHistory`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pasado {
@@ -20,12 +51,14 @@ pub struct Pasado {
     pub z: f64,
     pub yaw: f64,
     pub pitch: f64,
+    /// `sx` y `sz`: lo que se acercaba al caído que reanimaba.
+    pub acercado: [f64; 2],
     /// `pose`: lo que daba `hitboxPoseOf`.
     pub postura: &'static str,
 }
 
 /// `wrap(a)`: el ángulo entre −π y π.
-fn vuelta(a: f64) -> f64 {
+pub(crate) fn vuelta(a: f64) -> f64 {
     js::atan2(js::sin(a), js::cos(a))
 }
 
@@ -45,7 +78,8 @@ impl Jugador {
             z: c.z,
             yaw: c.yaw,
             pitch: c.pitch,
-            postura: postura(c, false),
+            acercado: self.acercado,
+            postura: postura(c, self.reviviendo.is_some()),
         };
         let h = &self.recorrido;
         let (Some(primero), Some(ultimo)) = (h.front(), h.back()) else {
@@ -71,6 +105,7 @@ impl Jugador {
             z: a.z + (b.z - a.z) * k,
             yaw: a.yaw + vuelta(b.yaw - a.yaw) * k,
             pitch: cerca.pitch,
+            acercado: [0, 1].map(|j| vaiven(a.acercado[j], b.acercado[j], k)),
             postura: cerca.postura,
         }
     }
@@ -96,9 +131,18 @@ impl Sala {
                 z: c.z,
                 yaw: c.yaw,
                 pitch: c.pitch,
-                postura: postura(c, false),
+                acercado: p.acercado,
+                postura: postura(c, p.reviviendo.is_some()),
             };
             anotar(&mut p.recorrido, ahora);
+        }
+        for a in self.fauna.values_mut().filter(|a| a.vivo) {
+            let en = a.punto();
+            apuntar(&mut a.recorrido, t, en);
+        }
+        for v in self.vehiculos.values_mut().filter(|v| v.sirve()) {
+            let como = v.cuerpo.pose();
+            apuntar(&mut v.recorrido, t, como);
         }
     }
 }

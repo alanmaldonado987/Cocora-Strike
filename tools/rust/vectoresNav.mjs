@@ -1,7 +1,7 @@
 // tools/rust/vectoresNav.mjs
 // Vectores de la navegación de los bots (rust/cocora-bots, fase 2d de docs/MIGRACION_RUST.md): Node escribe en
 // rust/cocora-bots/tests/data/nav.txt lo que dan server/nav/navGeometry.js, la malla de Recast, computeNavPath y
-// BotCrowd en los escenarios pequeños, y `cargo test -p cocora-bots` lo compara.
+// BotCrowd en los escenarios pequeños, en el Valle y en el Gran Malecón, y `cargo test -p cocora-bots` lo compara.
 //
 //   node tools/rust/vectoresNav.mjs [--traza]
 //
@@ -25,8 +25,11 @@ import { BotCrowd } from '../../server/nav/botCrowd.js';
 import { bits, shaLineas } from './huellaValle.mjs';
 
 const DATOS = fileURLToPath(new URL('../../rust/cocora-bots/tests/data/', import.meta.url));
-const MAPAS = ['pueblo_atomico', 'carguero'];
 const SEMILLAS = [0, 7, 12345, 202699, 4294967295];
+/** Semillas de cada mapa: en el Valle cada una da otra malla, y armarla tarda más de 3 s; la del Malecón es una sola. */
+const MAPAS = { pueblo_atomico: SEMILLAS, carguero: SEMILLAS, cocora: [7, 202699], malecon_rio: [7] };
+/** Hasta dónde (m desde el centro) se buscan puntos: el Pueblo está en el centro de un marco de 640 m. */
+const ALCANCE = { pueblo_atomico: 60, carguero: 60, cocora: 300, malecon_rio: 700 };
 const PUNTOS = 301;
 const RUTAS_BLOQUE = 30;
 const BOTS = 8;
@@ -38,15 +41,14 @@ const hs = (/** @type {number[]} */ v) => v.map(bits).join(' ');
 const sha = (/** @type {ArrayBufferView} */ a) => createHash('sha256').update(new Uint8Array(a.buffer, a.byteOffset, a.byteLength)).digest('hex');
 
 /** Sitios de la malla al azar, en cualquier piso. */
-function puntosDe(query, positions, rng) {
+function puntosDe(query, positions, alcance, rng) {
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < positions.length; i++) {
     lo[i % 3] = Math.min(lo[i % 3], positions[i]);
     hi[i % 3] = Math.max(hi[i % 3], positions[i]);
   }
-  // El área de juego del Pueblo está en el centro de un marco de 640 m
-  const area = (i) => (i === 1 ? [lo[1], hi[1]] : [Math.max(lo[i], -60), Math.min(hi[i], 60)]);
+  const area = (i) => (i === 1 ? [lo[1], hi[1]] : [Math.max(lo[i], -alcance), Math.min(hi[i], alcance)]);
   const puntos = [];
   while (puntos.length < PUNTOS) {
     const [x, y, z] = [0, 1, 2].map((i) => area(i)[0] + rng() * (area(i)[1] - area(i)[0]));
@@ -119,11 +121,11 @@ function* bloques(nombre, mapId, lineas, n) {
 await initRecast();
 const salida = [];
 const traza = [];
-for (const mapId of MAPAS) {
+for (const [mapId, semillas] of Object.entries(MAPAS)) {
   const vistas = new Set();
   let nav = null;
   let puntos = [];
-  for (const semilla of SEMILLAS) {
+  for (const semilla of semillas) {
     const map = generateMap(semilla, mapId);
     const geo = buildNavGeometry(map);
     const firma = `${sha(geo.positions)} ${sha(geo.indices)}`;
@@ -137,7 +139,7 @@ for (const mapId of MAPAS) {
     if (nav) continue;
     const { navMesh } = importNavMesh(malla);
     nav = { seed: semilla, navMesh, query: new NavMeshQuery(navMesh) };
-    puntos = puntosDe(nav.query, geo.positions, createRNG(5));
+    puntos = puntosDe(nav.query, geo.positions, ALCANCE[mapId], createRNG(5));
   }
   for (const p of puntos) salida.push(`punto ${mapId} ${hs([p.x, p.y, p.z])}`);
   const rutas = puntos.slice(1).map((hasta, i) => {

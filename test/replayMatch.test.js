@@ -135,13 +135,13 @@ test('una grabación de una versión anterior se rechaza: su resumen miraba otra
   const path = await recordScripted(dir);
   const [header, ...rest] = gunzipSync(readFileSync(path)).toString('utf8').trim().split('\n');
   const old = join(dir, 'vieja.cocorarec.gz');
-  writeFileSync(old, gzipSync([JSON.stringify({ ...JSON.parse(header), v: 1 }), ...rest].join('\n') + '\n'));
-  await assert.rejects(replayRecording(old), { message: /grabación de una versión anterior \(v1\): no se puede comparar/ });
+  writeFileSync(old, gzipSync([JSON.stringify({ ...JSON.parse(header), v: 4 }), ...rest].join('\n') + '\n'));
+  await assert.rejects(replayRecording(old), { message: /grabación de una versión anterior \(v4\): no se puede comparar/ });
   for (const tool of ['replayMatch.mjs', 'replayWithRust.mjs']) {
     const script = fileURLToPath(new URL(`../tools/replay/${tool}`, import.meta.url));
     const run = spawnSync(process.execPath, [script, old], { encoding: 'utf8' });
     assert.equal(run.status, 2, `${tool}: ${run.stdout}${run.stderr}`);
-    assert.match(run.stderr, /versión anterior \(v1\)/);
+    assert.match(run.stderr, /versión anterior \(v4\)/);
   }
 });
 

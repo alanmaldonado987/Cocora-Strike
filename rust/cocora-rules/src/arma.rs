@@ -96,6 +96,41 @@ pub struct Explosivo {
     pub apex_height: Option<f64>,
 }
 
+impl Explosivo {
+    /// Una onda sin explosivo (`{ radius, damage }`): la de un vehículo que estalla.
+    pub const fn onda(radius: f64, damage: f64) -> Explosivo {
+        Explosivo {
+            kind: "",
+            fuse_ms: None,
+            radius,
+            damage,
+            throw_speed: None,
+            max_carry: None,
+            bounce: false,
+            stun_ms: None,
+            duration_ms: None,
+            place: None,
+            remote: false,
+            vehicle_damage: None,
+            place_reach: None,
+            max_planted: None,
+            bot_fuse_ms: None,
+            dps: None,
+            impact: false,
+            cone_deg: None,
+            back_radius: None,
+            back_damage: None,
+            arm_ms: None,
+            sensor_len: None,
+            sensor_height: None,
+            speed: None,
+            gravity: None,
+            guided: false,
+            apex_height: None,
+        }
+    }
+}
+
 /// Una entrada de `LOOT_TYPES`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Botin {

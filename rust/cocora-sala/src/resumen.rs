@@ -2,8 +2,14 @@
 //! huella. Es lo que se compara con la grabación.
 
 use crate::bots::Memoria;
+use crate::bots_conducir::Viaje;
+use crate::drones::Dron;
+use crate::equipos::Tipo;
 use crate::explosivos::{Area, Proyectil};
+use crate::fauna::Animal;
+use crate::paquetes::Paquete;
 use crate::sala::Sala;
+use crate::vehiculos::Vehiculo;
 use cocora_bots::{Agente, PuestoBot};
 use cocora_rules::bala::VueloBala;
 use cocora_rules::equipos::Bando;
@@ -27,16 +33,25 @@ fn por_id<'a>(entradas: impl IntoIterator<Item = (&'a str, f64)>) -> Value {
 }
 
 fn fila_partida(s: &Sala) -> Value {
-    let vivos = s.jugadores.values().filter(|p| p.en_juego()).count();
+    let vivos = s.jugadores.values().filter(|p| p.sigue_vivo()).count();
     let marcador = |v: [f64; 2]| por_id([(Bando::A.id(), v[0]), (Bando::B.id(), v[1])]);
     let equipos = s.partida.as_ref().map(|p| {
+        let (kind, muertes, niveles) = match &p.tipo {
+            Tipo::Equipos(_) => (None, json!([]), json!([])),
+            Tipo::Resurgimiento => (Some("resurgence"), marcador(p.muertes), json!([])),
+            Tipo::Carrera(c) => {
+                let muertes = c.muertes.iter().map(|(id, &n)| (id.as_str(), n));
+                let niveles = c.niveles.iter().map(|(id, &n)| (id.as_str(), n as f64));
+                (Some("gungame"), por_id(muertes), por_id(niveles))
+            }
+        };
         json!({
-            "kind": "resurgence",
-            "round": bits(1.0),
-            "roundState": "fighting",
-            "score": marcador(p.bajas),
-            "deaths": marcador(p.muertes),
-            "levels": [],
+            "kind": kind,
+            "round": bits(p.ronda()),
+            "roundState": if p.peleando() { "fighting" } else { "intermission" },
+            "score": marcador(p.puntos),
+            "deaths": muertes,
+            "levels": niveles,
             "respawnAt": por_id(p.reaparecen.iter().map(|(id, &t)| (id.as_str(), t))),
         })
     });
@@ -44,7 +59,17 @@ fn fila_partida(s: &Sala) -> Value {
     json!({
         "phase": s.fase.id(),
         "alive": bits(vivos as f64),
-        "storm": [bits(t.x), bits(t.z), bits(t.radio)],
+        "storm": [
+            bits(t.centro[0]),
+            bits(t.centro[1]),
+            bits(t.radio),
+            bits(t.meta[0]),
+            bits(t.meta[1]),
+            bits(t.fase as f64),
+            t.estado.id(),
+            bits(t.timer),
+        ],
+        "plane": s.avion.as_ref().map(|a| json!([bits(a.x), bits(a.z), bits(a.lleva), a.activo])),
         "team": equipos,
     })
 }
@@ -67,7 +92,7 @@ pub fn filas(s: &Sala) -> Value {
                 bits(p.blindaje),
                 bits(l.shield),
                 p.vivo,
-                false,
+                p.abatido.is_some(),
                 c.state,
                 l.equipped,
                 bits(l.reserve_ammo),
@@ -75,6 +100,12 @@ pub fn filas(s: &Sala) -> Value {
                 bits(l.bandages),
                 bits(p.bajas),
                 bits(p.recarga_hasta),
+                bits(p.puesto),
+                c.vehicle_id,
+                bits(c.seat),
+                p.dron,
+                bits(p.drones.map_or(0.0, |d| d[0])),
+                bits(p.drones.map_or(0.0, |d| d[1])),
             ])
         })
         .collect();
@@ -112,6 +143,17 @@ pub fn filas(s: &Sala) -> Value {
         "bullets": balas(s),
         "projectiles": proyectiles(s),
         "areas": areas(s),
+        "vehicles": vehiculos(s),
+        "wildlife": fauna(s),
+        "drones": drones(s),
+        "airdrops": paquetes(s),
+        "world": {
+            "houses": rotos(s.casas_rotas()),
+            "bridges": rotos(s.puentes_rotos()),
+            "destroyed": s.estructuras_caidas(),
+            "fruits": s.fruta_que_falta().iter().map(|&(id, n)| json!([bits(id as f64), [bits(n)]])).collect::<Value>(),
+            "clock": bits(s.reloj),
+        },
     })
 }
 
@@ -138,6 +180,9 @@ fn fila_memoria(ia: &Memoria) -> Value {
         let [x, y, z] = v.pos.map(bits);
         json!({ "x": x, "y": y, "z": z, "at": bits(v.en) })
     });
+    let meta_seca = ia.meta_seca.map(|g| {
+        json!({ "fromX": bits(g.de[0]), "fromZ": bits(g.de[1]), "pt": xz(g.a), "until": bits(g.hasta) })
+    });
     let persigue = ia.persigue.iter().map(|(id, t)| {
         json!([id, {
             "best": bits(t.mejor),
@@ -151,7 +196,7 @@ fn fila_memoria(ia: &Memoria) -> Value {
         let punto = |p: &[f64; 3]| json!({ "x": bits(p[0]), "y": bits(p[1]), "z": bits(p[2]) });
         r.iter().map(punto).collect()
     });
-    json!({
+    let mut fila = json!({
         "wanderAngle": bits(ia.paseo),
         "nextDecisionAt": bits(ia.decide_en),
         "strafeDir": bits(ia.lado),
@@ -174,6 +219,10 @@ fn fila_memoria(ia: &Memoria) -> Value {
         "chases": persigue.collect::<Vec<_>>(),
         "flankOffset": ia.flanco.map(bits),
         "nextVehicleCheckAt": bits(ia.vehiculo_en),
+        "nextVehicleLookAt": bits(ia.mira_vehiculo_en),
+        "vehicleTrip": ia.viaje.as_ref().map(fila_viaje),
+        "jumpDelay": bits(ia.salta_en),
+        "targetPoint": ia.destino.map(xz),
         "deployT": bits(ia.emplazado),
         "coverGoal": ia.cobertura.map(xz),
         "coverUntil": bits(ia.cobertura_hasta),
@@ -187,6 +236,39 @@ fn fila_memoria(ia: &Memoria) -> Value {
         "navIdx": bits(ia.esquina as f64),
         "navGoal": ia.ruta_a.map(xz),
         "navRepathAt": bits(ia.ruta_en),
+    });
+    // Aparte: con más claves, `json!` pasa su límite de recursión
+    let r = &ia.rescate;
+    fila["reviveNearId"] = json!(r.cerca);
+    fila["reviveNearSince"] = bits(r.cerca_desde).into();
+    fila["reviveNearBest"] = bits(r.mejor).into();
+    fila["reviveHoldId"] = json!(r.espera);
+    fila["reviveHoldSince"] = bits(r.espera_desde).into();
+    fila["reviveSkipId"] = json!(r.deja);
+    fila["reviveSkipUntil"] = bits(r.deja_hasta).into();
+    fila["dryGoal"] = json!(meta_seca);
+    fila["waterExit"] = json!(ia.orilla.map(xz));
+    fila["waterExitUntil"] = bits(ia.orilla_hasta).into();
+    fila
+}
+
+fn fila_viaje(v: &Viaje) -> Value {
+    let ([x, z], lleva) = v.quieto.unwrap_or_default();
+    json!({
+        "id": v.id,
+        "goal": { "x": bits(v.meta[0]), "z": bits(v.meta[1]) },
+        "until": bits(v.hasta),
+        "drivingSince": v.conduce_desde.map(bits),
+        "stuckT": bits(v.atasco),
+        "stucks": bits(v.atascos),
+        "reverseUntil": bits(v.reversa_hasta),
+        "reverseSteer": bits(v.reversa_gira),
+        "ramId": v.atropella,
+        "ramUntil": bits(v.atropella_hasta),
+        "stopping": v.frena,
+        "idleX": bits(x),
+        "idleZ": bits(z),
+        "idleSec": bits(lleva),
     })
 }
 
@@ -218,7 +300,7 @@ fn fila_agente(e: &PuestoBot, a: Agente) -> Value {
 }
 
 fn puertas(s: &Sala) -> Value {
-    let todas = s.campo.iter().flat_map(|c| &c.mapa.puertas).zip(&s.puertas);
+    let todas = s.plano.puertas.iter().zip(&s.puertas);
     todas
         .filter(|(_, e)| e.abierta || e.destruida)
         .map(|(d, e)| json!([d.id, e.abierta, e.destruida]))
@@ -226,7 +308,7 @@ fn puertas(s: &Sala) -> Value {
 }
 
 fn vidrios(s: &Sala) -> Value {
-    let todos = s.campo.iter().flat_map(|c| &c.mapa.vidrios);
+    let todos = s.plano.vidrios.iter();
     todos
         .zip(&s.vidrios_rotos)
         .filter(|(_, &roto)| roto)
@@ -275,6 +357,84 @@ fn proyectiles(s: &Sala) -> Value {
     s.proyectiles.iter().map(fila).collect()
 }
 
+fn drones(s: &Sala) -> Value {
+    let fila = |d: &Dron| {
+        let [x, y, z] = d.vuelo.pos.map(bits);
+        let o = d.orbita.as_ref();
+        json!([
+            d.id,
+            d.tipo().id(),
+            d.dueno,
+            x,
+            y,
+            z,
+            bits(d.vuelo.yaw),
+            bits(d.hp),
+            o.map(|o| o.municion.map(bits)),
+            bits(o.map_or(0.0, |o| o.se_va)),
+        ])
+    };
+    s.drones.values().map(fila).collect()
+}
+
+/// `numbers` de `worldRow`
+fn rotos(lista: Vec<(usize, Vec<usize>)>) -> Value {
+    let hex = |n: &usize| json!(bits(*n as f64));
+    let fila = |(id, partes): &(usize, Vec<usize>)| {
+        json!([hex(id), partes.iter().map(hex).collect::<Value>()])
+    };
+    lista.iter().map(fila).collect()
+}
+
+fn vehiculos(s: &Sala) -> Value {
+    let fila = |(id, v): (&String, &Vehiculo)| {
+        let c = &v.cuerpo;
+        let sitio = [c.x, c.y, c.z, c.heading, c.pitch, c.roll];
+        let mut fila = vec![json!(id), json!(v.tipo.id)];
+        fila.extend(sitio.map(|n| json!(bits(n))));
+        fila.extend([c.vx, c.vy, c.vz, c.hp, c.rotor].map(|n| json!(bits(n))));
+        fila.extend([
+            json!(c.flipped),
+            json!(bits(c.destroyed_at.unwrap_or(0.0))),
+            json!(v.ocupantes),
+        ]);
+        Value::Array(fila)
+    };
+    s.vehiculos.iter().map(fila).collect()
+}
+
+fn paquetes(s: &Sala) -> Value {
+    let fila = |p: &Paquete| {
+        json!([
+            p.id,
+            bits(p.en.x),
+            bits(p.en.y),
+            bits(p.en.z),
+            bits(p.llega)
+        ])
+    };
+    s.paquetes.en_camino.iter().map(fila).collect()
+}
+
+fn fauna(s: &Sala) -> Value {
+    let fila = |(id, a): (&String, &Animal)| {
+        let ([x, y, z], c) = (a.punto().map(bits), &a.cuerpo);
+        json!([
+            id,
+            a.especie.id,
+            a.vivo,
+            x,
+            y,
+            z,
+            bits(c.yaw),
+            bits(a.hp),
+            a.animo.id(),
+            a.blanco
+        ])
+    };
+    s.fauna.iter().map(fila).collect()
+}
+
 fn areas(s: &Sala) -> Value {
     let fila = |a: &Area| {
         let [x, y, z] = a.pos.map(bits);
@@ -284,7 +444,7 @@ fn areas(s: &Sala) -> Value {
 }
 
 fn contenedores(s: &Sala) -> Value {
-    let todos = s.campo.iter().flat_map(|c| &c.mapa.contenedores);
+    let todos = s.plano.contenedores.iter();
     todos
         .map(|c| json!([bits(c.id), bits(c.y), c.destroyed]))
         .collect()

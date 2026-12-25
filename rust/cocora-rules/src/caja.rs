@@ -1,5 +1,5 @@
 //! La caja militar (`shared/crate.js`): lo que suelta un jugador al morir y cómo se toma de ella. Los textos y colores
-//! del panel son del cliente; el contenido del paquete aéreo queda para la fase 3.
+//! del panel son del cliente.
 
 use crate::arma::{arma, explosivo};
 use crate::datos::RANURAS_ARMAS;
@@ -18,10 +18,10 @@ const LANZABLE: &str = "throwable";
 /// Una entrada de la caja (`kind`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Entrada {
-    /// `'weapon'`. `variante: None` vale por el campo ausente y por el `null` que deja un cambio de arma.
+    /// `'weapon'`. `variante: None` es el campo ausente, y `Some(None)`, el `null` que deja un cambio de arma.
     Arma {
         id: &'static str,
-        variante: Option<&'static str>,
+        variante: Option<Option<&'static str>>,
         mag: f64,
         reserva: f64,
     },
@@ -54,7 +54,7 @@ pub fn contenido_de_caja(p: &Portador) -> Vec<Entrada> {
         };
         out.push(Entrada::Arma {
             id,
-            variante: p.weapon_skins.get(id),
+            variante: p.weapon_skins.get(id).map(Some),
             mag: entero(w.mag),
             reserva: entero(w.reserve),
         });
@@ -79,6 +79,57 @@ pub fn contenido_de_caja(p: &Portador) -> Vec<Entrada> {
         }
     }
     out
+}
+
+/// `AIRDROP_RARE`, `AIRDROP_MAIN` y `AIRDROP_THROWABLES`: lo que puede traer un paquete aéreo.
+const RARAS_DEL_PAQUETE: [&str; 7] = [
+    "sniper",
+    "heavy_sniper",
+    "lmg_m60",
+    "rocket_launcher",
+    "hmg_m2",
+    "javelin",
+    "javelin",
+];
+const PRINCIPALES_DEL_PAQUETE: [&str; 7] = [
+    "assault_rifle",
+    "rifle",
+    "smg",
+    "shotgun",
+    "burst_rifle",
+    "battle_rifle",
+    "drum_shotgun",
+];
+const LANZABLES_DEL_PAQUETE: [&str; 3] =
+    ["v2:granada-fragmentacion", "v2:granada-humo", "v2:molotov"];
+
+/// `buildAirdropContents(rng)`
+pub fn contenido_del_paquete(mut azar: impl FnMut() -> f64) -> Vec<Entrada> {
+    let mut una = |lista: &[&'static str]| {
+        let n = lista.len() as f64;
+        lista[js::floor(azar() * n) as usize % lista.len()]
+    };
+    let llena = |id: &'static str| {
+        let spec = arma(id).expect("un arma de WEAPONS");
+        let propia = spec.start_ammo.filter(|&n| n != 0.0).unwrap_or(2.0);
+        Entrada::Arma {
+            id: spec.id,
+            variante: None,
+            mag: spec.mag_size,
+            reserva: if spec.own_reserve { propia } else { 0.0 },
+        }
+    };
+    vec![
+        llena(una(&RARAS_DEL_PAQUETE)),
+        llena(una(&PRINCIPALES_DEL_PAQUETE)),
+        Entrada::Municion(120.0),
+        Entrada::Venda(5.0),
+        Entrada::Botiquin(2.0),
+        Entrada::Lanzable {
+            variante: una(&LANZABLES_DEL_PAQUETE),
+            cuantos: 2.0,
+        },
+    ]
 }
 
 /// Lo que devuelve `applyCrateEntry`.
@@ -176,6 +227,7 @@ fn aplicar_arma(p: &mut Portador, e: Entrada, cambiar: bool) -> Tomado {
     else {
         return se_queda(e);
     };
+    let variante = variante.flatten();
     let (Some(spec), Some(&ranura)) = (arma(id), p.armas.get(id)) else {
         return se_queda(e);
     };
@@ -211,7 +263,7 @@ fn aplicar_arma(p: &mut Portador, e: Entrada, cambiar: bool) -> Tomado {
         // Cambio de arma: la suya (con su cargador) queda en la caja y se lleva la de la caja
         let resto = Entrada::Arma {
             id,
-            variante: mia,
+            variante: Some(mia),
             mag: ranura.mag,
             reserva: if spec.own_reserve {
                 ranura.reserve
@@ -241,7 +293,7 @@ fn aplicar_arma(p: &mut Portador, e: Entrada, cambiar: bool) -> Tomado {
 /// Quita el arma `id` y devuelve la entrada que deja en la caja.
 fn soltar_en_caja(p: &mut Portador, id: &'static str) -> Entrada {
     let propia = con_reserva_propia(id);
-    let variante = p.weapon_skins.get(id);
+    let variante = p.weapon_skins.get(id).map(Some);
     let (mut mag, mut reserva) = (0.0, 0.0);
     if let Some(w) = p.armas.get_mut(id) {
         mag = entero(w.mag);

@@ -38,7 +38,7 @@ fn entrada_texto(e: &Entrada) -> String {
         } => {
             poner(0, "weapon".into());
             poner(1, id.into());
-            poner(2, variante.unwrap_or("-").into());
+            poner(2, variante.flatten().unwrap_or("-").into());
             poner(3, hx(mag));
             poner(4, hx(reserva));
         }
@@ -113,7 +113,7 @@ fn entrada_nueva(a: &[&str]) -> Entrada {
     match a[1] {
         "weapon" => Entrada::Arma {
             id: fijo(a[2]),
-            variante: (a[3] != "-").then(|| fijo(a[3])),
+            variante: (a[3] != "-").then(|| Some(fijo(a[3]))),
             mag: n(4),
             reserva: n(5),
         },

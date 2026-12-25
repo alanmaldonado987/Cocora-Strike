@@ -35,7 +35,7 @@ const HOUSE_POIS: [&str; 9] = [
 const HOUSE_LOOT: [Option<&str>; 3] = [None, None, Some("ammo")];
 
 /// Cuadrícula de fragmentos de un tipo de casa (`gridFor`).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Rejilla {
     x0: f64,
     y0: f64,
@@ -150,9 +150,64 @@ pub struct Casa {
     pub cells: Vec<Fragmento>,
     pub door_ids: Vec<String>,
     pub window_ids: Vec<String>,
+    rejilla: Rejilla,
+}
+
+impl Fragmento {
+    /// `distanceToCell(cell, x, y, z)`: a su caja, no a su centro.
+    pub fn distancia(&self, x: f64, y: f64, z: f64) -> f64 {
+        let fuera = |e: usize, v: f64| js::max(js::max(self.min[e] - v, 0.0), v - self.max[e]);
+        js::hypot(&[fuera(0, x), fuera(1, y), fuera(2, z)])
+    }
 }
 
 impl Casa {
+    /// `findUnsupportedCells(h)`: los fragmentos que ya no llegan, por las caras de otros enteros, a la fila del suelo.
+    pub fn sin_apoyo(&self) -> Vec<usize> {
+        let g = &self.rejilla;
+        let mut entero = vec![false; g.nx * g.ny * g.nz];
+        for f in self.cells.iter().filter(|f| !f.destroyed) {
+            entero[f.c] = true;
+        }
+        let mut llega = vec![false; entero.len()];
+        // La fila del suelo son las primeras `nx * nz` celdas
+        let mut pila: Vec<usize> = (0..g.nx * g.nz).filter(|&c| entero[c]).collect();
+        pila.iter().for_each(|&c| llega[c] = true);
+        while let Some(c) = pila.pop() {
+            let (ix, iz, iy) = (c % g.nx, c / g.nx % g.nz, c / (g.nx * g.nz));
+            let vecinas = [
+                (ix + 1 < g.nx).then(|| c + 1),
+                (ix > 0).then(|| c - 1),
+                (iy + 1 < g.ny).then(|| c + g.nx * g.nz),
+                (iy > 0).then(|| c - g.nx * g.nz),
+                (iz + 1 < g.nz).then(|| c + g.nx),
+                (iz > 0).then(|| c - g.nx),
+            ];
+            for n in vecinas.into_iter().flatten() {
+                if entero[n] && !llega[n] {
+                    llega[n] = true;
+                    pila.push(n);
+                }
+            }
+        }
+        let caen = self.cells.iter().filter(|f| !f.destroyed && !llega[f.c]);
+        caen.map(|f| f.c).collect()
+    }
+
+    /// `markCellsDestroyed(h, cells)`: devuelve los colisionadores que hay que apagar.
+    pub fn romper(&mut self, celdas: &[usize]) -> Vec<usize> {
+        let mut apagar = Vec::new();
+        for &c in celdas {
+            let f = { self.cells.iter_mut() }.find(|f| f.c == c && !f.destroyed);
+            if let Some(f) = f {
+                f.destroyed = true;
+                f.hp = 0.0;
+                apagar.extend_from_slice(&f.colliders);
+            }
+        }
+        apagar
+    }
+
     /// `dhLocalToWorld`.
     fn a_mundo(&self, x: f64, y: f64, z: f64) -> (f64, f64, f64) {
         let (wx, wz) = girar_cuartos(cuartos(self.rot_y), x, z);
@@ -373,6 +428,7 @@ pub(super) fn colocar(ctx: &mut Contexto, e: &mut Estructuras) {
             cells: Vec::new(),
             door_ids: Vec::new(),
             window_ids: Vec::new(),
+            rejilla,
         };
 
         // Cajas del proxy en metros locales, sin los vanos y partidas por fragmento

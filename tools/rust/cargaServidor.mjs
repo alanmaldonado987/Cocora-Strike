@@ -1,11 +1,12 @@
 // tools/rust/cargaServidor.mjs
-// Partidas de Resurgimiento una tras otra contra el servidor de Rust, alternando escenario, con gente que entra, sale, se cae
-// y vuelve: la memoria no debe crecer ni quedar nada de las partidas viejas. Fase 2f de docs/MIGRACION_RUST.md.
+// Partidas una tras otra contra el servidor de Rust, en vueltas iguales por los cinco modos y los cuatro mapas, con gente que
+// entra, sale, se cae y vuelve: la memoria no debe crecer de una vuelta a otra ni quedar nada de las partidas viejas. Fases 2f y
+// 3g de docs/MIGRACION_RUST.md.
 //
-//   node tools/rust/cargaServidor.mjs [--partidas 12] [--segundos 300] [--grabar <carpeta>]
+//   node tools/rust/cargaServidor.mjs [--vueltas 4] [--segundos 150] [--grabar <carpeta>]
 //
-// Con las 12 de siempre dura una hora; corre aparte. Cada partida deja una línea. Con menos `--segundos`, el anfitrión corta
-// la partida antes de tiempo (para ensayar la herramienta). Sale con 1 si algo no pasa. La grabación se queda en la carpeta:
+// Con las 4 vueltas de siempre dura una hora; corre aparte. Cada partida deja una línea. A los `--segundos`, el anfitrión corta
+// la que no haya terminado. Sale con 1 si algo no pasa. La grabación se queda en la carpeta:
 // se repite con `npm run repetir -- <archivo>`.
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,11 +14,18 @@ import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { C2S, S2C } from '../../shared/protocol.js';
-import { RESURGENCE_MAP_IDS } from '../../shared/resurgenceMode.js';
-import { AutoPlayer } from '../../test/helpers/jugadorAutomatico.mjs';
+import { AutoPlayer, startMode } from '../../test/helpers/jugadorAutomatico.mjs';
 import { connect, memoryMb, startServer } from './pruebaSocket.mjs';
 
-const MATCH_S = 300;
+/** Las partidas de cada vuelta. */
+const ROUND = Object.freeze([
+  { mode: 'resurgence', mapId: 'pueblo_atomico', config: { botDifficulty: 'hard' } },
+  { mode: 'royale', mapId: 'cocora', config: { botCount: 8, botDifficulty: 'hard' } },
+  { mode: 'gunGame', mapId: 'carguero', config: { players: 12, botDifficulty: 'hard' } },
+  { mode: 'royale', mapId: 'malecon_rio', config: { botCount: 8, botDifficulty: 'hard' } },
+  { mode: 'practice', mapId: 'cocora', config: {} },
+  { mode: 'teams', mapId: 'malecon_rio', config: { preset: 'custom', teamSize: 6, roundsToWin: 5, botDifficulty: 'hard' } }
+]);
 const PEOPLE = 8;
 /** De ellas, las que no se van: la primera es la anfitriona. */
 const STEADY = 5;
@@ -29,9 +37,9 @@ const MAX_TICK_MS = 50;
 const MAX_HEALTH_MS = 500;
 
 const { values } = parseArgs({
-  options: { partidas: { type: 'string', default: '12' }, segundos: { type: 'string', default: String(MATCH_S) }, grabar: { type: 'string', default: 'recordings' } }
+  options: { vueltas: { type: 'string', default: '4' }, segundos: { type: 'string', default: '150' }, grabar: { type: 'string', default: 'recordings' } }
 });
-const matches = Number(values.partidas);
+const matches = Number(values.vueltas) * ROUND.length;
 const seconds = Number(values.segundos);
 
 const errorDir = await mkdtemp(path.join(tmpdir(), 'cocora-carga-'));
@@ -110,19 +118,16 @@ async function change(n) {
 
 /** Una partida entera. @returns {Promise<Record<string, any>>} lo que se vio */
 async function playMatch(n) {
-  const mapId = RESURGENCE_MAP_IDS[n % RESURGENCE_MAP_IDS.length];
+  const match = ROUND[n % ROUND.length];
   people.forEach((p, i) => p.socket.emit(C2S.SET_TEAM, { team: i % 2 ? 'B' : 'A' }));
-  host.socket.emit(C2S.SET_RESURGENCE_CONFIG, { config: { teamSize: 4, durationSec: MATCH_S, weapons: 'all', fillBots: true, botDifficulty: 'hard', mapId } });
   let over = false;
   host.socket.once(S2C.GAME_OVER, () => { over = true; });
-  const started = new Promise((resolve) => host.socket.once(S2C.GAME_STARTED, resolve));
-  host.socket.emit(C2S.START_GAME, { resurgence: true });
-  await started;
+  await startMode(people.map((p) => p.socket), match);
   const began = performance.now();
   const worst = { tickMs: 0, lateMs: 0 };
   let changes = 0;
   let changing = Promise.resolve();
-  while (!over && performance.now() - began < Math.min(seconds, MATCH_S + 30) * 1000) {
+  while (!over && performance.now() - began < seconds * 1000) {
     await wait(1000);
     const { perf: { tick } } = await health();
     worst.tickMs = Math.max(worst.tickMs, tick.tickMs.max);
@@ -130,14 +135,13 @@ async function playMatch(n) {
     if (performance.now() - began > (changes + 1) * CHANGE_EVERY_MS) changing = change(n * 100 + changes++);
   }
   await changing;
-  if (!over && seconds >= MATCH_S) problems.push(`la partida ${n + 1} no terminó`);
   const back = new Promise((resolve) => host.socket.once(S2C.RETURNED_TO_LOBBY, resolve));
   host.socket.emit(C2S.RESET_LOBBY);
   await back;
   await wait(2000);
   if (host.lobby.join() !== people.map((p) => p.name).sort().join()) problems.push(`tras la partida ${n + 1} quedan en la sala: ${host.lobby}`);
   if (worst.tickMs > MAX_TICK_MS) problems.push(`un tick de ${worst.tickMs} ms en la partida ${n + 1}`);
-  return { partida: n + 1, mapa: mapId, minutos: +((performance.now() - began) / 60_000).toFixed(1), tickMaxMs: worst.tickMs, retrasoMaxMs: worst.lateMs, memoriaMb: +(await memoryMb(server.pid)).toFixed(1) };
+  return { partida: n + 1, modo: match.mode, mapa: match.mapId, terminada: over, minutos: +((performance.now() - began) / 60_000).toFixed(1), tickMaxMs: worst.tickMs, retrasoMaxMs: worst.lateMs, memoriaMb: +(await memoryMb(server.pid)).toFixed(1) };
 }
 
 try {
@@ -148,12 +152,14 @@ try {
     memory.push(row.memoriaMb);
     console.log(JSON.stringify(row));
   }
-  const growth = memory.at(-1) - memory[Math.min(1, memory.length - 1)];
-  if (growth > MAX_GROWTH_MB) problems.push(`la memoria creció ${growth.toFixed(1)} MB desde la segunda partida`);
+  const rounds = Array.from({ length: matches / ROUND.length }, (_, r) => memory.slice(r * ROUND.length, (r + 1) * ROUND.length));
+  const means = rounds.map((r) => r.reduce((sum, mb) => sum + mb, 0) / r.length);
+  const growth = means.at(-1) - means[Math.min(1, means.length - 1)]; // en la primera se cargan los mapas
+  if (growth > MAX_GROWTH_MB) problems.push(`la memoria creció ${growth.toFixed(1)} MB desde la segunda vuelta`);
   if (seen.slowestHealthMs > MAX_HEALTH_MS) problems.push(`una consulta esperó ${Math.round(seen.slowestHealthMs)} ms`);
   if (seen.unexpected) problems.push(`${seen.unexpected} conexiones se cerraron solas`);
   for (const f of await readdir(errorDir)) problems.push(await readFile(path.join(errorDir, f), 'utf8')); // los pánicos de la sala
-  console.log(JSON.stringify({ ...seen, slowestHealthMs: Math.round(seen.slowestHealthMs), crecioMb: +growth.toFixed(1), problemas: problems }));
+  console.log(JSON.stringify({ ...seen, slowestHealthMs: Math.round(seen.slowestHealthMs), porVueltaMb: means.map(Math.round), crecioMb: +growth.toFixed(1), problemas: problems }));
   await wait(5500); // el grabador vacía el archivo cada 5 s, y al servidor se lo cierra de golpe
 } finally {
   for (const p of people) p.player?.stop();

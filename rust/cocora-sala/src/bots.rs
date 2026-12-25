@@ -1,16 +1,19 @@
 //! Los bots a pie (`server/room/bots.js`, `botLoot.js` y `botNav.js`): lo que recuerdan, adónde van y cómo caminan. Lo
-//! que ven y cómo disparan está en `bots_ver.rs`; cubrirse, esquivar y el escudo, en `bots_tacticas.rs`.
-//!
-//! Solo los escenarios pequeños: sin avión, vehículos ni agua en que nadar, que son de la fase 3.
+//! que ven y cómo disparan está en `bots_ver.rs`; cubrirse, esquivar y el escudo, en `bots_tacticas.rs`; el salto del
+//! avión, en `bots_aire.rs`; los vehículos, en `bots_conducir.rs`, y el agua del Gran Malecón, en `bots_agua.rs`.
 
 use crate::botin::{es_arma_de_fuego, Contenido, Objeto, PESADAS};
+use crate::bots_agua::{mojado, MetaSeca};
+use crate::bots_conducir::Viaje;
+use crate::bots_equipo::{Llegada, MetaDeEquipo, Rescate};
 use crate::combate::Dano;
 use crate::explosivos::LANZABLE;
+use crate::fauna::cruce_del_rio;
 use crate::jugador::Jugador;
 use crate::sala::{Azar, Sala, TICK_DT};
 use cocora_bots::{Guia, MultitudBots};
-use cocora_map::consultas::ConsultasMapa;
 use cocora_map::escenarios::IdEscenario;
+use cocora_map::rio::river_center_x;
 use cocora_math::js;
 use cocora_rules::arma::{arma, dano_por_caida, duracion_curacion};
 use cocora_rules::caja::Entrada;
@@ -18,10 +21,13 @@ use cocora_rules::datos::{bot_ai_config, fall_damage_config, RANURAS_ARMAS};
 use cocora_rules::grupos::{arma_del_grupo, Portador};
 use cocora_rules::proteccion::escudo_levantado_con;
 use cocora_rules::rayos::V3;
-use cocora_sim::colision::{paso_fisico_personaje, profundidad_agua, sondear, Estorbo, Sonda};
-use cocora_sim::config_datos::{
-    heal_config, move_mode, swim_config, PLAYER_RADIUS, SHIELD_FRONT_SPEED,
+use cocora_sim::colision::{
+    altura_flote, nadando_en, paso_fisico_personaje, profundidad_agua, sondear, Estorbo, Sonda,
 };
+use cocora_sim::config_datos::{
+    heal_config, move_mode, player_state, swim_config, PLAYER_RADIUS, SHIELD_FRONT_SPEED,
+};
+use cocora_sim::mapa::{MapaFisico, MapaJugable};
 use indexmap::{IndexMap, IndexSet};
 use std::f64::consts::PI;
 
@@ -47,7 +53,7 @@ const CHASE_PATIENCE_SEC: f64 = 3.0;
 const CHASE_PATIENCE_NAV_SEC: f64 = 8.0;
 const CHASE_PROGRESS_M: f64 = 1.0;
 const CHASE_GAP_MS: f64 = 2000.0;
-const CHASE_SKIP_MS: f64 = 25_000.0;
+pub(crate) const CHASE_SKIP_MS: f64 = 25_000.0;
 
 /// `normalizeAngle(angle)`
 pub(crate) fn normalizar_angulo(mut a: f64) -> f64 {
@@ -111,8 +117,13 @@ pub struct Memoria {
     pub persigue: IndexMap<String, Persecucion>,
     /// `flankOffset`
     pub flanco: Option<f64>,
-    /// `nextVehicleCheckAt`
+    /// `nextVehicleCheckAt`, `nextVehicleLookAt` y `vehicleTrip`
     pub vehiculo_en: f64,
+    pub mira_vehiculo_en: f64,
+    pub viaje: Option<Viaje>,
+    /// `jumpDelay` y `targetPoint`: a los cuántos segundos de vuelo salta, y dónde quiere caer.
+    pub salta_en: f64,
+    pub destino: Option<[f64; 2]>,
     /// `deployT`: segundos con el arma emplazada.
     pub emplazado: f64,
     /// `coverGoal` y `coverUntil`
@@ -132,6 +143,11 @@ pub struct Memoria {
     pub esquina: usize,
     pub ruta_a: Option<[f64; 2]>,
     pub ruta_en: f64,
+    /// `dryGoal`, `waterExit` y `waterExitUntil` (Gran Malecón)
+    pub meta_seca: Option<MetaSeca>,
+    pub orilla: Option<[f64; 2]>,
+    pub orilla_hasta: f64,
+    pub rescate: Rescate,
 }
 
 impl Memoria {
@@ -155,6 +171,19 @@ impl Memoria {
         self.esquiva_hasta = 0.0;
         self.desliza_hasta = 0.0;
         self.decide_en = 0.0;
+        self.destino = None;
+        self.rescate.empezar_ronda();
+    }
+
+    /// Lo que `startGame` le borra a un bot. El viaje en vehículo no: en Node, a quien murió al volante le queda el suyo.
+    pub fn empezar_royale(&mut self) {
+        self.salta_en = 0.0;
+        self.destino = None;
+        self.fichado = None;
+        self.fichado_en = 0.0;
+        self.atasco = 0.0;
+        self.esquiva_hasta = 0.0;
+        self.desliza_hasta = 0.0;
     }
 
     /// Lo que `respawnParticipant` le borra a un bot.
@@ -208,31 +237,36 @@ impl Memoria {
 
     /// `chooseWhiskerYaw(desiredYaw, front, left, right, memo, now)`: por qué lado rodea lo que tiene enfrente.
     fn elegir_lado(&mut self, yaw: f64, izq: Sonda, der: Sonda, ahora: f64) -> f64 {
-        let (tapa_izq, tapa_der) = (izq.bloqueada(), der.bloqueada());
         let antes = if ahora < self.rodeo_hasta {
             self.rodeo
         } else {
             0.0
         };
-        let sigue = antes != 0.0 && !(if antes > 0.0 { tapa_izq } else { tapa_der });
-        let lado = if sigue {
-            antes
-        } else if !tapa_izq && tapa_der {
-            1.0
-        } else if !tapa_der && tapa_izq {
-            -1.0
-        } else if izq.dist >= der.dist {
-            1.0
-        } else {
-            -1.0
-        };
+        let (lado, abre) = lado_del_rodeo(antes, izq, der);
         if lado != antes {
             self.rodeo = lado;
             self.rodeo_hasta = ahora + WHISKER_KEEP_MS;
         }
-        let abre = if tapa_izq && tapa_der { 1.45 } else { 0.7 };
         yaw + lado * abre
     }
+}
+
+/// Lo que decide `chooseWhiskerYaw`: el lado (1, izquierda) y cuánto se abre. `antes`: el que ya llevaba, o 0.
+fn lado_del_rodeo(antes: f64, izq: Sonda, der: Sonda) -> (f64, f64) {
+    let (tapa_izq, tapa_der) = (izq.bloqueada(), der.bloqueada());
+    let sigue = antes != 0.0 && !(if antes > 0.0 { tapa_izq } else { tapa_der });
+    let lado = if sigue {
+        antes
+    } else if !tapa_izq && tapa_der {
+        1.0
+    } else if !tapa_der && tapa_izq {
+        -1.0
+    } else if izq.dist >= der.dist {
+        1.0
+    } else {
+        -1.0
+    };
+    (lado, if tapa_izq && tapa_der { 1.45 } else { 0.7 })
 }
 
 /// El enemigo que tiene a la vista: su puesto en la sala y a qué distancia estaba al mirarlo.
@@ -247,16 +281,43 @@ pub(crate) struct Enemigo {
 struct Marcha {
     meta: [f64; 2],
     rapidez: f64,
+    /// `reviveArrive`: va hacia un compañero caído.
+    llega: Option<Llegada>,
     /// `botDeploy`: quieto, con el arma emplazada.
     emplazado: bool,
+    /// `malecon && !chaseSwimmer`: su meta queda en tierra firme y, si nada, busca la orilla.
+    evita_agua: bool,
 }
 
-/// Hacia dónde da el paso (`moveYaw`, `moveSpeed` y `shouldJump`).
+/// `steerWithWhiskers(entity, desiredYaw, lookDist, radius)` sin recordar el lado: hacia dónde seguir y si toca saltar.
+pub(crate) fn rodear_sin_memoria(
+    mapa: &mut dyn MapaFisico,
+    en: V3,
+    yaw: f64,
+    mira: f64,
+    radio: f64,
+) -> (f64, bool) {
+    let segura = fall_damage_config::SAFE_FALL_HEIGHT;
+    let mut sonda = |yaw: f64| sondear(mapa, en, yaw, mira, segura, radio);
+    let enfrente = sonda(yaw);
+    if !enfrente.bloqueada() {
+        return (yaw, false);
+    }
+    let (izquierda, derecha) = (sonda(yaw + 0.7), sonda(yaw - 0.7));
+    let (lado, abre) = lado_del_rodeo(0.0, izquierda, derecha);
+    let salta = enfrente.estorbo == Some(Estorbo::Escalon) && enfrente.dist < 1.8;
+    (yaw + lado * abre, salta)
+}
+
+/// Hacia dónde da el paso (`moveYaw`, `moveSpeed` y `shouldJump`), y si es nadando (`botInSwimWater`).
 #[derive(Clone, Copy, Debug)]
 struct Paso {
     yaw: f64,
     rapidez: f64,
     salta: bool,
+    nada: bool,
+    /// El de la `Marcha`: en el borde del agua, no se tira.
+    evita_agua: bool,
 }
 
 /// `botCanCarryGun(bot, type)` de un arma de fuego.
@@ -321,8 +382,14 @@ impl Jugador {
 impl Sala {
     /// `updateBot(bot, dt, now, allParticipants)`
     pub(crate) fn mover_bot(&mut self, i: usize) {
-        if !self.jugadores[i].en_tierra() {
-            return;
+        match self.jugadores[i].cuerpo.state {
+            player_state::PLANE => return self.esperar_el_salto(i),
+            player_state::SKYDIVING | player_state::PARACHUTING => {
+                return self.planear_al_destino(i);
+            }
+            _ if self.jugadores[i].abatido.is_some() => return self.arrastrar_bot(i),
+            player_state::VEHICLE => return self.conducir(i),
+            _ => {}
         }
         let ahora = self.ahora;
         self.abrir_y_curarse(i);
@@ -335,7 +402,9 @@ impl Sala {
             p.ia_mut().soltar_cobertura();
         }
 
-        let marcha = self.adonde_va(i, enemigo);
+        let Some(marcha) = self.adonde_va(i, enemigo) else {
+            return; // se acaba de subir a un vehículo
+        };
         let paso = self.dirigir(i, marcha);
         let paso = self.acelerar(i, paso, enemigo.is_some());
         let antes = [self.jugadores[i].cuerpo.x, self.jugadores[i].cuerpo.z];
@@ -343,10 +412,12 @@ impl Sala {
 
         self.dejar_lanzador_vacio(i);
         self.sacar_o_guardar_escudo(i, enemigo);
-        self.granada_a_quien_se_cubre(i, enemigo);
+        if !paso.nada {
+            self.granada_a_quien_se_cubre(i, enemigo);
+        }
         let p = &mut self.jugadores[i];
         match enemigo {
-            Some(e) if p.vivo && !p.cuerpo.is_swimming && p.cura_hasta <= ahora => {
+            Some(e) if p.vivo && !paso.nada && !p.cuerpo.is_swimming && p.cura_hasta <= ahora => {
                 self.atacar(i, e);
             }
             _ => {
@@ -405,14 +476,19 @@ impl Sala {
     }
 
     /// La meta de este tick, por orden de urgencia: esquivar, cubrirse, la zona, el botín, el enemigo, buscar al otro
-    /// bando o pasear.
-    fn adonde_va(&mut self, i: usize, enemigo: Option<Enemigo>) -> Marcha {
+    /// bando, un vehículo o pasear. `None`: se acaba de subir a uno.
+    fn adonde_va(&mut self, i: usize, enemigo: Option<Enemigo>) -> Option<Marcha> {
+        let ia = self.jugadores[i].ia_mut();
+        if enemigo.is_some() {
+            ia.viaje = ia.viaje.take().filter(|v| v.conduce_desde.is_some());
+        }
         let ahora = self.ahora;
         let t = self.tormenta;
         let p = &self.jugadores[i];
         let (c, ia) = (&p.cuerpo, p.ia());
         let aqui = [c.x, c.z];
-        let fuera = js::hypot(&[c.x - t.x, c.z - t.z]) > js::max(14.0, t.radio * 0.84);
+        let fuera =
+            js::hypot(&[c.x - t.centro[0], c.z - t.centro[1]]) > js::max(14.0, t.radio * 0.84);
         let esquiva = ahora < ia.esquiva_hasta;
         let necesita = p.lleva.equipped == "fists" || p.hp < 55.0 || p.lleva.reserve_ammo < 12.0;
         let mut meta = if esquiva {
@@ -421,30 +497,54 @@ impl Sala {
         } else if let Some(sitio) = ia.cobertura {
             Some((sitio, 7.6))
         } else if fuera {
-            Some(([t.x, t.z], 8.0))
+            Some((self.por_el_rio(i, t.centro), 8.0))
         } else if ahora < ia.aleja_hasta && enemigo.is_none() {
             None // desistió de algo: sigue alejándose
         } else if necesita {
-            self.botin_que_sirve(i, enemigo.is_some()).map(|m| (m, 7.4))
+            self.botin_que_sirve(i, enemigo.is_some())
+                .map(|m| (self.por_el_rio(i, m), 7.4))
         } else if enemigo.is_none() {
-            self.botin_de_guerra(i).map(|m| (m, 7.0))
+            self.botin_de_guerra(i)
+                .map(|m| (self.por_el_rio(i, m), 7.0))
         } else {
             None
         };
         if let (None, Some(e)) = (meta, enemigo) {
             meta = Some(self.pelear_desde(i, e));
         }
-        if enemigo.is_none() && !fuera {
-            // Siempre se pregunta: la primera vez gasta azar
-            let rival = self.buscar_al_otro_bando(i);
-            meta = meta.or(rival.map(|m| (m, 6.6)));
+        let mut llegada = None;
+        if enemigo.is_some() {
+            self.dejar_el_rescate(i);
+        } else if !fuera {
+            // Siempre se pregunta: levantar a un compañero va antes que lo demás, y buscar al rival gasta azar una vez
+            match self.meta_de_equipo(i) {
+                Some(MetaDeEquipo::Levantar {
+                    meta: cuerpo,
+                    rapidez,
+                    llega,
+                }) => {
+                    meta = Some((cuerpo, rapidez));
+                    llegada = llega;
+                }
+                Some(MetaDeEquipo::Buscar {
+                    meta: rival,
+                    rapidez,
+                }) => meta = meta.or(Some((rival, rapidez))),
+                None => {}
+            }
         }
-        let ia = self.jugadores[i].ia();
-        if enemigo.is_none() && !esquiva && ia.cobertura.is_none() {
+        let p = &self.jugadores[i];
+        let (ia, rescata) = (p.ia(), llegada.is_some() || p.reviviendo.is_some());
+        if enemigo.is_none() && !esquiva && ia.cobertura.is_none() && !rescata {
             let busca = ahora >= ia.aleja_hasta && (fuera || meta.is_none());
-            if busca {
+            if busca && ia.viaje.is_none() {
                 self.planear_viaje(i, fuera);
             }
+            let vehiculo = self.ir_por_el_vehiculo(i);
+            if self.jugadores[i].sentado() {
+                return None;
+            }
+            meta = vehiculo.map(|m| (m, 7.4)).or(meta);
         }
         let (meta, rapidez) = meta.unwrap_or_else(|| (self.pasear(i), 5.4));
 
@@ -465,10 +565,29 @@ impl Sala {
         } else {
             0.0
         };
-        Marcha {
-            meta: if emplazado { aqui } else { meta },
-            rapidez: if emplazado { 0.0 } else { rapidez },
+        let evita_agua = self.evita_el_agua(i, enemigo.map(|e| e.i));
+        let (meta, rapidez) = if emplazado {
+            (aqui, 0.0)
+        } else if evita_agua && rapidez > 0.0 {
+            (self.meta_seca(i, meta), rapidez)
+        } else {
+            (meta, rapidez)
+        };
+        Some(Marcha {
+            meta,
+            rapidez,
+            llega: llegada,
             emplazado,
+            evita_agua,
+        })
+    }
+
+    /// `resolveRiverCrossingWaypoint` desde el bot: en el Valle, el puente o el vado que toca antes de `meta`.
+    pub(crate) fn por_el_rio(&self, i: usize, meta: [f64; 2]) -> [f64; 2] {
+        let c = &self.jugadores[i].cuerpo;
+        match self.campo.as_ref().expect("sin mapa").mapa {
+            MapaJugable::Valle(_) => cruce_del_rio([c.x, c.z], meta),
+            _ => meta,
         }
     }
 
@@ -550,7 +669,7 @@ impl Sala {
     }
 
     /// `botGivesUpOn(bot, targetId, target, now)`: persigue algo; si lleva rato sin acercarse, se aleja y lo deja.
-    fn desiste_de(&mut self, i: usize, id: &str, [x, z]: [f64; 2]) -> bool {
+    pub(crate) fn desiste_de(&mut self, i: usize, id: &str, [x, z]: [f64; 2]) -> bool {
         let ahora = self.ahora;
         let paciencia = if self.navegacion.is_some() {
             CHASE_PATIENCE_NAV_SEC
@@ -577,7 +696,7 @@ impl Sala {
         let (ex, ez) = (o.x, o.z);
         let p = &mut self.jugadores[i];
         if e.dist > distancia_de_pelea(p.lleva.equipped) + 5.0 {
-            return ([ex, ez], 7.2);
+            return (self.por_el_rio(i, [ex, ez]), 7.2);
         }
         let (x, z) = (p.cuerpo.x, p.cuerpo.z);
         let ia = p.ia.as_deref_mut().expect("un bot sin memoria");
@@ -594,32 +713,6 @@ impl Sala {
         (meta, 5.2)
     }
 
-    /// `botTeamGoal(bot)` en Resurgimiento: hacia el enemigo vivo más cercano, abriéndose un poco a un lado.
-    fn buscar_al_otro_bando(&mut self, i: usize) -> Option<[f64; 2]> {
-        let p = &self.jugadores[i];
-        let (x, z) = (p.cuerpo.x, p.cuerpo.z);
-        let mut cerca: Option<(f64, f64, f64)> = None;
-        for o in self.jugadores.values() {
-            if !o.en_juego() || o.bando.is_none() || o.bando == p.bando {
-                continue;
-            }
-            let d = js::hypot(&[o.cuerpo.x - x, o.cuerpo.z - z]);
-            if d < cerca.map_or(f64::INFINITY, |c| c.2) {
-                cerca = Some((o.cuerpo.x, o.cuerpo.z, d));
-            }
-        }
-        let (ex, ez, dist) = cerca?;
-        let ia = self.jugadores[i].ia_mut();
-        let flanco = match ia.flanco {
-            Some(f) => f,
-            None => *ia.flanco.insert((self.azar.pedir() - 0.5) * 18.0),
-        };
-        let (dx, dz) = (ex - x, ez - z);
-        let len = largo_o_uno(js::hypot(&[dx, dz]));
-        let k = js::min(1.0, dist / 40.0);
-        Some([ex + (-dz / len) * flanco * k, ez + (dx / len) * flanco * k])
-    }
-
     /// Pasea: cada pocos segundos, un rumbo nuevo más o menos hacia el centro.
     fn pasear(&mut self, i: usize) -> [f64; 2] {
         let (ahora, t) = (self.ahora, self.tormenta);
@@ -627,28 +720,40 @@ impl Sala {
         let (x, z) = (p.cuerpo.x, p.cuerpo.z);
         let ia = p.ia_mut();
         if ahora > ia.decide_en {
-            let al_centro = js::atan2(t.x - x, t.z - z);
+            let al_centro = js::atan2(t.centro[0] - x, t.centro[1] - z);
             ia.paseo = al_centro + (self.azar.pedir() - 0.5) * 1.9;
             ia.decide_en = ahora + 2200.0 + self.azar.pedir() * 2000.0;
         }
-        [x + js::sin(ia.paseo) * 24.0, z + js::cos(ia.paseo) * 24.0]
+        let meta = [x + js::sin(ia.paseo) * 24.0, z + js::cos(ia.paseo) * 24.0];
+        self.por_el_rio(i, meta)
     }
 
     /// Hacia dónde da el paso para llegar a la meta: la multitud de Detour, la ruta de la malla o su sonda.
     fn dirigir(&mut self, i: usize, marcha: Marcha) -> Paso {
         let [mx, mz] = marcha.meta;
         let mut rapidez = marcha.rapidez;
-        let [x, _, z] = self.jugadores[i].pies();
+        let evita_agua = marcha.evita_agua;
+        let orilla = self.salir_a_tierra(i, marcha);
+        let [x, y, z] = self.jugadores[i].pies();
+        let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
+        let en_malecon = matches!(mapa, MapaJugable::Malecon(_));
+        let nada = nadando_en(mapa, x, y, z);
         let mut esquina = None;
         if self.navegacion.is_some() {
             let meta = [mx, self.piso_de_la_meta(i, marcha.meta), mz];
-            if let Some(guia) = self.guiar_con_la_multitud(i, meta, rapidez) {
-                return self.seguir_guia(i, guia);
+            // Con la multitud frena por la distancia al cuerpo; con la ruta, solo en su último tramo
+            let con_freno = marcha.llega.map_or(rapidez, |l| l.frenar(rapidez));
+            let guia = { !nada }.then(|| self.guiar_con_la_multitud(i, meta, con_freno));
+            if let Some(guia) = guia.flatten() {
+                return self.seguir_guia(i, guia, evita_agua);
             }
             esquina = self.siguiente_esquina(i, meta);
         }
         let hacia = esquina.map_or(marcha.meta, |(en, _)| en);
         let lejos = js::hypot(&[hacia[0] - x, hacia[1] - z]);
+        if let Some(llega) = marcha.llega.filter(|_| self.ultimo_tramo(i, esquina)) {
+            rapidez = llega.frenar(rapidez);
+        }
         // Frena al llegar a una esquina para no pasarse ni cortar por el borde de una escalera
         if esquina.is_some_and(|(_, ultima)| !ultima) && lejos < NAV_CORNER_SLOW_M {
             rapidez = js::min(rapidez, NAV_CORNER_SPEED);
@@ -659,17 +764,50 @@ impl Sala {
         } else {
             3.4
         };
-        let yaw = js::atan2(hacia[0] - x, hacia[1] - z);
+        if let Some([ox, oz]) = orilla {
+            // Recto contra el muro: rodeándolo no llegaba a trepar
+            return Paso {
+                yaw: js::atan2(ox - x, oz - z),
+                rapidez,
+                salta: false,
+                nada,
+                evita_agua,
+            };
+        }
+        let yaw = if nada && !en_malecon && self.jugadores[i].aliento < 55.0 {
+            // Sin aliento, a la orilla más cercana
+            js::atan2(if x >= river_center_x(z) { 48.0 } else { -48.0 }, 0.0)
+        } else {
+            js::atan2(hacia[0] - x, hacia[1] - z)
+        };
         let (yaw, salta) = self.rodear(i, yaw, mira);
         Paso {
             yaw,
             rapidez,
             salta,
+            nada,
+            evita_agua,
         }
     }
 
+    /// En el Malecón, antes de dar el paso: nadando, trepa o dice a qué orilla va; en tierra, sale del andén del muro.
+    fn salir_a_tierra(&mut self, i: usize, marcha: Marcha) -> Option<[f64; 2]> {
+        let [x, y, z] = self.jugadores[i].pies();
+        let m = self.mapa_malecon()?;
+        if !nadando_en(m, x, y, z) {
+            if self.jugadores[i].cuerpo.on_ground {
+                self.dejar_el_anden(i);
+            }
+            return None;
+        }
+        if !marcha.evita_agua {
+            return None;
+        }
+        self.salir_del_agua(i, marcha.meta)
+    }
+
     /// El paso que pide la multitud: se corrige si algo que no está en la malla lo frena o si enfrente hay un vacío.
-    fn seguir_guia(&mut self, i: usize, guia: Guia) -> Paso {
+    fn seguir_guia(&mut self, i: usize, guia: Guia, evita_agua: bool) -> Paso {
         let (mut yaw, rapidez) = (guia.yaw, guia.velocidad);
         let mut salta = false;
         if guia.bloqueado {
@@ -686,13 +824,15 @@ impl Sala {
             yaw,
             rapidez,
             salta,
+            nada: false,
+            evita_agua,
         }
     }
 
     /// `botGoalFloorY(bot, goal)`: a qué altura está la meta. En el barco, la de quien o lo que está ahí.
     fn piso_de_la_meta(&mut self, i: usize, [x, z]: [f64; 2]) -> f64 {
         let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
-        if mapa.id != IdEscenario::Carguero {
+        if mapa.map_id() != IdEscenario::Carguero.map_id() {
             return mapa.terreno(x, z);
         }
         let ahi = |ox: f64, oz: f64| js::abs(ox - x) < 0.6 && js::abs(oz - z) < 0.6;
@@ -705,7 +845,7 @@ impl Sala {
             return o.y;
         }
         let y = self.jugadores[i].cuerpo.y;
-        ConsultasMapa::piso_bajo(mapa, x, y, z)
+        mapa.piso_bajo(x, y, z)
     }
 
     /// `botCrowdFor(nav)`
@@ -760,11 +900,19 @@ impl Sala {
         Some(([meta[0], meta[2]], true))
     }
 
+    /// `isFinalNavLeg(ai, waypoint, goal)`: va por el último tramo de su ruta, o directo.
+    fn ultimo_tramo(&self, i: usize, esquina: Option<([f64; 2], bool)>) -> bool {
+        let ia = self.jugadores[i].ia();
+        let ruta = ia.ruta.as_ref().filter(|r| !r.is_empty());
+        esquina.is_none_or(|(_, ultima)| ultima) || ruta.is_some_and(|r| ia.esquina + 1 >= r.len())
+    }
+
     /// `senseObstacleAhead` desde el bot.
     fn sondear(&mut self, i: usize, yaw: f64, hasta: f64) -> Sonda {
         let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
         let pies = self.jugadores[i].pies();
-        sondear(mapa, pies, yaw, hasta, fall_damage_config::SAFE_FALL_HEIGHT)
+        let segura = fall_damage_config::SAFE_FALL_HEIGHT;
+        sondear(mapa, pies, yaw, hasta, segura, PLAYER_RADIUS)
     }
 
     /// `steerWithWhiskers(entity, desiredYaw, lookDist, radius, memo, now)`: por dónde rodear lo que hay enfrente y si
@@ -784,17 +932,18 @@ impl Sala {
         )
     }
 
-    /// Salto, deslizamiento, lo que frenan la cura y el escudo, y el borde al que no se tira.
+    /// Salto, deslizamiento o nado, lo que frenan la cura y el escudo, y el borde al que no se tira.
     fn acelerar(&mut self, i: usize, mut paso: Paso, con_enemigo: bool) -> Paso {
         let ahora = self.ahora;
         let p = &mut self.jugadores[i];
-        if paso.salta && p.cuerpo.on_ground {
+        if paso.salta && p.cuerpo.on_ground && !paso.nada {
             p.brincar(7.6);
         }
         let en_suelo = p.cuerpo.on_ground;
         let ia = p.ia.as_deref_mut().expect("un bot sin memoria");
         if self.nivel_bots.id == "hard"
             && en_suelo
+            && !paso.nada
             && paso.rapidez > 7.0
             && ahora > ia.desliza_en
             && con_enemigo
@@ -803,8 +952,15 @@ impl Sala {
             ia.desliza_hasta = ahora + 850.0;
             ia.desliza_en = ahora + 4500.0;
         }
-        p.cuerpo.is_sliding = p.cura_hasta <= ahora && ahora < ia.desliza_hasta && en_suelo;
-        if p.cuerpo.is_sliding {
+        p.cuerpo.is_sliding =
+            !paso.nada && p.cura_hasta <= ahora && ahora < ia.desliza_hasta && en_suelo;
+        if paso.nada {
+            paso.rapidez = if paso.rapidez > 6.5 {
+                swim_config::SWIM_SPRINT_SPEED
+            } else {
+                swim_config::SWIM_SPEED
+            };
+        } else if p.cuerpo.is_sliding {
             paso.rapidez = 10.5;
         }
         if p.cura_hasta > ahora {
@@ -815,29 +971,38 @@ impl Sala {
         {
             paso.rapidez *= SHIELD_FRONT_SPEED;
         }
-        if paso.rapidez > 0.0 && self.hay_precipicio(i, paso.yaw) {
+        if !paso.nada && paso.rapidez > 0.0 && self.frena_en_el_borde(i, paso) {
             paso.rapidez = 0.0;
         }
         paso
     }
 
-    /// ¿El paso lo lleva a una caída casi mortal? Mira varios puntos: las gradas tienen huecos entre un tramo y otro.
-    fn hay_precipicio(&mut self, i: usize, yaw: f64) -> bool {
-        let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
+    /// ¿El paso lo lleva a una caída casi mortal o, en el Malecón, al agua? Mira varios puntos: las gradas tienen huecos
+    /// entre un tramo y otro.
+    fn frena_en_el_borde(&mut self, i: usize, paso: Paso) -> bool {
         let p = &self.jugadores[i];
-        let c = &p.cuerpo;
-        let desde = if c.on_ground {
-            c.y
+        let [x, y, z] = p.pies();
+        let desde = if p.cuerpo.on_ground {
+            y
         } else {
-            js::max(c.y, p.pico_caida)
+            js::max(y, p.pico_caida)
         };
-        (1..=BORDE_PUNTOS).any(|s| {
+        for s in 1..=BORDE_PUNTOS {
+            let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
             let d = (f64::from(s) / f64::from(BORDE_PUNTOS)) * BORDE_M;
-            let (px, pz) = (c.x + js::sin(yaw) * d, c.z + js::cos(yaw) * d);
-            let piso = ConsultasMapa::piso_bajo(mapa, px, c.y + 1.0, pz);
-            desde - piso > CAIDA_A_PROPOSITO_M
+            let (px, pz) = (x + js::sin(paso.yaw) * d, z + js::cos(paso.yaw) * d);
+            let piso = mapa.piso_bajo(px, y + 1.0, pz);
+            if desde - piso > CAIDA_A_PROPOSITO_M
                 && profundidad_agua(mapa, px, pz) <= swim_config::SWIM_DEPTH
-        })
+            {
+                return true;
+            }
+            if paso.evita_agua && self.mapa_malecon().is_some_and(|m| mojado(m, px, pz)) {
+                self.no_tirarse(i);
+                return true;
+            }
+        }
+        false
     }
 
     /// Da el paso, se separa de los demás y, si venía cayendo, recibe el golpe.
@@ -851,14 +1016,19 @@ impl Sala {
             js::sin(paso.yaw) * paso.rapidez,
             js::cos(paso.yaw) * paso.rapidez,
             TICK_DT,
-            22.0,
+            if paso.nada { 0.0 } else { 22.0 },
             PLAYER_RADIUS,
             alto,
         );
         self.separar(i);
         let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
         let p = &mut self.jugadores[i];
-        let c = &p.cuerpo;
+        let c = &mut p.cuerpo;
+        if paso.nada {
+            c.y = altura_flote(mapa, c.x, c.z);
+            c.vy = 0.0;
+            c.on_ground = true;
+        }
         if !c.on_ground {
             p.pico_caida = if pisaba {
                 c.y
@@ -939,7 +1109,7 @@ impl Sala {
 }
 
 /// `len || 1`
-fn largo_o_uno(x: f64) -> f64 {
+pub(crate) fn largo_o_uno(x: f64) -> f64 {
     if x == 0.0 || x.is_nan() {
         1.0
     } else {
@@ -953,6 +1123,7 @@ mod pruebas {
     use crate::jugador::Punto;
     use cocora_map::escenarios::Escenario;
     use cocora_rayos::Campo;
+    use cocora_sim::mapa::MapaJugable;
 
     /// Un bot con el lanzacohetes en la mano, sin cohetes, y estas otras armas.
     fn con_lanzador_vacio(otras: &[&str]) -> Sala {
@@ -1057,7 +1228,7 @@ mod pruebas {
         let mut sala = Sala::nueva(1, 0.0);
         sala.map_id = "carguero";
         let mapa = Escenario::generar(IdEscenario::Carguero, 1.0);
-        sala.campo = Some(Campo::de_escenario(mapa));
+        sala.campo = Some(Campo::de_mapa(MapaJugable::Escenario(Box::new(mapa))));
         let i = sala.crear_bot(1).expect("cabe un bot");
         let c = &mut sala.jugadores[i].cuerpo;
         (c.x, c.y, c.z) = (13.0, 22.345, -52.0);
@@ -1066,7 +1237,7 @@ mod pruebas {
             velocidad: 5.0,
             bloqueado: false,
         };
-        let paso = sala.seguir_guia(i, guia);
+        let paso = sala.seguir_guia(i, guia, false);
         assert_eq!((paso.yaw, paso.salta), (3.0207963267948967, false));
     }
 }

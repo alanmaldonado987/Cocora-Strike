@@ -11,6 +11,7 @@ pub mod datos;
 pub mod listas;
 pub mod mapa;
 pub mod monte;
+pub mod partida;
 pub mod piezas;
 pub mod secciones;
 pub mod skatepark;

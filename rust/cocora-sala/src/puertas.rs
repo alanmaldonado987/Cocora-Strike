@@ -1,13 +1,12 @@
 //! Puertas y vidrios (`server/room/interactables.js`).
 
+use crate::plano::Puerta;
 use crate::sala::{Fase, Sala};
-use cocora_map::consultas::ConsultasMapa;
-use cocora_map::escenarios::barco::SHIP_DOOR_HP;
-use cocora_map::escenarios::Escenario;
-use cocora_map::espacial::{Forma, Meta};
+use cocora_map::espacial::{Forma, IndiceColisiones, Meta};
 use cocora_math::js;
 use cocora_rules::datos::bot_ai_config;
 use cocora_sim::config_datos::player_state;
+use cocora_sim::mapa::MapaFisico;
 use serde_json::json;
 
 /// `KICK_REACH_M`: hasta dónde llega la patada de quien corre contra una puerta.
@@ -24,26 +23,29 @@ pub struct EstadoPuerta {
 }
 
 /// `doorId` de la caja de una puerta.
-pub(crate) fn puerta_de(mapa: &Escenario, colisionador: usize) -> Option<usize> {
-    let meta = mapa.colisiones.colisionador(colisionador).meta?;
-    let Meta::Puerta { door_id } = mapa.colisiones.meta(meta) else {
+pub(crate) fn puerta_de(
+    colisiones: &IndiceColisiones,
+    puertas: &[Puerta],
+    colisionador: usize,
+) -> Option<usize> {
+    let meta = colisiones.colisionador(colisionador).meta?;
+    let Meta::Puerta { door_id } = colisiones.meta(meta) else {
         return None;
     };
-    mapa.puertas.iter().position(|d| d.id == *door_id)
+    puertas.iter().position(|d| d.id == *door_id)
 }
 
 impl Sala {
     /// Puertas cerradas y vidrios enteros: los de un mapa recién armado.
     pub(crate) fn reponer_puertas(&mut self) {
-        let mapa = &self.campo.as_ref().expect("sin mapa").mapa;
-        let nueva = EstadoPuerta {
+        let nueva = |d: &Puerta| EstadoPuerta {
             abierta: false,
             destruida: false,
-            hp: SHIP_DOOR_HP,
+            hp: d.hp,
             fuego: 0.0,
         };
-        self.puertas = vec![nueva; mapa.puertas.len()];
-        self.vidrios_rotos = vec![false; mapa.vidrios.len()];
+        self.puertas = self.plano.puertas.iter().map(nueva).collect();
+        self.vidrios_rotos = vec![false; self.plano.vidrios.len()];
     }
 
     /// `handleInteractDoor(socketId, doorId)`
@@ -55,16 +57,16 @@ impl Sala {
             return;
         }
         let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
-        let Some(i) = mapa.puertas.iter().position(|d| d.id == puerta) else {
+        let Some(i) = self.plano.puertas.iter().position(|d| d.id == puerta) else {
             return;
         };
-        let (d, estado) = (&mapa.puertas[i], &mut self.puertas[i]);
+        let (d, estado) = (&self.plano.puertas[i], &mut self.puertas[i]);
         let lejos = js::hypot(&[d.x - p.cuerpo.x, d.z - p.cuerpo.z]) > 3.8;
         if estado.destruida || lejos || js::abs(d.y - p.cuerpo.y) > 2.4 {
             return;
         }
         estado.abierta = !estado.abierta;
-        mapa.colisiones.colisionador_mut(d.collider).enabled = !estado.abierta;
+        mapa.colisiones().colisionador_mut(d.collider).enabled = !estado.abierta;
         let datos = json!({
             "doorId": d.id,
             "playerId": p.id,
@@ -94,17 +96,19 @@ impl Sala {
         let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
         for col in mapa.colisiones().cerca(x, z, R, R) {
             let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
-            let caja = mapa.colisiones.colisionador(col);
+            let colisiones = mapa.colisiones();
+            let caja = colisiones.colisionador(col);
             if caja.tag != "door" || !caja.enabled {
                 continue;
             }
-            let Some(k) = puerta_de(mapa, col) else {
+            let Some(k) = puerta_de(colisiones, &self.plano.puertas, col) else {
                 continue;
             };
-            let (d, estado) = (&mapa.puertas[k], &mut self.puertas[k]);
+            let (d, estado) = (&self.plano.puertas[k], &mut self.puertas[k]);
             let lejos = js::hypot(&[d.x - x, d.z - z]) >= R
                 || js::abs(d.y - y) >= bot_ai_config::DOOR_SENSE_VERTICAL;
-            if estado.abierta || estado.destruida || lejos {
+            // Las contraventanas no son paso
+            if estado.abierta || estado.destruida || d.contraventana || lejos {
                 continue;
             }
             estado.abierta = true;
@@ -118,7 +122,7 @@ impl Sala {
                 "y": d.y,
                 "z": d.z,
             });
-            mapa.colisiones.colisionador_mut(hoja).enabled = false;
+            colisiones.colisionador_mut(hoja).enabled = false;
             if let Some(caja) = self.caja(hoja) {
                 self.soltar_sin_apoyo(&[caja]);
             }
@@ -135,16 +139,15 @@ impl Sala {
             return;
         }
         let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
-        let cerca = mapa
-            .colisiones()
-            .cerca(c.x, c.z, KICK_REACH_M, KICK_REACH_M);
+        let colisiones = mapa.colisiones();
+        let cerca = colisiones.cerca(c.x, c.z, KICK_REACH_M, KICK_REACH_M);
         let al_frente = |&col: &usize| {
-            let caja = mapa.colisiones.colisionador(col);
+            let caja = colisiones.colisionador(col);
             if caja.tag != "door" || !caja.enabled {
                 return None;
             }
-            let d = puerta_de(mapa, col)?;
-            let (puerta, estado) = (&mapa.puertas[d], self.puertas[d]);
+            let d = puerta_de(colisiones, &self.plano.puertas, col)?;
+            let (puerta, estado) = (&self.plano.puertas[d], self.puertas[d]);
             if estado.abierta || estado.destruida || js::abs(puerta.y - c.y) > 0.6 {
                 return None;
             }
@@ -176,13 +179,13 @@ impl Sala {
         let Some(p) = self.jugadores.get(id).filter(|p| p.vivo) else {
             return;
         };
-        let Some(campo) = self.campo.as_ref().filter(|_| self.fase == Fase::Jugando) else {
+        if self.fase != Fase::Jugando {
+            return;
+        }
+        let Some(i) = self.plano.vidrios.iter().position(|v| v.id == vidrio) else {
             return;
         };
-        let Some(i) = campo.mapa.vidrios.iter().position(|v| v.id == vidrio) else {
-            return;
-        };
-        let v = &campo.mapa.vidrios[i];
+        let v = &self.plano.vidrios[i];
         if js::hypot(&[v.x - p.cuerpo.x, v.z - p.cuerpo.z]) <= 4.2 {
             self.estallar_vidrio(i);
         }
@@ -194,8 +197,8 @@ impl Sala {
             return;
         }
         let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
-        let v = &mapa.vidrios[i];
-        mapa.colisiones.colisionador_mut(v.collider).enabled = false;
+        let v = &self.plano.vidrios[i];
+        mapa.colisiones().colisionador_mut(v.collider).enabled = false;
         let datos = json!({ "windowId": v.id, "x": v.x, "y": v.y + v.height * 0.5, "z": v.z });
         self.emitir("window_broken", datos);
     }
@@ -203,7 +206,7 @@ impl Sala {
     /// `damageDoor(door, amount)`
     pub(crate) fn danar_puerta(&mut self, i: usize, golpe: f64) {
         let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
-        let (d, estado) = (&mapa.puertas[i], &mut self.puertas[i]);
+        let (d, estado) = (&self.plano.puertas[i], &mut self.puertas[i]);
         if estado.destruida {
             return;
         }
@@ -211,7 +214,7 @@ impl Sala {
         if estado.hp <= 0.0 {
             estado.destruida = true;
             estado.abierta = true;
-            mapa.colisiones.colisionador_mut(d.collider).enabled = false;
+            mapa.colisiones().colisionador_mut(d.collider).enabled = false;
         }
         let datos = json!({
             "doorId": d.id,

@@ -1169,6 +1169,97 @@ El servidor de Rust queda listo para jugar Resurgimiento con personas en la red 
 
 Archivos: `rust/cocora-server/src/{registro,red_local,web,main,opciones,limpieza,conexiones,ritmo}.rs`, `rust/cocora-sala/src/grabacion.rs`, `tools/rust/{cargaServidor,redMala,medirServidor,pruebaSocket}.mjs`, `tools/replay/readReports.mjs` y `.github/workflows/rust.yml`. Pruebas: `rustServidorRegistro` (nueva) y `readReports`.
 
+## 57. Migración del servidor a Rust: fase 3a
+
+El juego sigue en Node y no cambia para quien juega. El servidor de prueba en Rust ya juega también Battle Royale, en Pueblo atómico y Carguero, igual que Node en cada tick. Detalle y reparto de la fase 3 en [docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 3a».
+
+- **`rust/cocora-sala`:** la zona que se cierra, las bajas con su caja, quien mira, el final, los drones y los bots sin bandos.
+- **`rust/cocora-server`:** acepta Battle Royale en los dos escenarios y rechaza lo demás con un aviso en el chat.
+- **Grabaciones versión 5:** guardan también vehículos, fauna, drones, avión, paquetes, casas y puentes. Las anteriores ya no se pueden repetir.
+- **Más liviano:** con 24 personas y 8 bots en el Carguero, 1,2 ms por tick y 25 MB (Node, 2,3 ms y 413 MB).
+- **`medirServidor.mjs --modo royale`** mide ese modo.
+- **Para quien cambie la zona, los drones o el Battle Royale en `server/room/`:** hay que cambiarlo también en Rust, o falla el CI (fila «Sala en Rust» de `CLAUDE.md`).
+- **De `server/` solo cambió la grabación.** No se tocó `client/` ni `shared/`.
+
+Archivos: `rust/cocora-sala/src/{royale,tormenta,drones}.rs` y `rust/cocora-rules/src/dron.rs` (nuevos), el resto de `rust/cocora-sala/src/`, `rust/cocora-server/src/{conexiones,main}.rs`, `server/recording/`, `tools/rust/{hornearProto,hornearReglas,vectoresReglas,medirServidor}.mjs`, `test/helpers/{royaleScripts,resurgenceScripts,jugadorAutomatico,salaRust}.mjs` y `.github/workflows/rust.yml`. Pruebas: `salaRustRoyale` y `salaRustRoyalePartidas` (nuevas), `rustServidor`, `rustServidorPartidas` y `stateDigest`.
+
+## 58. Migración del servidor a Rust: fase 3b
+
+El juego sigue en Node y no cambia para quien juega. La sala de Rust ya juega un Battle Royale completo en el Valle del Cocora, entre personas y a pie, igual que Node en cada tick. El servidor de prueba en Rust todavía no ofrece ese mapa: lo hará al terminar la 3d, con vehículos y bots. Detalle en [docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 3b».
+
+- **`rust/cocora-sala`:** avión y paracaídas, botín y regalos del árbol, río, casas y puentes que se rompen, animales, paquetes aéreos y vehículos sin conductor.
+- **`rust/cocora-rayos`:** las mallas de choque de las 9 edificaciones del Valle, horneadas con `tools/rust/hornearMallas.mjs`.
+- **Para quien cambie el Valle en `server/room/`, o el `.glb` de un puente o un evento:** hay que llevarlo también a Rust, o falla el CI (filas «Sala en Rust» y «Estructuras del Valle» de `CLAUDE.md`).
+- **Error encontrado en Node, sin corregir:** si el juego de alguien se congela en el aire, la zona no empieza para nadie (ver Pendientes).
+- **No se tocó `client/`, `server/` ni `shared/`.**
+
+Archivos nuevos: `rust/cocora-sala/src/{avion,casas,puentes,fauna,paquetes,vehiculos}.rs`, `rust/cocora-rayos/src/mallas.rs` con `datos/edificaciones.bin`, `rust/cocora-rules/src/fauna.rs`, `tools/rust/hornearMallas.mjs` y `test/helpers/valleScripts.mjs`. Pruebas: `salaRustValle` y `salaRustVallePartidas`, y en Rust `valle_paridad` y `derrumbe_paridad`.
+
+## 59. Migración del servidor a Rust: fase 3c
+
+El juego sigue en Node y no cambia para quien juega. En la sala de Rust las personas ya usan los vehículos del Valle del Cocora (Hummer, moto, bicicleta y helicóptero), igual que Node en cada tick. El servidor de prueba en Rust todavía no ofrece ese mapa: faltan los bots (3d). Detalle en [docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 3c».
+
+- **`rust/cocora-sala`:** subir, bajar y cambiar de puesto; conducir, chocar y atropellar; disparar desde el asiento; la protección de la carrocería, y saltar del helicóptero en el aire.
+- **`rust/cocora-sim`:** los ángulos de tiro de cada puesto y por dónde se baja la gente.
+- **Para quien cambie `server/room/vehicles.js` o los asientos de `shared/vehicles.js`:** hay que llevarlo también a Rust, o falla el CI (filas «Sala en Rust» y «Movimiento en Rust» de `CLAUDE.md`).
+- **No se tocó `client/`, `server/` ni `shared/`.**
+
+Archivos nuevos: `rust/cocora-sala/src/ocupantes.rs`, `rust/cocora-sim/src/asientos.rs` y `test/helpers/vehiculoScripts.mjs`. Prueba: `salaRustVehiculos`; `azarValle` ahora también conduce.
+
+## 60. Migración del servidor a Rust: fase 3d
+
+El juego sigue en Node y no cambia para quien juega. El servidor de prueba en Rust ya ofrece el Battle Royale del Valle del Cocora, con vehículos y bots que saltan del avión, pelean, cruzan el río y conducen igual que en Node en cada tick. Detalle en [docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 3d».
+
+- **`rust/cocora-bots`:** la malla del Valle.
+- **`rust/cocora-sala`:** los bots en el avión, en el río y al volante.
+- **`rust/cocora-server`:** acepta el Valle, y arma el mapa en otro hilo para que empezar la partida no congele el juego. Con 24 clientes automáticos, el tick dura la mitad que en Node.
+- **Para quien cambie los bots en `server/room/` o la malla en `server/nav/`:** hay que llevarlo también a Rust, o falla el CI (filas «Sala en Rust» y «Navegación de los bots en Rust» de `CLAUDE.md`).
+- **No se tocó `client/`, `server/` ni `shared/`.**
+
+Archivos nuevos: `rust/cocora-sala/src/{bots_aire,bots_conducir}.rs` y `test/helpers/botValleScripts.mjs`. Pruebas: `salaRustBotsValle`, `salaRustBotsVallePartidas` y `salaRustBotsValleAzar` (nuevas), `rustServidor` y `rustServidorPartidas`.
+
+## 61. Migración del servidor a Rust: fase 3e
+
+El juego sigue en Node y no cambia para quien juega. El servidor de prueba en Rust ya ofrece el Battle Royale del Gran Malecón, con vehículos, bots, río y atracciones, igual que en Node en cada tick. Con esto juega Battle Royale en los cuatro mapas. Detalle en [docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 3e».
+
+- **`rust/cocora-sala`:** árboles, quioscos y pabellón que se rompen, la fruta, la Luna del Río, el carrusel y el puente levadizo; el rescate de quien se ahoga, y los bots que esquivan el agua y salen de ella.
+- **`rust/cocora-bots`:** la malla del Malecón.
+- **Corregido en Rust:** la altura de un vehículo, un puente roto o una casa rota podía llegar 1 mm o 1 cm distinta de la de Node, según el redondeo. Venía de las fases 3b y 3c.
+- **Errores encontrados en Node, sin corregir:** cuatro del Malecón (ver Pendientes).
+- **Para quien cambie el Malecón o los bots en `server/room/`:** hay que llevarlo también a Rust, o falla el CI (fila «Sala en Rust» de `CLAUDE.md`).
+- **No se tocó `client/`, `server/` ni `shared/`.**
+
+Archivos nuevos: `rust/cocora-sala/src/{malecon,atracciones,bots_agua}.rs`, `rust/cocora-map/src/malecon/unido/partida.rs`, `test/helpers/maleconScripts.mjs` y `botMaleconScripts.mjs`. Pruebas: `salaRustMalecon`, `salaRustBotsMalecon` y `salaRustMaleconPartidas`.
+
+## 62. Migración del servidor a Rust: fase 3f
+
+El juego sigue en Node y no cambia para quien juega. El servidor de prueba en Rust ya ofrece Equipos, Carrera de armas y Práctica, iguales a los de Node en cada tick. Con esto juega todos los modos en sus mapas, menos el campo de pruebas, que se queda solo en Node: quien lo pida en Rust recibe el aviso en el chat. Detalle en [docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 3f».
+
+- **Equipos:** bases, rondas, zona, abatidos que se arrastran y se reviven, y los bots que levantan a los suyos.
+- **Carrera de armas:** los niveles, la baja final con el machete y la clasificación.
+- **Práctica:** los muñecos, la munición sin fin y la consola (`carro`, `ir`).
+- **Errores encontrados en Node, sin corregir:** dos, uno de Equipos en el Malecón y otro de la consola de Práctica (ver Pendientes).
+- **`tools/rust/medirServidor.mjs`** mide también estos modos (`--modo equipos`, `carrera` o `practica`).
+- **Para quien cambie uno de estos modos en `server/room/`:** hay que llevarlo también a Rust, o falla el CI (fila «Sala en Rust» de `CLAUDE.md`).
+- **No se tocó `client/`, `server/` ni `shared/`.**
+
+Archivos nuevos: `rust/cocora-sala/src/{bases,rondas,abatidos,bots_equipo,carrera,practica}.rs`, `tools/rust/vectoresEquipos.mjs` y, en `test/helpers/`, `teamScripts.mjs`, `teamBotScripts.mjs`, `gunGameScripts.mjs`, `practiceScripts.mjs` y `modosScripts.mjs`. Pruebas: `salaRustEquipos`, `salaRustEquiposMapas`, `salaRustEquiposBots`, `salaRustCarrera`, `salaRustPractica`, `salaRustModosPartidas` y `salaRustModosAzar`.
+
+## 63. Migración del servidor a Rust: fase 3g (código)
+
+El juego sigue en Node y no cambia para quien juega. El servidor de prueba en Rust ya tiene lo que le faltaba por fuera de la partida, y aguantó 30 personas con bots y una red con pérdidas. Falta la sesión con personas, que cierra las fases 1, 2 y 3: [docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md). Detalle y medidas en [docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 3g».
+
+- **Panel `/admin`** con `ADMIN_PASSWORD`, igual al de Node: quién está conectado, las direcciones, la configuración y el registro en vivo.
+- **La segunda visita es corta:** los módulos llevan su versión en la dirección y el navegador los guarda un año, como en Node.
+- **Teléfonos y otros equipos** reciben los archivos comprimidos, y con `?perf` sus FPS salen en la consola del servidor.
+- **`TRUST_PROXY=1`** para cuando haya un proxy o túnel delante.
+- **Herramientas:** `medirServidor.mjs` mide con paquetes perdidos (`--perdida 3`) y hasta 30 personas; `cargaServidor.mjs` da vueltas por los cinco modos y los cuatro mapas.
+- **La guía de la sesión** tiene cuatro partidas más, para la fase 3.
+- **Dependencias nuevas** de `cocora-server`: `brotli`, `regex`, `tokio-util`, `ureq`, `memory-stats` y `flate2` (que ya usaban otras crates).
+- **No se tocó `client/`, `server/` ni `shared/`.**
+
+Archivos nuevos: `rust/cocora-server/src/{pagina,comprimidos,admin,consola,informe}.rs`. Pruebas: `rustServidorAdmin` y `redMala` (nuevas), `rustServidorHttp` y `rustServidorRegistro`.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.
@@ -1187,8 +1278,19 @@ Por decidir:
 
 Por hacer:
 
-- Sesión en la LAN ([docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md)) para cerrar las fases 1 y 2 de la migración a Rust (secciones 46, 47 y 56). Antes de ella solo se probó con clientes automáticos: faltan personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas.
+- Sesión en la LAN ([docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md)) para cerrar las fases 1, 2 y 3 de la migración a Rust (secciones 46, 47, 56 y 63; las grabaciones ya son versión 5). Antes de ella solo se probó con clientes automáticos: faltan personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas.
+- La zona no empieza si el juego de alguien se congela en el aire y deja de mandar mensajes: espera a que todos aterricen (`server/room/storm.js`). Al corregirlo, llevarlo también a `rust/cocora-sala/src/tormenta.rs`.
+- Con `?simwasm`, un paso de cada subida a un vehículo lo da JavaScript: la copia del vehículo que usa la re-simulación (`_vehSnapRow` en `client/js/net/prediction.js`) empieza vacía, sin `wheelSpin`, y ese giro queda en NaN. No se nota en el juego.
 - Un carro que pega contra el borde de la orilla del río del Malecón sale lanzado hasta 17 m hacia arriba (física del vehículo en `shared/`, con puerto en Rust).
+- En el Malecón, a quien rescatan del río nunca le llega el aviso «Rescatado del Río Magdalena»: `server/room/swimming.js` lo manda por `p.socket`, que nadie asigna.
+- En el Malecón, quien no salta del avión cuando va hacia el norte cae a unos 2 m por fuera del muro del límite y no puede volver a entrar: `completePlaneExit` al final de la ruta no usa `limitPosition`. Pasa en cualquiera de los dos servidores.
+- Quien se ahoga en la zona Central del Malecón puede reaparecer hasta a unos 300 m (`getSafePromenadeRespawn`).
+- Al destruir la Luna del Río, los choques de sus cabinas quedan: se puede seguir de pie en el aire donde había una.
+- En Equipos en el Malecón nunca salen los regalos extra de la zona (en el Valle, unos 19 por ronda): `spawnZoneLoot` compara la altura con el agua del Valle (`WATER_LEVEL`) y no con `map.waterLevel`. Al corregirlo, llevarlo también a `rust/cocora-sala/src/botin.rs`.
+- En una segunda Práctica en la misma sala, los carros de la consola desaparecen antes de llegar al tope de 10: la lista `devVehicles` (`server/room/vehicles.js`) no se vacía entre partidas. Al corregirlo, llevarlo también a `rust/cocora-sala/src/practica.rs`.
+- En el panel de administración de Node, una red sin número en `ADMIN_ALLOWED_IPS` (`10.0.0.0/`) deja entrar a cualquiera con la contraseña: `ipAllowed` (`server/adminWeb.js`) la lee como `/0`. En Rust no deja entrar a nadie.
+- Con `TRUST_PROXY=1`, los dos servidores creen en la primera dirección de `X-Forwarded-For`. Si el proxy la agrega al final en vez de reemplazar la cabecera, quien se conecta puede inventar la suya y saltarse `ADMIN_ALLOWED_IPS` y el bloqueo por intentos.
+- El servidor de Rust no lee el archivo `.env` (Node sí): decidirlo en la fase 5.
 - Los demás edificios del modelo (restaurantes, comercios y bodegas del Norte y el Central) chocan con cuadrados sin girar: se choca con el aire en sus esquinas y en las terrazas. El recorte de la sección 49 solo quita el lado que tocaba el pabellón.
 - Prueba «por defecto la ronda empieza saltando del avión» (`teamMode`): falla cerca de 1 de cada 60, porque mira a los 45 s y a veces la ronda ya terminó y la siguiente empezó en el avión. Mirar solo la primera ronda.
 - Huecos en la piel: ya no queda ningún personaje que deje ver el fondo (sección «Personajes sin huecos en la piel»). Falta mirarlo jugando. Queda por decidir la tela de dentro que se ve en los de dos caras: en la falda de maga y el vestido de la novia sale como manchas oscuras. Para un cuerpo nuevo: probar primero `node tools/close_skin_seams.mjs <id>` y mirar `skinStretch`; si estira demasiado, añadirlo a `OPEN_SEAMS` y correr `node tools/ajustes_skins_p2.mjs <id>`.

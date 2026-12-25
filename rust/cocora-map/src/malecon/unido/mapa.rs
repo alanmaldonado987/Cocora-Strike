@@ -6,7 +6,7 @@
 //! como `getSafePromenadeRespawn`, lo recorren con sus celdas viejas) y el índice unido guarda una copia; cada cambio
 //! posterior (el reloj, los apagados, `treeId`) se hace en los dos.
 
-use crate::espacial::{Forma, IndiceColisiones, Meta};
+use crate::espacial::{Forma, IndiceColisiones, Meta, RejillaExclusion};
 use crate::huella::Valor;
 use crate::malecon::datos::datos_malecon;
 use crate::malecon::moviles::reiniciar_envolvente;
@@ -81,6 +81,8 @@ pub struct MapaUnido {
     /// `heightGrid` y `surfaceGrid`.
     pub(crate) alturas: Vec<f32>,
     pub(crate) superficies: Vec<u8>,
+    /// `map.exclusion`: empieza vacía y la llena el botín de la partida.
+    pub exclusion: RejillaExclusion,
 }
 
 /// El centro XZ de una forma (en JS, `(min + max) / 2` en las cajas).
@@ -116,6 +118,7 @@ impl MapaUnido {
             listas: None,
             alturas: Vec::new(),
             superficies: Vec::new(),
+            exclusion: RejillaExclusion::nueva(8.0),
         };
         for tramo in &constantes_unido().tramos {
             m.colocar_sector(tramo);
@@ -223,6 +226,32 @@ impl MapaUnido {
                 o.poner(clave, v);
             }
         }
+    }
+
+    /// `map.heightGrid`.
+    pub fn alturas(&self) -> &[f32] {
+        &self.alturas
+    }
+
+    /// `map.lootSpawns`. Ninguno pide un tipo ni está sobre una estructura (`preferredType`, `onFlatStructure`).
+    pub fn puntos_de_botin(&self) -> impl Iterator<Item = [f64; 3]> + '_ {
+        let n = |v: &Valor, k| v.campo(k).and_then(Valor::num).expect("un punto de botín");
+        { self.listas().botin.iter() }.map(move |v| [n(v, "x"), n(v, "y"), n(v, "z")])
+    }
+
+    /// `map.vehicleSpawns`: tipo, x, z y rumbo.
+    pub fn puestos_de_vehiculos(&self) -> impl Iterator<Item = (&str, [f64; 3])> + '_ {
+        let n = |v: &Valor, k| {
+            v.campo(k)
+                .and_then(Valor::num)
+                .expect("un puesto de vehículo")
+        };
+        self.listas().vehiculos.iter().map(move |v| {
+            let Some(Valor::Texto(tipo)) = v.campo("type") else {
+                panic!("un puesto de vehículo sin tipo");
+            };
+            (tipo.as_str(), [n(v, "x"), n(v, "z"), n(v, "heading")])
+        })
     }
 
     /// `updateSouthClock(sec)`: el reloj de atracciones en cada sector.

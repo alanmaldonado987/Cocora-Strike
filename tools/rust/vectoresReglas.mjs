@@ -4,7 +4,7 @@
 //
 //   node tools/rust/vectoresReglas.mjs [modos...] [--traza]
 //
-// Modos (sin modos, todos): rayos, disparo, impacto, balas, lanzables, inventario, modos (MODOS, al final).
+// Modos (sin modos, todos): rayos, rayosValle, rayosMalecon, disparo, impacto, balas, lanzables, inventario, modos, drones (MODOS, al final).
 // Las granadas y el inventario van resumidos en un SHA-256 por lanzamiento o por secuencia. Con --traza, cada paso queda en
 // tests/data/trazas/ (fuera de git), y la prueba dice cuál es el primero distinto.
 //
@@ -12,6 +12,7 @@
 // double. Los mapas van con una sola semilla: los colisionadores de los escenarios pequeños no dependen de ella.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { generateMap } from '../../shared/map/mapRegistry.js';
 import { createRNG } from '../../shared/math.js';
@@ -19,6 +20,7 @@ import { dcos, dsin } from '../../shared/detMath.js';
 import { initPhysicsEngine, attachPhysicsWorld } from '../../shared/physics/rapierWorld.js';
 import { raycastVoxels, hasLineOfSight } from '../../shared/physics/raycast.js';
 import { destroyContainers } from '../../shared/map/containers.js';
+import { setBridgeSectionBroken } from '../../shared/map/bridges.js';
 import { WEAPONS, EXPLOSIVES, MOVE_MODE, PLAYER_STATE, STORM_STATE, computeFallDamage, healDurationMs } from '../../shared/config.js';
 import { shotCadenceOk, noteShot, triangleDirs, shotRounds, isBurstWeapon } from '../../shared/fireModes.js';
 import { shotSpread, decayBloom, bloomAfterShot, pelletOffset } from '../../shared/spread.js';
@@ -34,7 +36,7 @@ import { createWeaponInventory } from '../../shared/weapons.js';
 import { DEFAULT_WEAPON_SKINS, WEAPON_VARIANTS, WEAPON_VARIANT_SLOTS } from '../../shared/weaponVariants.js';
 import * as equipos from '../../shared/teamMode.js';
 import * as resurgimiento from '../../shared/resurgenceMode.js';
-import { GUN_GAME_DURATIONS, GUN_GAME_MAP_IDS, GUN_GAME_PLAYER_COUNTS, sanitizeGunGameConfig } from '../../shared/gunGameMode.js';
+import * as carrera from '../../shared/gunGameMode.js';
 import { reviveShiftFor, reviveChestXZ, reviveShiftGoal, stepReviveShiftToward, bodyXZ } from '../../shared/revive.js';
 import * as balas from '../../shared/bulletSim.js';
 import { isShotSuppressed } from '../../shared/suppressor.js';
@@ -42,6 +44,7 @@ import { HITBOX_POSES, zoneDamageMult, hitboxPoseOf, coverBodyDrop, rayCapsule, 
 import { coverHitHeight, coverEyeHeight, coverPeekPart } from '../../shared/physics/cover.js';
 import { isBulletSource, absorbWithArmor } from '../../shared/armor.js';
 import { shieldWearOf, shieldRaisedWith, shieldPoseOf, shieldCoversZone, shieldStopsSource, shieldCovers, absorbWithShield } from '../../shared/shield.js';
+import { DRONE_TYPES, droneSphereHit, halconOrbitPose, stepAtlasFlight } from '../../shared/drones.js';
 import { bits, shaLineas } from './huellaValle.mjs';
 
 const REGLAS = fileURLToPath(new URL('../../rust/cocora-rules/tests/data/', import.meta.url));
@@ -64,9 +67,12 @@ const corto = (/** @type {number} */ x) => Math.round(x * 1e4) / 1e4 + 0;
 const ds = (/** @type {number[]} */ v) => v.join(' ');
 const b01 = (/** @type {unknown} */ x) => (x ? 1 : 0);
 
+/** El motor se arma una sola vez: con las mallas de las edificaciones, que solo tiene el Valle. */
+const motor = () => initPhysicsEngine({ loadAsset: (rel) => readFile(new URL(`../../client/assets/models/${rel}`, import.meta.url)) });
+
 /** Un escenario con su mundo de Rapier. @param {string} id */
 async function escenario(id) {
-  await initPhysicsEngine();
+  await motor();
   const map = generateMap(SEMILLA_MAPA, id);
   attachPhysicsWorld(map);
   return /** @type {any} */ (map);
@@ -160,6 +166,99 @@ function cambiarMapa(map, rng) {
     Object.assign(map.physics, { moveBox, refresh });
   }
   return out;
+}
+
+// ==================== RAYOS DEL VALLE ====================
+
+const SEMILLAS_VALLE = [1, 7];
+/** Rayos por línea de `rayos_valle_<semilla>.txt`: van resumidos, que son muchos. */
+const BLOQUE = 200;
+
+/** El Valle con su mundo de Rapier y las mallas de sus edificaciones. @param {number} semilla */
+async function valle(semilla) {
+  await motor();
+  const map = /** @type {any} */ (generateMap(semilla, 'cocora'));
+  attachPhysicsWorld(map);
+  return map;
+}
+
+/** Escribe un rayo desde `o` hacia `d`: lo que da con y sin normal, y si hay vista hasta `o + d`. */
+function rayosDe(map) {
+  const indice = new Map(map.colliders.allColliders.map((/** @type {any} */ c, /** @type {number} */ i) => [c, i]));
+  const contra = (/** @type {any} */ c) => {
+    if (!c) return '-';
+    if (c.type !== 'mesh') return indice.get(c);
+    return c.meta.bridge === undefined ? `m${c.meta.era}` : `m${c.meta.era}.${c.meta.section}`;
+  };
+  return (/** @type {number[]} */ o, /** @type {number[]} */ d, /** @type {number} */ max) => {
+    const [de, dir] = [{ x: o[0], y: o[1], z: o[2] }, { x: d[0], y: d[1], z: d[2] }];
+    const r = raycastVoxels(map, de, dir, max);
+    const l = Math.hypot(d[0], d[1], d[2]);
+    const h = map.physics.raycastNormal(o[0], o[1], o[2], d[0] / l, d[1] / l, d[2] / l, max);
+    const ve = hasLineOfSight(map, de, { x: o[0] + d[0], y: o[1] + d[1], z: o[2] + d[2] }, 0.12);
+    return `${hs(o)} ${hs(d)} ${max} = ${b01(r.hit)} ${bits(r.dist)} ${contra(r.collider)} ${hs([r.point.x, r.point.y, r.point.z])} ${h ? hs([h.t, h.nx, h.ny, h.nz]) : '-'} ${b01(ve)}`;
+  };
+}
+
+/**
+ * `n` rayos con lo que dan. Rust repite la receta con el mismo generador (rust/cocora-rayos/tests/valle_paridad.rs): si
+ * la cambias aquí, cámbiala allá. `cual(i)` dice a qué edificación apunta, o null si el rayo es libre.
+ */
+function lineasRayosValle(map, rng, n, cual) {
+  const linea = rayosDe(map);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const max = [540, 60, 8][i % 3];
+    const e = cual(i);
+    let o;
+    let d;
+    if (e) {
+      const lado = Math.max(e.w, e.d) * 2.4;
+      o = [e.x + (rng() - 0.5) * lado, e.y + rng() * e.h * 1.3, e.z + (rng() - 0.5) * lado];
+      const a = [e.x + (rng() - 0.5) * e.w, e.y + rng() * e.h, e.z + (rng() - 0.5) * e.d];
+      d = [a[0] - o[0], a[1] - o[1], a[2] - o[2]];
+    } else {
+      const x = (rng() - 0.5) * 620;
+      const z = (rng() - 0.5) * 620;
+      o = [x, map.getGroundHeightAt(x, z) + [1.64, 1.02, 0.42, 12][i % 4], z];
+      d = [(rng() - 0.5) * 2, (rng() - 0.5) * (i % 3 ? 2 : 0.2), (rng() - 0.5) * 2];
+    }
+    out.push(linea(o, d, max));
+  }
+  return out;
+}
+
+/** `n` rayos en el Gran Malecón: la mitad, hacia un choque cualquiera (también las piezas que se mueven, que Rapier no tiene); los demás, a lo largo del paseo. La receta se repite en rust/cocora-rayos/tests/malecon_paridad.rs. */
+function lineasRayosMalecon(map, rng, n) {
+  const linea = rayosDe(map);
+  const todos = map.colliders.allColliders;
+  const mueven = todos.filter((/** @type {any} */ c) => c.meta?.moving);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const max = [900, 60, 8][i % 3];
+    if (i % 2) {
+      const de = i % 8 === 1 ? mueven : todos;
+      const c = de[Math.floor(rng() * de.length)];
+      const a = c.type === 'box' ? [(c.minX + c.maxX) / 2, (c.minY + c.maxY) / 2, (c.minZ + c.maxZ) / 2] : [c.x, (c.minY + c.maxY) / 2, c.z];
+      const o = a.map((v, k) => v + (rng() - 0.5) * (k === 1 ? 6 : 24));
+      out.push(linea(o, [a[0] - o[0], a[1] - o[1], a[2] - o[2]], max));
+      continue;
+    }
+    const cx = (rng() - 0.5) * 1700;
+    const cz = (rng() - 0.5) * 300;
+    const [x, z] = [(cx - cz) * Math.SQRT1_2, (cx + cz) * Math.SQRT1_2];
+    const o = [x, map.getGroundHeightAt(x, z) + [1.64, 1.02, 0.42, 12][(i / 2) % 4], z];
+    out.push(linea(o, [(rng() - 0.5) * 2, (rng() - 0.5) * (i % 3 ? 2 : 0.2), (rng() - 0.5) * 2], max));
+  }
+  return out;
+}
+
+/** Un SHA por cada `BLOQUE` líneas, y las líneas completas en `trazas/` con --traza. */
+function escribirBloques(nombre, lineas) {
+  const bloques = [];
+  for (let i = 0; i < lineas.length; i += BLOQUE) bloques.push(`${i} ${shaLineas(lineas.slice(i, i + BLOQUE))}`);
+  escribir(RAYOS, nombre, bloques);
+  if (TRAZA) escribir(`${RAYOS}trazas/`, nombre, lineas);
 }
 
 // ==================== DISPARO ====================
@@ -706,8 +805,8 @@ const VALIDOS_RESURGIMIENTO = {
 };
 
 const VALIDOS_CARRERA = {
-  players: [...GUN_GAME_PLAYER_COUNTS], durationSec: [...GUN_GAME_DURATIONS], fillBots: SI_NO, botDifficulty: ['easy', 'normal', 'hard'],
-  mapId: [...GUN_GAME_MAP_IDS, 'cocora']
+  players: [...carrera.GUN_GAME_PLAYER_COUNTS], durationSec: [...carrera.GUN_GAME_DURATIONS], fillBots: SI_NO, botDifficulty: ['easy', 'normal', 'hard'],
+  mapId: [...carrera.GUN_GAME_MAP_IDS, 'cocora']
 };
 
 function lineasConfig(rng) {
@@ -715,7 +814,7 @@ function lineasConfig(rng) {
   for (const [nombre, limpiar, validos] of /** @type {[string, (raw: any, base?: any) => object, Record<string, any[]>][]} */ ([
     ['equipos', equipos.sanitizeTeamConfig, VALIDOS_EQUIPOS],
     ['resurgimiento', resurgimiento.sanitizeResurgenceConfig, VALIDOS_RESURGIMIENTO],
-    ['carrera', sanitizeGunGameConfig, VALIDOS_CARRERA]
+    ['carrera', carrera.sanitizeGunGameConfig, VALIDOS_CARRERA]
   ])) {
     for (let i = 0; i < 500; i++) {
       const base = i % 3 === 0 ? configAlAzar(rng, validos, 0) : null;
@@ -830,9 +929,74 @@ function lineasRevivir(rng) {
   return out;
 }
 
+function lineasCarrera(rng) {
+  const out = [];
+  for (let i = 0; i < 200; i++) {
+    const semilla = Math.floor(rng() * 2 ** 32);
+    const orden = carrera.buildGunGameOrder(createRNG(semilla));
+    out.push(`orden_carrera ${semilla} = ${orden.join(' ')}`);
+    const nivel = Math.floor(rng() * (orden.length + 2));
+    out.push(`arma_carrera ${semilla} ${nivel} = ${carrera.gunGameWeaponAt(orden, nivel)}`);
+    const causa = uno(['fists', 'fists', 'rifle', 'fall'], rng);
+    const cerca = uno([orden.length - 2, orden.length - 1, orden.length, nivel], rng);
+    out.push(`gana_carrera ${semilla} ${cerca} ${causa} = ${b01(carrera.isGunGameWinningKill(orden, cerca, causa))}`);
+    // Con pocos valores hay empates en cada criterio, y en los tres
+    const gente = Array.from({ length: Math.floor(rng() * 13) }, (_, id) => ({ id, level: Math.floor(rng() * 3), kills: Math.floor(rng() * 3), deaths: Math.floor(rng() * 3) }));
+    const texto = gente.map((p) => ` ${p.level},${p.kills},${p.deaths}`).join('');
+    out.push(`puestos_carrera${texto} = ${carrera.gunGameStandings(gente).map((p) => p.id).join(' ') || '-'}`);
+  }
+  return out;
+}
+
 function lineasModos() {
   const rng = createRNG(20261408);
-  return [lineasConfig, lineasTormenta, lineasBandos, lineasReaparicion, lineasRevivir].flatMap((f) => f(rng));
+  return [lineasConfig, lineasTormenta, lineasBandos, lineasReaparicion, lineasRevivir, lineasCarrera].flatMap((f) => f(rng));
+}
+
+// ==================== DRONES ====================
+
+/** El vuelo del Atlas (2.000 pasos seguidos, con el mando cambiando y a veces sin él) y la órbita del Halcón. */
+function lineasDrones() {
+  const rng = createRNG(20261409);
+  const out = [];
+  let d;
+  let mando = null;
+  for (let i = 0; i < 2000; i++) {
+    if (i % 200 === 0) {
+      d = { x: entre(rng, -300, 300), y: entre(rng, 0, 80), z: entre(rng, -300, 300), vx: 0, vy: 0, vz: 0, yaw: entre(rng, -4, 4), pitch: -0.2 };
+      out.push(`atlas_nuevo ${ds(Object.values(d))} = 0`);
+    }
+    if (rng() < 0.15) {
+      const eje = () => uno([0, 1, -1, 1.7, entre(rng, -1, 1)], rng);
+      mando = rng() < 0.2 ? null : { mx: eje(), mz: eje(), up: eje(), yaw: entre(rng, -7, 7), pitch: entre(rng, -2, 2) };
+    }
+    const dt = i % 50 === 9 ? entre(rng, 0.01, 0.5) : 0.05;
+    stepAtlasFlight(d, mando, dt);
+    out.push(`atlas ${mando ? ds(Object.values(mando)) : '- 0 0 0 0'} ${dt} = ${hs([d.x, d.y, d.z, d.vx, d.vy, d.vz, d.yaw, d.pitch])}`);
+  }
+  for (let i = 0; i < 500; i++) {
+    const [cx, cz, alto, ang] = [entre(rng, -300, 300), entre(rng, -300, 300), entre(rng, 90, 200), entre(rng, 0, 60)];
+    const p = halconOrbitPose(cx, cz, alto, ang, { x: 0, y: 0, z: 0, yaw: 0 });
+    out.push(`halcon ${cx} ${cz} ${alto} ${ang} = ${hs([p.x, p.y, p.z, p.yaw])}`);
+  }
+  return out;
+}
+
+/** Contra qué toca un dron: junto a los colisionadores (dos de cada tres) o en cualquier sitio cerca del piso. */
+function lineasChoquesDron(map) {
+  const rng = createRNG(20261410);
+  const a = map.playBounds;
+  const todos = map.colliders.allColliders;
+  const out = [];
+  for (let i = 0; i < 500; i++) {
+    const x = entre(rng, a.minX, a.maxX);
+    const z = entre(rng, a.minZ, a.maxZ);
+    const p = i % 3 ? juntoA(uno(todos, rng), rng, 1) : [x, corto(map.getTerrainHeightAt(x, z) + entre(rng, 0, 8)), z];
+    const r = uno([DRONE_TYPES.atlas.radius, DRONE_TYPES.atlas.radius, DRONE_TYPES.halcon.radius], rng);
+    const h = droneSphereHit(map, p[0], p[1], p[2], r);
+    out.push(`choque ${ds(p)} ${r} = ${h ? `${h.kind === 'terrain' ? 'piso' : todos.indexOf(h.collider)} ${bits(h.ground)}` : '-'}`);
+  }
+  return out;
 }
 
 const MODOS = {
@@ -844,6 +1008,26 @@ const MODOS = {
       lineas.push(...cambiarMapa(map, rng), ...lineasRayos(map, rng, 1500, 300));
       escribir(RAYOS, `rayos_${id}.txt`, lineas);
     }
+  },
+  async rayosValle() {
+    for (const semilla of SEMILLAS_VALLE) {
+      const map = await valle(semilla);
+      const rng = createRNG(20261402);
+      const eras = map.eraStructures;
+      const arbol = eras.find((/** @type {any} */ e) => e.key === 'arbol_navidad');
+      const puentes = eras.filter((/** @type {any} */ e) => e.bridge !== undefined);
+      // La mitad, a las edificaciones; de esas, la mitad al árbol, que es la malla más grande
+      const lineas = lineasRayosValle(map, rng, 20000, (i) => (i % 2 ? null : i % 4 ? arbol : eras[(i / 4) % eras.length]));
+      for (const [bi, k] of [[0, 1], [1, 2]]) setBridgeSectionBroken(map, bi, k, true);
+      lineas.push(...lineasRayosValle(map, rng, 2000, (i) => puentes[i % 2]));
+      for (const [bi, k] of [[0, 1], [1, 2]]) setBridgeSectionBroken(map, bi, k, false);
+      lineas.push(...lineasRayosValle(map, rng, 400, (i) => puentes[i % 2]));
+      escribirBloques(`rayos_valle_${semilla}.txt`, lineas);
+    }
+  },
+  async rayosMalecon() {
+    const map = await escenario('malecon_rio');
+    escribirBloques('rayos_malecon.txt', lineasRayosMalecon(map, createRNG(20261403), 20000));
   },
   disparo() {
     escribir(REGLAS, 'disparo.txt', lineasDisparo());
@@ -869,6 +1053,10 @@ const MODOS = {
   },
   modos() {
     escribir(REGLAS, 'modos.txt', lineasModos());
+  },
+  async drones() {
+    escribir(REGLAS, 'drones.txt', lineasDrones());
+    for (const id of ESCENARIOS) escribir(RAYOS, `drones_${id}.txt`, lineasChoquesDron(await escenario(id)));
   }
 };
 

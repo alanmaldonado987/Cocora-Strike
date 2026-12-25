@@ -1,8 +1,8 @@
 # Prueba en la LAN: movimiento y servidor en Rust
 
-Con esta sesión el equipo decide si cierra las fases 1 y 2 de la migración a Rust. Se juegan 5 partidas entre 5 y 7 personas: las dos primeras en el servidor de siempre (Node) y las otras tres en el de Rust. Se graban en el PC que hace de servidor, y cada navegador manda solo un resumen. Las dos tablas de decisión están en [MIGRACION_RUST.md](MIGRACION_RUST.md): «Cierre de la fase 1» y «Tabla de salida de la fase 2» (en «Fase 2f»).
+Con esta sesión el equipo decide si cierra las fases 1, 2 y 3 de la migración a Rust. Se juegan 5 partidas entre 5 y 7 personas para las fases 1 y 2: las dos primeras en el servidor de siempre (Node) y las otras tres en el de Rust. Para la fase 3 son cuatro más, todas en el de Rust y con 7 personas o más («7. Las partidas de la fase 3»); pueden ser otro día. Se graban en el PC que hace de servidor, y cada navegador manda solo un resumen. Las tablas de decisión están en [MIGRACION_RUST.md](MIGRACION_RUST.md): «Cierre de la fase 1», «Tabla de salida de la fase 2» (en «Fase 2f») y «Tabla de salida de la fase 3» (en «Fase 3g»).
 
-Reserven unas dos horas: 5 partidas de entre 10 y 20 minutos, los cambios de servidor y la revisión, que se hace antes de que la gente se vaya.
+Reserven unas dos horas para las cinco primeras, y otra hora y media para las de la fase 3: 5 partidas de entre 10 y 20 minutos, los cambios de servidor y la revisión, que se hace antes de que la gente se vaya.
 
 **Privacidad.** Las grabaciones (`recordings/`) y el registro (`logs/`) tienen nombres de personas y direcciones de la red. Se quedan en el PC del servidor: no van a git, ni a un chat, ni a ningún servicio.
 
@@ -12,7 +12,7 @@ Reserven unas dos horas: 5 partidas de entre 10 y 20 minutos, los cambios de ser
 - Todos juegan **desde el navegador** (Chrome o Edge), no con la aplicación instalada.
 - No actualices el código (`git pull` ni ediciones) desde el paso 1 hasta terminar el paso 6: una grabación solo se repite bien con el mismo código, y los FPS se miden con el mismo que se jugó.
 - Los dos servidores van en el mismo PC, uno a la vez y en el mismo puerto (3000): así los enlaces son los mismos toda la sesión.
-- La sesión se juega con el código del 24-12-2026 o uno más nuevo (la unión con `main` y las grabaciones versión 4). Las grabaciones de antes no valen: guardaban menos datos y las armas eran otras. Al repetirlas sale `grabación de una versión anterior (v1): no se puede comparar`.
+- La sesión se juega con el código del 24-12-2026 o uno más nuevo (la unión con `main` y las grabaciones versión 5). Las grabaciones de antes no valen: guardaban menos datos y las armas eran otras. Al repetirlas sale `grabación de una versión anterior (v1): no se puede comparar`.
 - Los comandos son de PowerShell y se corren en la carpeta del juego.
 
 ## 1. Compilar
@@ -73,7 +73,7 @@ $env:HOST='0.0.0.0'; $env:PORT='3000'; .\rust\target\release\cocora-server.exe
 
    Si la red es de confianza y sale `Public`, lo mejor es cambiarla a privada (Configuración → Red e Internet → propiedades del Wi-Fi) y permitir el servidor solo en redes privadas.
 2. La consola muestra líneas `en la red local: http://<IP>:3000`. La primera es la buena; las de adaptadores virtuales salen al final.
-3. Todos cierran la pestaña anterior y abren el mismo enlace. El anfitrión elige **Resurgimiento** (los demás modos no arrancan en este servidor: el chat de la sala dice por qué) y juegan un minuto.
+3. Todos cierran la pestaña anterior y abren el mismo enlace. El anfitrión elige **Resurgimiento** y juegan un minuto.
 4. Repitan la comprobación con `F12`. Los números buenos son los mismos.
 
 `HOST` y `PORT` quedan puestos mientras no cierres esa consola. A Node no le molestan: son los que usa siempre. Detén el servidor con `Ctrl+C`.
@@ -99,6 +99,8 @@ Divide a las personas en dos grupos, A y B, lo más parejos posible. **El enlace
 | 6, si alcanza el tiempo | Node | Resurgimiento | Pueblo atómico | De relleno |
 
 La sexta es la misma partida que la 3 y la 4, en el otro servidor: es la única comparación directa entre los dos. Va con los enlaces de la partida 4.
+
+Si después de la sexta sobra tiempo, sigan con las de la fase 3 (paso 7). No cuentan para las tablas de las fases 1 y 2: al leer los informes de estas, déjalas por fuera con `--hasta`.
 
 En Battle Royale, el mapa se elige en «Mapa y Clima» y la cantidad de bots en el botón **Sala** de arriba. En Resurgimiento, el escenario se elige en el panel que abre ese modo (o «Configurar escuadras»).
 
@@ -224,6 +226,39 @@ node tools/replay/readReports.mjs logs\errores-AAAA-MM-DD.log --fps "nombre" --d
 
 Con los resultados, llena la columna «Resultado» de las dos tablas en [MIGRACION_RUST.md](MIGRACION_RUST.md). Sin nombres.
 
+## 7. Las partidas de la fase 3
+
+Las cuatro van en el servidor de Rust, con 7 personas o más y bots. Si es otro día, repite antes los pasos 1 y 2, y juega también las partidas 1 y 2 en Node si el código cambió: con ellas se comparan la 7 y la 8.
+
+| Partida | Modo | Mapa | Se compara con | Enlace del grupo A | Enlace del grupo B |
+| --- | --- | --- | --- | --- | --- |
+| 7 | Battle Royale | Valle del Cocora | Partida 1 (Node) | `?simwasm&protowasm` | `?simwasm=sombra&protowasm=sombra` |
+| 8 | Battle Royale | Gran Malecón del Río | Partida 2 (Node) | `?simwasm=sombra&protowasm=sombra` | `?simwasm&protowasm` |
+| 9 | Equipos, 4 contra 4 | Gran Malecón del Río | — | `?simwasm&protowasm` | `?simwasm=sombra&protowasm=sombra` |
+| 10 | Carrera de armas | Carguero | — | `?simwasm=sombra&protowasm=sombra` | `?simwasm&protowasm` |
+
+Cada una sigue los pasos de las partidas 3, 4 y 5 (paso 4), con su propio servidor que graba y la línea `[ticks]` copiada al cerrarlo. Además:
+
+- **En la 7 y la 8** pidan a alguien que conduzca con un pasajero, a otro que use un dron, y a uno que cierre la pestaña a la mitad y vuelva a entrar.
+- **En la 9,** que alguien caiga abatido y lo levanten.
+- **Con teléfonos, si los hay,** en la 7 o la 10. En su enlace agrega `&perf`: cada tres segundos sale en la consola del servidor un renglón `[perf]` con su nombre, sus FPS y su red. Anota si entra, si puede jugar hasta el final y si vuelve solo a la partida después de bloquear la pantalla unos segundos.
+
+**El panel, si se quiere.** Para mirar quién está conectado sin ir a la consola, arranca el servidor con una contraseña que elijas para ese día, y abre `http://127.0.0.1:3000/admin/` con el usuario `admin`:
+
+```powershell
+$env:ADMIN_PASSWORD='<la que elijas>'
+```
+
+El servidor de Rust no lee el archivo `.env`: solo las variables puestas en esa consola.
+
+Al terminar, revisa las grabaciones como en el paso 5. Para los informes corre el comando una vez por partida, con su hora de inicio y de fin, y mira solo `Por mapa` y los avisos de los navegadores (`Correcciones` no va a pasar, porque le faltan los otros mapas):
+
+```powershell
+node tools/replay/readReports.mjs logs\errores-AAAA-MM-DD.log --desde 22:15 --hasta 22:35 --personas 7
+```
+
+Las líneas de la 7 y la 8 van en la tabla de la fase 3 al lado de las de la 1 y la 2.
+
 ## Lo que ya se probó y lo que falta
 
-El 22-12-2026 se grabó un servidor real con 7 clientes automáticos (no personas) en 5 mapas, con reconexiones, pasajero, carrusel y bots: 0 diferencias. El 24-12-2026 se ensayaron las partidas de Rust: una completa en el Carguero con dos navegadores y cinco jugadores automáticos, con los mismos comandos y enlaces, también por la dirección de la red. Falta probar con personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas. En la partida 2, pidan a alguien que vaya de **pasajero** en un vehículo y que suba al **carrusel** del Malecón.
+El 22-12-2026 se grabó un servidor real con 7 clientes automáticos (no personas) en 5 mapas, con reconexiones, pasajero, carrusel y bots: 0 diferencias. El 24-12-2026 se ensayaron las partidas de Rust: una completa en el Carguero con dos navegadores y cinco jugadores automáticos, con los mismos comandos y enlaces, también por la dirección de la red. El 25-12-2026 se ensayaron las partidas 7 a 10, de minuto y medio, con un navegador y seis jugadores automáticos en el mismo equipo. Falta probar con personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas. En la partida 2, pidan a alguien que vaya de **pasajero** en un vehículo y que suba al **carrusel** del Malecón.

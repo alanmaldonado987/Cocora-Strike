@@ -5,7 +5,11 @@ mod comun;
 
 use cocora_map::consultas::{bandera, hx};
 use cocora_map::huella::sha_lineas;
-use cocora_rules::carrera::{limpiar_config_carrera, ConfigCarrera};
+use cocora_math::Mulberry32;
+use cocora_rules::carrera::{
+    arma_del_nivel, gana_la_carrera, limpiar_config_carrera, orden_de_armas, puestos_de_carrera,
+    Avance, ConfigCarrera,
+};
 use cocora_rules::datos::{
     CARRERA_DE_FABRICA, EQUIPOS_DE_FABRICA, RESURGIMIENTO_DE_FABRICA, TEAM_ZONE_DPS,
 };
@@ -175,6 +179,32 @@ fn revivir(e: &Entradas) -> String {
     pasos.join(" ")
 }
 
+/// El orden de las armas que da la semilla de la línea.
+fn orden(e: &Entradas) -> Vec<&'static str> {
+    orden_de_armas(&mut Mulberry32::new(e.n(0) as u32))
+}
+
+fn puestos(e: &Entradas) -> String {
+    let uno = |i| {
+        let p: Vec<f64> = { e.texto(i).split(',') }
+            .map(|n| n.parse().unwrap())
+            .collect();
+        Avance {
+            nivel: p[0] as usize,
+            bajas: p[1],
+            muertes: p[2],
+        }
+    };
+    let mut gente: Vec<(usize, Avance)> = (0..e.cuantas()).map(|i| (i, uno(i))).collect();
+    puestos_de_carrera(&mut gente, |(_, a)| *a);
+    let ids: Vec<String> = gente.iter().map(|(i, _)| i.to_string()).collect();
+    if ids.is_empty() {
+        "-".to_string()
+    } else {
+        ids.join(" ")
+    }
+}
+
 #[test]
 fn modos_iguales_a_node() {
     comparar("modos.txt", |e| match e.funcion {
@@ -184,6 +214,10 @@ fn modos_iguales_a_node() {
             texto_resurgimiento(&c)
         }
         "carrera" => texto_carrera(&con_base(e, CARRERA_DE_FABRICA, limpiar_config_carrera)),
+        "orden_carrera" => orden(e).join(" "),
+        "arma_carrera" => arma_del_nivel(&orden(e), e.n(1) as usize).to_string(),
+        "gana_carrera" => bandera(gana_la_carrera(&orden(e), e.n(1) as usize, e.texto(2))).into(),
+        "puestos_carrera" => puestos(e),
         "fases" => {
             let f = fases(e).into_iter();
             let f = f.map(|f| hs(&[f.wait_sec, f.shrink_sec, f.target_radius, f.dps]));

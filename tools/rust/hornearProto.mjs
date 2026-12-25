@@ -47,6 +47,8 @@ use crate::Columna;
     partes.push(`\n/// \`${origen}\`\npub const ${nombre}: [&str; ${campos.length}] = [\n${campos.map((k) => `    "${k}",\n`).join('')}];\n`);
   nombres('CAMPOS_CALIENTES', 'PLAYER_HOT_FIELDS', codec.PLAYER_HOT_FIELDS);
   nombres('CAMPOS_FRIOS', 'PLAYER_COLD_FIELDS', codec.PLAYER_COLD_FIELDS);
+  nombres('DRONES_CALIENTES', 'DRONE_HOT_FIELDS', codec.DRONE_HOT_FIELDS);
+  nombres('DRONES_FRIOS', 'DRONE_COLD_FIELDS', codec.DRONE_COLD_FIELDS);
   nombres('CAMPOS_PRIVADOS', 'PLAYER_PRIVATE_FIELDS', codec.PLAYER_PRIVATE_FIELDS);
   for (const k of ['KEYFRAME_TICKS', 'WILDLIFE_EVERY_TICKS', 'STORM_EVERY_TICKS']) partes.push(`\n/// \`${k}\`\npub const ${k}: u32 = ${codec[k]};\n`);
   return partes.join('');

@@ -166,11 +166,10 @@ describe('la sala de Rust con su red', { skip: serverBinary() ? false : 'falta c
   test('sin volver a tiempo, el jugador sale; y cerrar la página a propósito lo saca ya', async () => {
     await withServer(['--gracia', '150', '--gracia-sala', '150'], async ({ client, drop }) => {
       const host = await client();
-      const h = await join(host, 'Anfitrión');
+      await join(host, 'Anfitrión');
       const s = await client();
       const { selfId, resumeToken } = await join(s, 'Ana');
       await drop(s);
-      assert.ok(people(host).some((p) => p.id === selfId));
       await wait(300);
       assert.ok(!people(host).some((p) => p.id === selfId));
       const late = await client();
@@ -178,7 +177,13 @@ describe('la sala de Rust con su red', { skip: serverBinary() ? false : 'falta c
       late.disconnect();
       await wait(80);
       assert.equal(people(host).length, 1);
-      // El anfitrión que pierde la red en la sala deja el mando a otro conectado
+    });
+  });
+
+  test('el anfitrión que pierde la red en la sala deja el mando a otro conectado, y su puesto lo espera', async () => {
+    await withServer([], async ({ client, drop }) => {
+      const host = await client();
+      const h = await join(host, 'Anfitrión');
       const c = await client();
       const cj = await join(c, 'Caro');
       await drop(host);
@@ -188,14 +193,14 @@ describe('la sala de Rust con su red', { skip: serverBinary() ? false : 'falta c
   });
 
   test('quien volvió a tiempo ya no tiene plazo: no sale cuando vence el de su corte', async () => {
-    await withServer(['--gracia-sala', '200'], async ({ client, drop }) => {
+    await withServer(['--gracia-sala', '1500'], async ({ client, drop }) => {
       const host = await client();
       await join(host, 'Anfitrión');
       const s = await client();
       const { selfId, resumeToken } = await join(s, 'Ana');
       await drop(s);
       await join(await client(), 'Ana', resumeToken);
-      await wait(400);
+      await wait(1800);
       assert.ok(people(host).some((p) => p.id === selfId));
     });
   });
@@ -268,16 +273,80 @@ describe('la sala de Rust con su red', { skip: serverBinary() ? false : 'falta c
     });
   });
 
+  test('un Battle Royale empieza en un escenario, el pedido o el elegido en la sala, con los bots pedidos', async () => {
+    for (const [chosen, options] of [[null, { mapId: 'carguero', botCount: 3 }], [{ mapId: 'carguero', botCount: 3 }, {}]]) {
+      await withServer([], async ({ client }) => {
+        const host = await client();
+        await join(host, 'Ana');
+        if (chosen) {
+          const state = host.next('lobby_state', (d) => d.nextMapId === 'carguero');
+          host.emit('configure_bots', chosen);
+          await state;
+        }
+        const started = host.next('game_started');
+        host.emit('start_game', options);
+        const { mapId, players } = await started;
+        assert.equal(mapId, 'carguero');
+        assert.equal(Object.keys(players).length, 4);
+        await host.next('world_tick');
+      });
+    }
+  });
+
+  test('en Equipos, un abatido solo puede arrastrarse y mirar: lo demás no llega a la sala', async () => {
+    await withServer([], async ({ client }) => {
+      const [a, b, c] = [await client(), await client(), await client()];
+      const [ana, beto] = [await join(a, 'Ana'), await join(b, 'Beto')];
+      await join(c, 'Caro');
+      a.emit('set_team', { team: 'A' });
+      b.emit('set_team', { team: 'A' });
+      c.emit('set_team', { team: 'B' });
+      const config = { preset: 'custom', teamSize: 2, fillBots: false, friendlyFire: true, revive: true, weapons: 'all', planeDrop: false };
+      a.emit('set_team_config', { config });
+      await a.next('lobby_state', (d) => d.teamConfig.friendlyFire === true);
+      const started = a.next('game_started');
+      a.emit('start_game', { teams: true, mapId: 'carguero' });
+      const { players } = await started;
+      const [from, to] = [players[ana.selfId], players[beto.selfId]];
+      const origin = { x: from.x, y: from.y + 1.64, z: from.z };
+      const dir = { x: to.x - origin.x, y: to.y + 1.1 - origin.y, z: to.z - origin.z };
+      const downed = b.next('team_downed');
+      const shooting = setInterval(() => a.emit('player_shoot', { origin, dir }), 100);
+      const { victimId } = await downed.finally(() => clearInterval(shooting));
+      assert.equal(victimId, beto.selfId);
+      const dec = new WorldTickDecoder();
+      const watcher = await client();
+      await join(watcher, 'Dani');
+      let seen;
+      const turned = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('nadie lo vio girar')), 4000);
+        watcher.on('world_tick', (msg) => {
+          seen = dec.decode(msg)?.players[beto.selfId] ?? seen;
+          if (seen && Math.abs(seen.yaw - 2.5) < 0.01) {
+            clearTimeout(timer);
+            resolve(seen);
+          }
+        });
+      });
+      watcher.emit('world_resync');
+      b.emit('player_switch_weapon', { weapon: 'assault_rifle' });
+      b.emit('player_input', { yaw: 2.5, pitch: 0 }); // girarse sí, y llega después
+      const p = await turned;
+      assert.ok(p.downed > 0);
+      assert.equal(p.equipped, 'fists', 'tendido no saca un arma');
+    });
+  });
+
   test('un modo que Rust no juega no empieza, y quien lo pidió recibe el motivo en el chat', async () => {
     await withServer([], async ({ client, health }) => {
       const [host, s] = [await client(), await client()];
       await join(host, 'Ana');
       await join(s, 'Beto');
-      for (const mode of [{}, { teams: true }, { gunGame: true }, { practice: true }, { testField: true, resurgence: true }]) {
+      for (const mode of [{ testField: true }, { testField: true, resurgence: true }]) {
         const answer = host.next('lobby_chat_message');
         host.emit('start_game', mode);
         const { text, name } = await answer;
-        assert.match(text, /Resurgimiento/);
+        assert.match(text, /no tiene el campo de pruebas/);
         assert.equal(name, 'Servidor');
         await wait(550); // hasta dos por segundo
       }

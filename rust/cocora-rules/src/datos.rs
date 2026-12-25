@@ -1,5 +1,6 @@
 //! Datos de las reglas de combate horneados desde `shared/`: `config.js`, `hitbox.js`, `reloadPlan.js`, `sights.js`,
-//! `suppressor.js`, `weaponVariants.js`, `weaponGroups.js`, `heavyFlight.js`, `teamMode.js` y `resurgenceMode.js`.
+//! `suppressor.js`, `weaponVariants.js`, `weaponGroups.js`, `heavyFlight.js`, `drones.js`, `teamMode.js` y
+//! `resurgenceMode.js`.
 //!
 //! ARCHIVO GENERADO: no editar a mano. Se regenera con `node tools/rust/hornearReglas.mjs` (el CI lo comprueba con
 //! `--comprobar`).
@@ -7,7 +8,9 @@
 use crate::arma::{Arma, Botin, DisparoAlterno, EstiloRecarga, Explosivo, RecargaArma, TipoAlterno, Zona};
 use crate::bots::NivelBot;
 use crate::carrera::ConfigCarrera;
+use crate::dron::ArmaHalcon;
 use crate::equipos::ConfigEquipos;
+use crate::fauna::{Conducta, Especie};
 use crate::resurgimiento::ConfigResurgimiento;
 use crate::vuelo::PerfilCohete;
 
@@ -222,6 +225,50 @@ pub mod javelin_launch {
     pub const EJECT_S: f64 = 0.32;
     pub const EJECT_GRAVITY: f64 = 9.81;
 }
+/// `DRONE_KILL_BONUS_TEST`: cada baja da el Halcón
+pub const DRONE_KILL_BONUS_TEST: bool = true;
+/// `DRONE_TYPES`: los nombres, en su orden
+pub const NOMBRES_DRON: [&str; 2] = ["Atlas X1", "Halcón MQ-X"];
+/// `ATLAS`
+pub mod atlas {
+    pub const SIZE: f64 = 1.3;
+    pub const HP: f64 = 90.0;
+    pub const RADIUS: f64 = 0.6;
+    pub const MAX_SPEED: f64 = 16.0;
+    pub const ACCEL: f64 = 24.0;
+    pub const CLIMB: f64 = 7.0;
+    pub const MAX_ALTITUDE: f64 = 70.0;
+    pub const MAX_RANGE: f64 = 260.0;
+    pub const CRASH_SPEED: f64 = 6.0;
+    pub const CRASH_PLAYER_DAMAGE: f64 = 60.0;
+    pub const SPOT_RANGE: f64 = 75.0;
+}
+/// `DRONE_TYPES.atlas.crashBlast`, con el tipo que le pone `crashDrone`
+pub const ESTALLIDO_ATLAS: Explosivo = Explosivo { kind: "frag", fuse_ms: None, radius: 3.2, damage: 70.0, throw_speed: None, max_carry: None, bounce: false, stun_ms: None, duration_ms: None, place: None, remote: false, vehicle_damage: None, place_reach: None, max_planted: None, bot_fuse_ms: None, dps: None, impact: false, cone_deg: None, back_radius: None, back_damage: None, arm_ms: None, sensor_len: None, sensor_height: None, speed: None, gravity: None, guided: false, apex_height: None };
+/// `HALCON`
+pub mod halcon {
+    pub const SIZE: f64 = 20.2;
+    pub const HP: f64 = 900.0;
+    pub const RADIUS: f64 = 6.0;
+    pub const ORBIT_RADIUS: f64 = 70.0;
+    pub const ALTITUDE: f64 = 90.0;
+    pub const SPEED: f64 = 30.0;
+    pub const LASER_RANGE: f64 = 420.0;
+    pub const LEAVE_SEC: f64 = 6.0;
+}
+/// `HALCON_WEAPONS`, en su orden
+pub const ARMAS_HALCON: [ArmaHalcon; 3] = [
+    ArmaHalcon { id: "missile", projectile: "uav_missile", cooldown_ms: 1100.0, parts: &["misil_1", "misil_4", "misil_2", "misil_3"] },
+    ArmaHalcon { id: "gbu", projectile: "uav_gbu12", cooldown_ms: 2500.0, parts: &["bomba_gbu12_izq", "bomba_gbu12_der"] },
+    ArmaHalcon { id: "bt500", projectile: "uav_bt500", cooldown_ms: 6000.0, parts: &["bomba_bt500_1", "bomba_bt500_2"] },
+];
+/// `WILDLIFE_TYPES`, en su orden
+pub const ESPECIES: [(&str, Especie); 4] = [
+    ("bear", Especie { id: "bear", name: "Oso de Anteojos", behavior: Conducta::Depredador, max_hp: 185.0, radius: 0.8, height: 1.48, walk_speed: 2.8, run_speed: 9.6, attack_range: 1.85, attack_damage: 42.0, attack_cooldown_ms: 1000.0, loot_drop: &["sniper", "medkit", "ammo"] }),
+    ("jaguar", Especie { id: "jaguar", name: "Jaguar Colombiano", behavior: Conducta::Depredador, max_hp: 95.0, radius: 0.65, height: 1.05, walk_speed: 3.4, run_speed: 9.2, attack_range: 1.55, attack_damage: 19.0, attack_cooldown_ms: 880.0, loot_drop: &["rifle", "bandage"] }),
+    ("capybara", Especie { id: "capybara", name: "Chigüiro", behavior: Conducta::Timido, max_hp: 50.0, radius: 0.48, height: 0.75, walk_speed: 2.0, run_speed: 7.8, attack_range: 0.0, attack_damage: 0.0, attack_cooldown_ms: 0.0, loot_drop: &["bandage"] }),
+    ("condor", Especie { id: "condor", name: "Cóndor de los Andes", behavior: Conducta::Volador, max_hp: 70.0, radius: 0.95, height: 0.9, walk_speed: 12.5, run_speed: 15.0, attack_range: 0.0, attack_damage: 0.0, attack_cooldown_ms: 0.0, loot_drop: &["sniper", "medkit"] }),
+];
 /// `BOT_DIFFICULTIES`: sus ids
 pub const DIFICULTADES_BOT: [&str; 3] = ["easy", "normal", "hard"];
 /// `BOT_DIFFICULTIES`, en su orden
@@ -282,10 +329,18 @@ pub const RESURGENCE_DURATIONS: [f64; 3] = [300.0, 600.0, 900.0];
 pub const RESURGENCE_MAP_IDS: [&str; 2] = ["pueblo_atomico", "carguero"];
 /// `RESURGENCE_WEAPON_MODES`
 pub const RESURGENCE_WEAPON_MODES: [&str; 18] = ["all", "fists", "pistol", "revolver", "shotgun", "smg", "assault_rifle", "rifle", "sniper", "lmg_m60", "rocket_launcher", "sawed_off", "burst_pistol", "rapid_pistol", "burst_rifle", "battle_rifle", "drum_shotgun", "heavy_sniper"];
+/// `STORM_PHASES`: `[waitSec, shrinkSec, targetRadius, dps]` de cada fase del Valle
+pub const STORM_PHASES: [[f64; 4]; 5] = [[28.0, 32.0, 245.0, 1.0], [18.0, 26.0, 160.0, 2.0], [15.0, 22.0, 92.0, 5.0], [12.0, 18.0, 38.0, 8.0], [10.0, 16.0, 0.0, 10.0]];
+/// `STORM_PHASES_LONG`: `[waitSec, shrinkSec, targetRadius, dps]` de cada fase del Gran Malecón
+pub const STORM_PHASES_LONG: [[f64; 4]; 6] = [[45.0, 70.0, 520.0, 1.0], [25.0, 45.0, 330.0, 2.0], [20.0, 34.0, 190.0, 3.0], [15.0, 24.0, 92.0, 5.0], [12.0, 18.0, 38.0, 8.0], [10.0, 16.0, 0.0, 10.0]];
+/// `STORM_CLOSED_DPS`
+pub const STORM_CLOSED_DPS: f64 = 12.0;
 /// `RESPAWN_DELAY_MS`
 pub const RESPAWN_DELAY_MS: f64 = 5000.0;
 /// `DEFAULT_RESURGENCE_CONFIG`
 pub const RESURGIMIENTO_DE_FABRICA: ConfigResurgimiento = ConfigResurgimiento { team_size: 4.0, duration_sec: 600.0, weapons: "assault_rifle", fill_bots: true, bot_difficulty: "normal", map_id: "pueblo_atomico" };
+/// `GUN_GAME_WEAPON_IDS`
+pub const GUN_GAME_WEAPON_IDS: [&str; 16] = ["pistol", "revolver", "shotgun", "smg", "assault_rifle", "rifle", "sniper", "lmg_m60", "rocket_launcher", "sawed_off", "burst_pistol", "rapid_pistol", "burst_rifle", "battle_rifle", "drum_shotgun", "heavy_sniper"];
 /// `GUN_GAME_PLAYER_COUNTS`
 pub const GUN_GAME_PLAYER_COUNTS: [f64; 5] = [4.0, 6.0, 8.0, 10.0, 12.0];
 /// `GUN_GAME_DURATIONS`

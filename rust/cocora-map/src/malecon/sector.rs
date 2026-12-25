@@ -1210,6 +1210,11 @@ impl Sector {
         self.sur.as_mut()
     }
 
+    /// Lo mismo, solo para mirar.
+    pub(crate) fn sur(&self) -> Option<&SueloSur> {
+        self.sur.as_ref()
+    }
+
     /// Zona Sur: `basculeColliders`, que el reloj enciende y apaga.
     pub(crate) fn ids_levadizo(&self) -> &[usize] {
         &self.levadizo

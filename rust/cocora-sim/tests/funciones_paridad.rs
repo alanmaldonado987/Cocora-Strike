@@ -1,11 +1,12 @@
 //! Las funciones sueltas del movimiento dan lo mismo que las de Node (`tests/data/sim_funciones.txt`, de
 //! `node tools/rust/vectoresSim.mjs funciones`): agua y nado, cápsula, física simple de personaje, fricción,
 //! aceleración, velocidad de descenso, saltar obstáculos (`vault.js`) y cobertura (`cover.js`); y de los vehículos, los
-//! ejes (`vehicleLocalToWorld`, `worldToVehicleLocal`), los asientos (`seatWorldPos`) y el choque del cuerpo
-//! (`pushBodyOut`).
+//! ejes (`vehicleLocalToWorld`, `worldToVehicleLocal`), los asientos (`seatWorldPos`, `seatCanShoot`,
+//! `findExitPosition`) y el choque del cuerpo (`pushBodyOut`).
 
 use cocora_map::consultas::{bandera, hx};
 use cocora_math::js;
+use cocora_sim::asientos::{asiento_dispara, salida_libre};
 use cocora_sim::carroceria::{empujar_cuerpo, local_a_mundo, mundo_a_local, posicion_asiento};
 use cocora_sim::cobertura::{detectar_cobertura, leer_cobertura, paso_cobertura};
 use cocora_sim::colision::{
@@ -149,17 +150,29 @@ fn calcular(linea: &str, m: Option<&mut dyn MapaFisico>) -> String {
         }
         ("desc", None) => hx(velocidad_descenso(a(1), p[2], a(3))),
         ("vmundo", None) => {
-            let (x, y, z) = local_a_mundo(&vehiculo_de(&p, 1), a(7), a(8), a(9));
+            let (x, y, z) = local_a_mundo(&vehiculo_de(&p, 1).pose(), a(7), a(8), a(9));
             hs(&[x, y, z])
         }
         ("vlocal", None) => {
-            let (x, y, z) = mundo_a_local(&vehiculo_de(&p, 1), a(7), a(8), a(9), p[10] == "1");
+            let (x, y, z) =
+                mundo_a_local(&vehiculo_de(&p, 1).pose(), a(7), a(8), a(9), p[10] == "1");
             hs(&[x, y, z])
         }
         ("asiento", None) => {
             let t = tipo_vehiculo(p[1]).expect("tipo");
             let (x, y, z) = posicion_asiento(&vehiculo_de(&p, 3), t, a(2));
             hs(&[x, y, z])
+        }
+        ("dispara", None) => {
+            let t = tipo_vehiculo(p[1]).expect("tipo");
+            let asiento: f64 = p[2].parse().expect("asiento");
+            bandera(asiento_dispara(t, asiento, a(3), a(4), a(5))).to_string()
+        }
+        ("salida", Some(m)) => {
+            let t = tipo_vehiculo(p[2]).expect("tipo");
+            let asiento: f64 = p[3].parse().expect("asiento");
+            let ([x, y, z], libre) = salida_libre(m, &vehiculo_de(&p, 4), t, asiento);
+            format!("{} {}", hs(&[x, y, z]), bandera(libre))
         }
         ("empuje", Some(m)) => {
             let t = tipo_vehiculo(p[2]).expect("tipo");
@@ -207,7 +220,7 @@ fn funciones_como_node() {
     }
     for linea in datos.lines().filter(|l| {
         [
-            "fricS", "fricA", "acel", "desc", "leer", "vmundo", "vlocal", "asiento",
+            "fricS", "fricA", "acel", "desc", "leer", "vmundo", "vlocal", "asiento", "dispara",
         ]
         .contains(&l.split(' ').next().unwrap())
     }) {

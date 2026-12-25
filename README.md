@@ -141,6 +141,10 @@ Se leen al arrancar, del sistema o de un archivo `.env` en la raíz (las del sis
 | `PHYSICS` | — | `legacy` desactiva las colisiones Rapier (solo para diagnóstico) |
 | `NAV` | — | `0` desactiva la malla de navegación de los bots (solo para diagnóstico) |
 
+El servidor en Rust (`rust/target/release/cocora-server`, aún en prueba) lee las mismas, con tres diferencias: solo del
+sistema, no del archivo `.env`; `PORT` es `3001` y `HOST`, `127.0.0.1`, si no se dicen; y `PHYSICS` y `NAV` no existen. Además
+los dos entienden `MAX_PLAYERS` (personas en la sala), `COCORA_GRABAR=1` y `ERROR_LOG_DIR`.
+
 #### Administración web (`/admin/`)
 
 Con `ADMIN_PASSWORD` definida, `https://tu-servidor/admin/` muestra el mismo panel que el ejecutable del servidor:

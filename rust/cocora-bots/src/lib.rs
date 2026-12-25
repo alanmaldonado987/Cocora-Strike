@@ -2,7 +2,7 @@
 //! multitud de Detour. Compila el mismo C++ que trae el WASM del juego (`recast/ORIGEN.md`), así que da lo mismo bit a
 //! bit. Va aparte de `cocora-sala` porque el puente con C++ necesita `unsafe`.
 //!
-//! Solo los escenarios pequeños: el Valle y el Malecón llegan con la fase 3.
+//! Los escenarios pequeños y el Valle: el Malecón llega con la fase 3e.
 
 mod geometria;
 mod multitud;

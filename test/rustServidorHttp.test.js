@@ -1,26 +1,30 @@
 // test/rustServidorHttp.test.js
 // Lo que el servidor de Rust da por HTTP: los archivos del juego en las mismas direcciones que server/index.js, nada fuera de
 // sus carpetas (los casos de test/staticFiles.test.js), /health, la semilla que viene y los errores de los navegadores.
-// Fase 2e de docs/MIGRACION_RUST.md. Sin el binario (cargo build --release -p cocora-server --manifest-path rust/Cargo.toml)
+// Fases 2e y 3g de docs/MIGRACION_RUST.md. Sin el binario (cargo build --release -p cocora-server --manifest-path rust/Cargo.toml)
 // se salta.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 import { computeBuildId } from '../server/buildId.js';
-import { serverBinary } from '../tools/rust/pruebaSocket.mjs';
+import { serverBinary, startNodeServer } from '../tools/rust/pruebaSocket.mjs';
 import { wait, withServer } from './helpers/servidorRust.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 
-/** Una petición con la dirección tal cual (fetch arreglaría los «..»). */
-function request(server, url, { method = 'GET', headers = {}, body } = {}) {
+/** Otra dirección de este mismo equipo: el servidor la ve como la de otro. */
+const OTHER_MACHINE = '127.0.0.2';
+
+/** Una petición con la dirección tal cual (fetch arreglaría los «..»). from: desde qué dirección de este equipo. */
+function request(server, url, { method = 'GET', headers = {}, body, from } = {}) {
   return new Promise((resolve, reject) => {
     const { port } = new URL(server.url);
-    const req = http.request({ host: '127.0.0.1', port, path: url, method, headers }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, path: url, method, headers, localAddress: from }, (res) => {
       const parts = [];
       res.on('data', (d) => parts.push(d));
       res.on('end', () => resolve({ status: res.statusCode, h: res.headers, body: Buffer.concat(parts) }));
@@ -33,8 +37,7 @@ function request(server, url, { method = 'GET', headers = {}, body } = {}) {
 /** De cada carpeta que monta server/index.js, un archivo: [dirección, archivo, tipo]. */
 const JS = 'text/javascript; charset=utf-8';
 const FILES = [
-  ['/', 'client/index.html', 'text/html; charset=utf-8'],
-  ['/index.html', 'client/index.html', 'text/html; charset=utf-8'],
+  ['/client/index.html', 'client/index.html', 'text/html; charset=utf-8'],
   ['/style.css', 'client/style.css', 'text/css; charset=utf-8'],
   ['/js/main.js', 'client/js/main.js', JS],
   ['/shared/config.js?x=1', 'shared/config.js', JS],
@@ -44,6 +47,43 @@ const FILES = [
   ['/vendor/robust-predicates/package.json', 'node_modules/robust-predicates/package.json', 'application/json; charset=utf-8'],
   ['/socket.io/socket.io.js', 'node_modules/socket.io/client-dist/socket.io.js', JS]
 ];
+
+/** Un import escrito a trozos: test/importGraph.test.js revisa los de verdad, también en las pruebas. */
+const imp = (names, from) => `import ${names}'${from}';\n`;
+
+/** Un juego de mentira, con archivos de hace un minuto. put(archivo, texto, hace): cambiar uno. */
+async function withSite(run) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'cocora-sitio-'));
+  const put = async (file, text, agoMs = 60_000) => {
+    const f = path.join(dir, file);
+    await mkdir(path.dirname(f), { recursive: true });
+    await writeFile(f, text);
+    const at = new Date(Date.now() - agoMs);
+    await utimes(f, at, at);
+  };
+  await put('client/index.html', '<link rel="stylesheet" href="./style.css" /><script type="importmap">{"imports":{"lib":"/vendor/three/lib.js","mas/":"/vendor/three/"}}</script><script type="module" src="./js/main.js"></script>');
+  await put('client/js/main.js', `${imp('', './a.js')}${imp('{ x } from ', '/shared/b.js')}${imp('', 'lib')}${imp('', 'mas/d.js')}${imp('', './falta.js')}${'// relleno\n'.repeat(400)}`);
+  await put('client/js/a.js', imp('{ y } from ', './deep/c.js').replace('import', 'export') + imp('', '../../shared/b.js'));
+  await put('client/js/deep/c.js', 'export const y = 1;\n');
+  await put('client/assets/m.glb', Buffer.alloc(9000));
+  await put('client/assets/foto.jpg', Buffer.alloc(9000));
+  await put('client/assets/enorme.bin', Buffer.alloc(24 * 1024 * 1024 + 1));
+  await put('shared/b.js', 'export const x = 1;\n');
+  await put('node_modules/three/build/lib.js', 'export {};\n');
+  await put('node_modules/three/build/d.js', 'export {};\n');
+  await put('node_modules/three/package.json', '{"version":"1.0.0"}');
+  const temp = path.join(dir, 'temporal');
+  await mkdir(temp);
+  try {
+    await withServer(['--raiz', dir], async ({ server }) => {
+      const get = (url, headers, from) => request(server, url, { headers, from });
+      const version = async () => /__assetBase="\/v\/([\w-]{12})"/.exec(String((await get('/')).body))[1];
+      await run({ get, put, version, server, cacheDir: path.join(temp, 'cocora-comprimidos-rust') });
+    }, { env: { TEMP: temp, TMP: temp, TMPDIR: temp } });
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+}
 
 describe('HTTP del servidor de Rust', { skip: serverBinary() ? false : 'falta compilar cocora-server', concurrency: 4 }, () => {
   test('el juego en las mismas direcciones que Node, y lo que no cambió no se vuelve a mandar', async () => {
@@ -63,6 +103,92 @@ describe('HTTP del servidor de Rust', { skip: serverBinary() ? false : 'falta co
       const part = await request(server, '/style.css', { headers: { range: 'bytes=0-3' } });
       assert.equal(part.status, 200);
       assert.ok(part.body.length > 4);
+    });
+  });
+
+  test('la página es la misma que arma Node, con todo en direcciones con versión', async () => {
+    const node = await startNodeServer({ env: { ADMIN_PASSWORD: '' } });
+    try {
+      const plain = (html) => String(html).replaceAll(/\/v\/[\w-]{12}/g, '/v/VERSION');
+      const expected = await request(node, '/');
+      await withServer([], async ({ server }) => {
+        for (const url of ['/', '/index.html']) {
+          const r = await request(server, url);
+          assert.deepEqual([r.status, r.h['cache-control'], r.h['content-type']], [200, 'no-cache', expected.h['content-type']]);
+          assert.equal(plain(r.body), plain(expected.body));
+          assert.equal((await request(server, url, { headers: { 'if-none-match': r.h.etag } })).status, 304);
+        }
+        assert.ok(plain(expected.body).split('modulepreload').length > 200);
+      });
+    } finally {
+      node.stop();
+    }
+  });
+
+  test('con la versión de ahora vale un año; con otra, o si cambió después, se sirve sin guardarlo', async () => {
+    await withSite(async ({ get, put, version }) => {
+      const html = String((await get('/')).body);
+      const v = await version();
+      const preload = [...html.matchAll(/modulepreload" href="([^"]+)"/g)].map((m) => m[1].replace(`/v/${v}`, ''));
+      assert.deepEqual(preload, ['/client/js/a.js', '/client/js/deep/c.js', '/client/js/main.js', '/shared/b.js', '/vendor/three/d.js', '/vendor/three/lib.js']);
+      const kept = 'public, max-age=31536000, immutable';
+      for (const url of [...preload, '/client/assets/m.glb', '/js/a.js']) {
+        const r = await get(`/v/${v}${url}`);
+        assert.deepEqual([r.status, r.h['cache-control']], [200, kept], url);
+      }
+      assert.equal((await get('/v/aaaaaaaaaaaa/js/a.js')).h['cache-control'], 'no-cache');
+      assert.equal((await get('/js/a.js')).h['cache-control'], 'no-cache');
+      for (const url of [`/v/${v}/..%2f..%2fnode_modules/three/package.json`, `/v/${v}/../temporal`, `/v/${v}/`, '/v/corta/js/a.js']) assert.equal((await get(url)).status, 404, url);
+      // Se edita con el servidor abierto: con la versión vieja no se guarda, y la página siguiente trae otra
+      await put('client/js/a.js', 'export const y = 2222;\n', -2000);
+      const edited = await get(`/v/${v}/js/a.js`);
+      assert.deepEqual([edited.h['cache-control'], String(edited.body)], ['no-cache', 'export const y = 2222;\n']);
+      await wait(1700);
+      const next = await version();
+      assert.notEqual(next, v);
+      assert.equal((await get(`/v/${next}/shared/b.js`)).h['cache-control'], kept);
+    });
+  });
+
+  test('texto y GLB comprimidos para otras máquinas, sin comprimir en la propia, y el contenido es el mismo', async () => {
+    await withSite(async ({ get, cacheDir }) => {
+      const raw = await get('/js/main.js', {}, OTHER_MACHINE);
+      assert.equal(raw.h['content-encoding'], undefined, 'sin Accept-Encoding');
+      // Ocho a la vez, como el navegador: uno solo comprime y todos reciben lo mismo
+      const all = await Promise.all(Array.from({ length: 8 }, () => get('/js/main.js', { 'accept-encoding': 'gzip, br' }, OTHER_MACHINE)));
+      for (const br of all) {
+        assert.deepEqual([br.h['content-encoding'], br.h.vary?.toLowerCase(), Number(br.h['content-length'])], ['br', 'accept-encoding', br.body.length]);
+        assert.ok(br.body.length < raw.body.length / 2);
+        assert.deepEqual(zlib.brotliDecompressSync(br.body), raw.body);
+      }
+      assert.equal((await readdir(cacheDir)).length, 1);
+      assert.equal((await get('/js/main.js', { 'accept-encoding': 'br', 'if-none-match': all[0].h.etag }, OTHER_MACHINE)).status, 304);
+      assert.notEqual(all[0].h.etag, raw.h.etag, 'cada forma, con su etiqueta');
+      const gz = await get('/assets/m.glb', { 'accept-encoding': 'gzip' }, OTHER_MACHINE);
+      assert.equal(gz.h['content-encoding'], 'gzip');
+      assert.equal(zlib.gunzipSync(gz.body).length, 9000);
+      const page = await get('/', { 'accept-encoding': 'br' }, OTHER_MACHINE);
+      assert.deepEqual(zlib.brotliDecompressSync(page.body), (await get('/')).body);
+      for (const [url, why] of [['/js/deep/c.js', 'tan pequeño no gana nada'], ['/assets/foto.jpg', 'ya viene comprimida'], ['/assets/enorme.bin', 'demasiado grande']]) {
+        assert.equal((await get(url, { 'accept-encoding': 'br' }, OTHER_MACHINE)).h['content-encoding'], undefined, why);
+      }
+      assert.equal((await get('/js/main.js', { 'accept-encoding': 'br' })).h['content-encoding'], undefined, 'este mismo equipo');
+      assert.equal((await get('/', { 'accept-encoding': 'br' })).h['content-encoding'], undefined);
+    });
+  });
+
+  test('si algo borra los comprimidos del disco, se sirve el archivo y se vuelven a hacer', async () => {
+    await withSite(async ({ get, cacheDir }) => {
+      const br = () => get('/js/main.js', { 'accept-encoding': 'br' }, OTHER_MACHINE);
+      const raw = await get('/js/main.js');
+      assert.equal((await br()).h['content-encoding'], 'br');
+      await rm(cacheDir, { recursive: true });
+      const r = await br();
+      assert.deepEqual([r.status, r.h['content-encoding'], r.h.etag], [200, undefined, raw.h.etag]);
+      assert.deepEqual(r.body, raw.body);
+      const again = await br();
+      assert.equal(again.h['content-encoding'], 'br');
+      assert.deepEqual(zlib.brotliDecompressSync(again.body), raw.body);
     });
   });
 

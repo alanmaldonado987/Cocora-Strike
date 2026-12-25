@@ -3,12 +3,13 @@
 
 use crate::combate::{Atacante, Dano};
 use crate::jugador::Punto;
+use crate::resurgimiento::a_centimetros;
 use crate::sala::Sala;
-use cocora_map::consultas::ConsultasMapa;
 use cocora_map::escenarios::carguero::CARGUERO_DECK_Y;
-use cocora_map::escenarios::contenedores::{destruir, Caido};
+use cocora_map::escenarios::contenedores::{destruir, reponer, Caido};
 use cocora_math::js;
 use cocora_rules::rayos::V3;
+use cocora_sim::mapa::MapaFisico;
 use indexmap::IndexMap;
 use serde_json::{json, Value};
 
@@ -21,11 +22,21 @@ const CRUSH_DAMAGE: f64 = 200.0;
 /// Algo que cayó con una onda: `[minX, minY, minZ, maxX, maxY, maxZ]` (`gone`).
 pub(crate) type CajaCaida = [f64; 6];
 
-fn a_centimetros(v: f64) -> f64 {
-    js::round(v * 100.0) / 100.0
-}
-
 impl Sala {
+    /// `resetContainers()`
+    pub(crate) fn reponer_contenedores(&mut self) {
+        let campo = self.campo.as_mut().expect("sin mapa");
+        let contenedores = &mut self.plano.contenedores;
+        let colisiones = campo.mapa.colisiones();
+        let movidos = reponer(contenedores, colisiones, CARGUERO_DECK_Y);
+        for &(id, ..) in movidos.iter().flat_map(|&i| &contenedores[i].parts) {
+            campo.mundo.mover_caja(colisiones, id);
+        }
+        if !movidos.is_empty() {
+            campo.mundo.refrescar();
+        }
+    }
+
     /// `damageContainersByBlast(x, y, z, cfg, owner)`: la caja de cada pila que cambió.
     pub(crate) fn onda_en_contenedores(
         &mut self,
@@ -35,14 +46,14 @@ impl Sala {
         dueno: Option<&Atacante>,
     ) -> Vec<CajaCaida> {
         let campo = self.campo.as_mut().expect("sin mapa");
-        let mapa = &mut campo.mapa;
+        let contenedores = &mut self.plano.contenedores;
         // Bajo cubierta la losa los protege
-        if mapa.contenedores.is_empty() || y < CARGUERO_DECK_Y - 0.3 {
+        if contenedores.is_empty() || y < CARGUERO_DECK_Y - 0.3 {
             return Vec::new();
         }
         let alcance = radio * REACH;
         let mut ids = Vec::new();
-        for (i, c) in mapa.contenedores.iter_mut().enumerate() {
+        for (i, c) in contenedores.iter_mut().enumerate() {
             if c.destroyed {
                 continue;
             }
@@ -58,11 +69,11 @@ impl Sala {
         if ids.is_empty() {
             return Vec::new();
         }
-        let lista = &mut mapa.contenedores;
-        let (destruidos, caidos) = destruir(lista, &mut mapa.colisiones, CARGUERO_DECK_Y, &ids);
+        let colisiones = campo.mapa.colisiones();
+        let (destruidos, caidos) = destruir(contenedores, colisiones, CARGUERO_DECK_Y, &ids);
         for i in destruidos.iter().chain(caidos.iter().map(|c| &c.cual)) {
-            for &(id, ..) in &mapa.contenedores[*i].parts {
-                campo.mundo.mover_caja(&mapa.colisiones, id);
+            for &(id, ..) in &contenedores[*i].parts {
+                campo.mundo.mover_caja(colisiones, id);
             }
         }
         campo.mundo.refrescar();
@@ -70,7 +81,7 @@ impl Sala {
         // new Map(destroyed.map((c) => [c.stack, c])): el último de cada pila, en el puesto del primero
         let mut pilas: IndexMap<u64, usize> = IndexMap::new();
         for &i in &destruidos {
-            pilas.insert(mapa.contenedores[i].stack as u64, i);
+            pilas.insert(contenedores[i].stack as u64, i);
         }
         let pies: Vec<usize> = pilas.into_values().collect();
         let botin = self.acomodar_botin(&pies);
@@ -86,9 +97,8 @@ impl Sala {
         self.emitir("containers_destroyed", datos);
         self.caer_con_la_pila(&pies, &caidos, Punto { x, y, z }, dueno);
 
-        let mapa = &self.campo.as_ref().expect("sin mapa").mapa;
         let caja = |&i: &usize| {
-            let [min_x, max_x, min_z, max_z] = mapa.contenedores[i].foot;
+            let [min_x, max_x, min_z, max_z] = self.plano.contenedores[i].foot;
             [
                 min_x - 1.2,
                 CARGUERO_DECK_Y - 1.0,
@@ -114,7 +124,7 @@ impl Sala {
             if !p.en_juego() {
                 continue;
             }
-            let lista = &self.campo.as_ref().expect("sin mapa").mapa.contenedores;
+            let lista = &self.plano.contenedores;
             let c = &mut p.cuerpo;
             let Some(&pie) = pies.iter().find(|&&k| lista[k].pisa(c.x, c.z, 0.3)) else {
                 continue;
@@ -143,15 +153,16 @@ impl Sala {
     /// contenedor cerrado, sale delante de las puertas. Devuelve lo que se movió.
     fn acomodar_botin(&mut self, pies: &[usize]) -> Vec<Value> {
         let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
+        let contenedores = &self.plano.contenedores;
         let mut movidos = Vec::new();
         for o in self.botin.values_mut() {
-            let en_pila = |&&k: &&usize| mapa.contenedores[k].pisa(o.x, o.z, 0.1);
+            let en_pila = |&&k: &&usize| contenedores[k].pisa(o.x, o.z, 0.1);
             let Some(&pie) = pies.iter().find(en_pila) else {
                 continue;
             };
             let mut y = mapa.piso_bajo(o.x, o.y, o.z);
-            let c = &mapa.contenedores[pie];
-            let dentro = mapa.contenedores.iter().any(|k| {
+            let c = &contenedores[pie];
+            let dentro = contenedores.iter().any(|k| {
                 k.stack == c.stack
                     && !k.destroyed
                     && !k.open

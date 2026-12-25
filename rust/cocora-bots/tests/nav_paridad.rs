@@ -3,9 +3,9 @@
 
 use cocora_bots::{geometria, MultitudBots, Navegacion};
 use cocora_map::consultas::hx;
-use cocora_map::escenarios::{Escenario, IdEscenario};
 use cocora_map::huella::sha_hex;
 use cocora_math::{js, Mulberry32};
+use cocora_sim::mapa::MapaJugable;
 
 const VECTORES: &str = include_str!("data/nav.txt");
 const RUTAS_BLOQUE: usize = 30;
@@ -19,8 +19,8 @@ fn hs(v: &[f64]) -> String {
 }
 
 /// Lo que sigue a `<nombre> <mapa> ` en cada línea de los vectores con ese comienzo.
-fn vector(nombre: &str, mapa: IdEscenario) -> Vec<&'static str> {
-    let inicio = format!("{nombre} {} ", mapa.map_id());
+fn vector(nombre: &str, mapa: &str) -> Vec<&'static str> {
+    let inicio = format!("{nombre} {} ", mapa);
     let v: Vec<_> = VECTORES
         .lines()
         .filter_map(|l| l.strip_prefix(&inicio))
@@ -29,7 +29,7 @@ fn vector(nombre: &str, mapa: IdEscenario) -> Vec<&'static str> {
     v
 }
 
-fn puntos(mapa: IdEscenario) -> Vec<[f64; 3]> {
+fn puntos(mapa: &str) -> Vec<[f64; 3]> {
     let bits = |t: &str| f64::from_bits(u64::from_str_radix(t, 16).unwrap());
     vector("punto", mapa)
         .iter()
@@ -41,14 +41,14 @@ fn puntos(mapa: IdEscenario) -> Vec<[f64; 3]> {
 }
 
 /// Compara las líneas por bloques; si uno difiere, busca la línea en la traza.
-fn comparar_bloques(nombre: &str, mapa: IdEscenario, lineas: &[String], n: usize) {
+fn comparar_bloques(nombre: &str, mapa: &str, lineas: &[String], n: usize) {
     let esperado = vector(nombre, mapa);
     assert_eq!(esperado.len(), lineas.len().div_ceil(n));
     for (i, (bloque, linea)) in lineas.chunks(n).zip(esperado).enumerate() {
         if format!("{i} {}", sha_hex(bloque.join("\n").as_bytes())) == linea {
             continue;
         }
-        let inicio = format!("{nombre} {} ", mapa.map_id());
+        let inicio = format!("{nombre} {} ", mapa);
         let traza = std::fs::read_to_string("tests/data/trazas/nav.txt").unwrap_or_default();
         let node = traza.lines().filter_map(|l| l.strip_prefix(&inicio));
         let distinta = node.zip(lineas).find(|(a, b)| a != b);
@@ -146,21 +146,31 @@ fn recorrido(nav: &Navegacion, puntos: &[[f64; 3]]) -> Vec<String> {
     lineas
 }
 
-fn revisar(id: IdEscenario) {
+fn generar(id: &str, semilla: &str) -> MapaJugable {
+    MapaJugable::generar(id, semilla.parse().unwrap()).unwrap()
+}
+
+fn revisar(id: &str) {
     for linea in vector("geometria", id) {
         let (semilla, firma) = linea.split_once(' ').unwrap();
-        let (v, i) = geometria(&Escenario::generar(id, semilla.parse().unwrap()));
+        let (v, i) = geometria(&mut generar(id, semilla));
         let indices: Vec<u8> = i.iter().flat_map(|x| x.to_le_bytes()).collect();
         let propia = format!("{} {}", sha_f32(&v), sha_hex(&indices));
         assert_eq!(propia, firma, "geometría con la semilla {semilla}");
     }
-    let [malla] = vector("malla", id)[..] else {
-        panic!("{}: se esperaba una sola malla", id.map_id());
-    };
-    let (semilla, sha) = malla.split_once(' ').unwrap();
-    let mapa = Escenario::generar(id, semilla.parse().unwrap());
-    let mut nav = Navegacion::construir(&mapa).unwrap();
-    assert_eq!(sha_hex(&nav.malla().exportar()), sha, "la malla");
+    let mallas = vector("malla", id).into_iter().map(|malla| {
+        let (semilla, sha) = malla.split_once(' ').unwrap();
+        let nav = Navegacion::construir(&mut generar(id, semilla)).unwrap();
+        assert_eq!(
+            sha_hex(&nav.malla().exportar()),
+            sha,
+            "la malla con {semilla}"
+        );
+        nav
+    });
+    // Las rutas y la multitud, en la primera
+    let mallas: Vec<_> = mallas.collect();
+    let mut nav = mallas.into_iter().next().unwrap();
 
     let puntos = puntos(id);
     let rutas: Vec<String> = puntos
@@ -177,10 +187,20 @@ fn revisar(id: IdEscenario) {
 
 #[test]
 fn pueblo_atomico() {
-    revisar(IdEscenario::Pueblo);
+    revisar("pueblo_atomico");
 }
 
 #[test]
 fn carguero() {
-    revisar(IdEscenario::Carguero);
+    revisar("carguero");
+}
+
+#[test]
+fn malecon() {
+    revisar("malecon_rio");
+}
+
+#[test]
+fn valle() {
+    revisar("cocora");
 }

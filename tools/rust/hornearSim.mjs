@@ -25,7 +25,7 @@ import {
   VAULT_DURATION,
   CONTAINER_CLIMB_MAX
 } from '../../shared/physics/vault.js';
-import { VEHICLE_TYPES, SEATED_FEET_BELOW_SEAT } from '../../shared/vehicles.js';
+import { VEHICLE_TYPES, VEHICLE_SPAWNS, ROTOR_BYTE, SEATED_FEET_BELOW_SEAT, SEATED_EYE_HEIGHT, SEATED_HEIGHT, SEAT_FIRE_ARC } from '../../shared/vehicles.js';
 import { FERRIS_RIDE } from '../../shared/map/ferrisRide.js';
 
 const DESTINO = fileURLToPath(new URL('../../rust/cocora-sim/src/config_datos.rs', import.meta.url));
@@ -82,10 +82,16 @@ function lista(id, k, arr, estructura, campos) {
 /** `[a, b]` de una caja de la carrocería. */
 const par = (id, k, v) => `[${num(id, k, v[0])}, ${num(id, k, v[1])}]`;
 
+/** Un asiento con lo que lee la sala: quién conduce, quién dispara y con qué cabeceo, y por dónde se baja. */
+function asiento(id, s) {
+  const opcional = (k) => (s[k] === undefined ? 'None' : `Some(${num(id, `seats.${k}`, s[k])})`);
+  return `Asiento { ${['x', 'y', 'z'].map((k) => `${k}: ${num(id, `seats.${k}`, s[k])}`).join(', ')}, driver: ${Boolean(s.driver)}, can_shoot: ${Boolean(s.canShoot)}, exit_side: ${num(id, 'seats.exitSide', s.exitSide)}, cabin: ${Boolean(s.cabin)}, pitch_min: ${opcional('pitchMin')}, pitch_max: ${opcional('pitchMax')} }`;
+}
+
 /** Campos simples de VEHICLE_TYPES que leen vehicleController.js y vault.js (`width`, el recorrido), en snake_case. */
 const CAMPOS_TIPO = Object.freeze([
   'length', 'width', 'height', 'wheelBase', 'maxSpeed', 'maxReverse', 'accel', 'brake', 'steerMax', 'steerAtSpeed', 'grip',
-  'handbrakeGrip', 'maxSlope', 'wadeDepth'
+  'handbrakeGrip', 'maxSlope', 'wadeDepth', 'mass', 'bulletMult', 'explosiveMult'
 ]);
 /** Campos de `flight` (helicopterController.js). */
 const CAMPOS_VUELO = Object.freeze([
@@ -99,7 +105,7 @@ function tiposVehiculo() {
     const c = [`id: ${texto(id)}`];
     for (const k of CAMPOS_TIPO) c.push(`${modulo(k)}: ${num(id, k, t[k])}`);
     c.push(`max_hp: ${t.maxHp === null ? 'None' : `Some(${num(id, 'maxHp', t.maxHp)})`}`);
-    c.push(`seats: ${lista(id, 'seats', t.seats, 'Asiento', ['x', 'y', 'z'])}`);
+    c.push(`seats: &[${t.seats.map((s) => asiento(id, s)).join(', ')}]`);
     c.push(`body_circles: ${lista(id, 'bodyCircles', t.bodyCircles, 'Circulo', ['z', 'r'])}`);
     c.push(`wheels: ${lista(id, 'wheels', t.wheels, 'RuedaTipo', ['x', 'z', 'r'])}`);
     c.push(
@@ -107,7 +113,7 @@ function tiposVehiculo() {
     );
     const hull = t.hull ?? [];
     c.push(
-      `hull: &[${hull.map((b) => `Caja { x: ${par(id, 'hull.x', b.x)}, y: ${par(id, 'hull.y', b.y)}, z: ${par(id, 'hull.z', b.z)} }`).join(', ')}]`
+      `hull: &[${hull.map((b) => `Caja { x: ${par(id, 'hull.x', b.x)}, y: ${par(id, 'hull.y', b.y)}, z: ${par(id, 'hull.z', b.z)}, glass: ${Boolean(b.glass)}, to_rider: ${Boolean(b.toRider)} }`).join(', ')}]`
     );
     const b = t.boost;
     c.push(
@@ -199,8 +205,15 @@ use crate::vehiculo::{Asiento, Caja, Circulo, RuedaTipo, TipoVehiculo, Turbo, Vu
     `/// \`VAULT_LOW_MAX\`, \`VAULT_CLIMB_MAX\` y \`CONTAINER_CLIMB_MAX\` (\`physics/vault.js\`)\npub const VAULT_LOW_MAX: f64 = ${f(VAULT_LOW_MAX)};\npub const VAULT_CLIMB_MAX: f64 = ${f(VAULT_CLIMB_MAX)};\npub const CONTAINER_CLIMB_MAX: f64 = ${f(CONTAINER_CLIMB_MAX)};\n`
   );
   partes.push(`/// \`SEATED_FEET_BELOW_SEAT\` (\`vehicles.js\`)\npub const SEATED_FEET_BELOW_SEAT: f64 = ${f(SEATED_FEET_BELOW_SEAT)};\n`);
+  partes.push(`/// \`SEATED_EYE_HEIGHT\` (\`vehicles.js\`)\npub const SEATED_EYE_HEIGHT: f64 = ${f(SEATED_EYE_HEIGHT)};\n`);
+  partes.push(`/// \`SEATED_HEIGHT\` (\`vehicles.js\`)\npub const SEATED_HEIGHT: f64 = ${f(SEATED_HEIGHT)};\n`);
+  partes.push(moduloDe('SEAT_FIRE_ARC', SEAT_FIRE_ARC));
   partes.push(moduloDe('FERRIS_RIDE', FERRIS_RIDE));
   partes.push(tiposVehiculo());
+  partes.push(`/// \`ROTOR_BYTE\` (\`vehicles.js\`)\npub const ROTOR_BYTE: f64 = ${f(ROTOR_BYTE)};\n`);
+  partes.push(
+    `/// \`VEHICLE_SPAWNS\` (\`vehicles.js\`): tipo, \`x\`, \`z\` y rumbo\npub const APARICIONES_VALLE: [(&str, f64, f64, f64); ${VEHICLE_SPAWNS.length}] = [\n${VEHICLE_SPAWNS.map((s) => `    (${texto(s.type)}, ${f(s.x)}, ${f(s.z)}, ${f(s.heading)}),\n`).join('')}];\n`
+  );
   return partes.join('');
 }
 

@@ -7,12 +7,15 @@
 //!   también si el servidor todavía no notó el corte: el socket viejo se cierra. Un cierre a propósito no se espera.
 //! - Los avisos de la sala van solo a quien entró, no a cualquier conexión abierta.
 
+use crate::consola::CONSOLA;
 use crate::envio::Sobre;
 use crate::fichas::Fichas;
+use crate::informe;
 use crate::limpieza::{Destino, Mensaje};
-use crate::mallas::{Malla, Mapa};
+use crate::mallas::{Listo, Malla, Mapa};
 use crate::red::{Compuerta, Turno};
 use cocora_sala::grabacion::Grabador;
+use cocora_sala::jugador::Jugador;
 use cocora_sala::sala::Fase;
 use cocora_sala::{Aviso, Para, Sala};
 use serde_json::{json, Value};
@@ -22,7 +25,9 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::oneshot;
 
@@ -35,15 +40,15 @@ pub enum Orden {
     Llega(Box<Conexion>),
     /// Un mensaje ya limpio y dentro de su límite.
     Mensaje(Sid, &'static Mensaje, Value),
+    /// Los números de un cliente con `?perf`, ya limpios.
+    Informe(Sid, IpAddr, String),
     /// Se cerró: `corte` si fue la red y no a propósito.
-    Cierra {
-        cual: Sid,
-        corte: bool,
-    },
-    Malla(Malla),
+    Cierra { cual: Sid, corte: bool },
+    /// El mapa o la malla que se pidió al taller.
+    Listo(Listo),
     /// Es la hora de un tick.
     Hora,
-    /// Cómo va la sala, para `/health` y `/api/next-seed`.
+    /// Cómo va la sala, para `/health`, `/api/next-seed` y el panel de administración.
     Pregunta(oneshot::Sender<Value>),
     /// Cerrar la grabación y terminar. Contesta con su archivo.
     Parar(oneshot::Sender<Option<PathBuf>>),
@@ -54,6 +59,8 @@ pub struct Conexion {
     pub socket: SocketRef,
     pub compuerta: Compuerta,
     pub ip: Option<IpAddr>,
+    /// `socket.handshake.issued`
+    desde: f64,
     /// `socket.data.playerId`
     jugador: Option<String>,
     /// `socket.data.unconfirmed`: volvió, y aún no se sabe si recibió la ficha nueva.
@@ -66,6 +73,7 @@ impl Conexion {
             socket,
             compuerta,
             ip,
+            desde: reloj(),
             jugador: None,
             sin_confirmar: false,
         }
@@ -107,8 +115,8 @@ pub struct Reglas {
     pub relevo_ficha: Duration,
     /// `networkInfo()`
     pub red: Value,
-    /// `LOG_CONNECTIONS`: escribir en la consola quién entra y quién sale.
-    pub anotar: bool,
+    /// `LOG_CONNECTIONS`: escribir en la consola quién entra y quién sale. El panel lo cambia.
+    pub anotar: Arc<AtomicBool>,
 }
 
 pub struct Conexiones {
@@ -167,7 +175,19 @@ impl Conexiones {
             Orden::Llega(c) => self.llegar(*c),
             Orden::Mensaje(de, que, datos) => self.mensaje(de, que, &datos),
             Orden::Cierra { cual, corte } => self.cerrarse(cual, corte),
-            Orden::Malla(malla) => {
+            Orden::Informe(de, ip, informe) => {
+                let id = self.abiertas.get(&de).and_then(|c| c.jugador.as_ref());
+                let jugador = id.and_then(|id| self.sala.jugadores.get(id));
+                let nombre = jugador.map(|p| p.nombre.as_str());
+                CONSOLA.decir(&informe::renglon(nombre, ip, &informe));
+            }
+            Orden::Listo(Listo::Campo(mapa, campo)) => {
+                // Si la partida ya empezó, o se eligió otro mapa, no sirve
+                if self.sala.fase == Fase::Sala && self.pedida == Some(mapa) {
+                    self.sala.campo_listo = Some((mapa, *campo));
+                }
+            }
+            Orden::Listo(Listo::Malla(malla)) => {
                 if self.pedida == Some(malla.mapa) {
                     self.pedida = None;
                 }
@@ -199,6 +219,10 @@ impl Conexiones {
         if std::mem::take(&mut c.sin_confirmar) {
             // El cliente no manda nada de juego hasta recibir su ficha: la recibió
             self.fichas.confirmar(&id);
+        }
+        let abatido = |p: &Jugador| p.abatido.is_some();
+        if que.de_pie && self.sala.jugadores.get(&id).is_some_and(abatido) {
+            return;
         }
         match que.destino {
             Destino::Conexion => self.expulsar(&id, datos["targetId"].as_str().unwrap_or("")),
@@ -383,10 +407,10 @@ impl Conexiones {
         }
     }
 
-    /// `navService.request(seed, mapId)`: la malla de la partida que viene se construye desde que se conoce su mapa.
+    /// `navService.request(seed, mapId)`: el mapa de la partida que viene y su malla se arman desde que se sabe cuál es.
     fn pedir_malla(&mut self) {
         let mapa = match self.sala.fase {
-            Fase::Sala => self.sala.escenario_siguiente(),
+            Fase::Sala => self.sala.proximo_mapa(),
             Fase::Jugando if self.sala.navegacion.is_none() => (self.sala.map_id, self.sala.seed),
             Fase::Jugando | Fase::Terminada => return,
         };
@@ -447,7 +471,7 @@ impl Conexiones {
     fn no_se_juega(&self, id: &str, opciones: &Value) -> bool {
         self.sala.fase != Fase::Jugando
             && self.sala.es_anfitrion(id)
-            && (opciones["resurgence"] != true || opciones["testField"] == true)
+            && !self.sala.se_juega(opciones)
     }
 
     fn negar_modo(&mut self, a: Sid) {
@@ -458,7 +482,7 @@ impl Conexiones {
                 "from": null,
                 "name": "Servidor",
                 "team": null,
-                "text": "Este servidor de prueba (Rust) solo juega Resurgimiento. Elige ese modo para empezar.",
+                "text": "Este servidor de prueba (Rust) no tiene el campo de pruebas. Elige otro modo para empezar.",
                 "t": reloj(),
             });
             c.mandar("lobby_chat_message", &Sobre::suelto(aviso));
@@ -468,9 +492,35 @@ impl Conexiones {
     /// Lo que se ve por HTTP.
     pub fn estado(&self) -> Value {
         let s = self.sala.estado_de_sala();
+        let es_persona = |p: &&Jugador| !p.es_bot && !p.muneco;
+        let personas: Vec<Value> = { self.sala.jugadores.values().filter(es_persona) }
+            .map(|p| self.persona(p))
+            .collect();
         json!({
             "phase": s["phase"], "players": self.sala.jugadores.len(), "botDifficulty": s["botDifficulty"],
             "seed": s["nextSeed"], "mapId": s["nextMapId"], "timeOfDay": s["timeOfDay"], "cloudiness": s["cloudiness"],
+            "bots": self.sala.jugadores.len() - personas.len(), "humans": personas,
+        })
+    }
+
+    /// Una persona en `buildStatus()`. Mientras se la espera, sin dirección ni hora.
+    fn persona(&self, p: &Jugador) -> Value {
+        let c = { self.de_jugador.get(&p.id) }.and_then(|cual| self.abiertas.get(cual));
+        let estado = if self.sala.fase == Fase::Sala {
+            "En la sala"
+        } else if p.mirando {
+            "Mirando"
+        } else if p.se_fue {
+            "Salió de la partida"
+        } else if p.vivo {
+            "Jugando"
+        } else {
+            "Eliminado"
+        };
+        let ip = c.and_then(|c| c.ip);
+        json!({
+            "id": p.id, "name": p.nombre, "ip": ip.map(|ip| ip.to_string()).unwrap_or_default(),
+            "since": c.map(|c| c.desde), "state": estado, "host": self.sala.es_anfitrion(&p.id), "connected": c.is_some(),
         })
     }
 
@@ -484,10 +534,10 @@ impl Conexiones {
 
     /// `onJoin` y `onLeave` de `server/index.js`.
     fn anotar(&self, que: &str, id: &str, ip: Option<IpAddr>) {
-        if self.reglas.anotar {
+        if self.reglas.anotar.load(Ordering::Relaxed) {
             let nombre = self.sala.jugadores.get(id).map_or(id, |p| &p.nombre);
             let ip = ip.map(|ip| format!(" ({ip})")).unwrap_or_default();
-            println!("[sala] {que} {nombre}{ip}");
+            CONSOLA.decir(&format!("[sala] {que} {nombre}{ip}"));
         }
     }
 }
@@ -496,6 +546,6 @@ impl Conexiones {
 /// detalle lo escribe el propio pánico.
 fn proteger(que: &str, hacer: impl FnOnce()) {
     if catch_unwind(AssertUnwindSafe(hacer)).is_err() {
-        eprintln!("[{que}] error en la sala (la partida continúa)");
+        CONSOLA.avisar(&format!("[{que}] error en la sala (la partida continúa)"));
     }
 }

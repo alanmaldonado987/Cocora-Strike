@@ -13,7 +13,7 @@ use cocora_map::espacial::Forma;
 use cocora_math::js;
 
 /// `x || 0` de JS: 0, −0 y NaN dan +0.
-pub(crate) fn o_cero(x: f64) -> f64 {
+pub fn o_cero(x: f64) -> f64 {
     if x == 0.0 || x.is_nan() {
         0.0
     } else {
@@ -35,7 +35,7 @@ pub fn nivel_agua(m: &dyn MapaFisico) -> f64 {
 }
 
 /// `map.worldHalf ?? WORLD_HALF`
-pub(crate) fn medio_ancho(m: &dyn MapaFisico) -> f64 {
+pub fn medio_ancho(m: &dyn MapaFisico) -> f64 {
     m.medio_ancho().unwrap_or(WORLD_HALF)
 }
 
@@ -429,7 +429,7 @@ impl Sonda {
     }
 }
 
-/// `senseObstacleAhead(map, x, y, z, angleRad, distance, PLAYER_RADIUS)`. `caida_segura` es
+/// `senseObstacleAhead(map, x, y, z, angleRad, distance, radius)`. `caida_segura` es
 /// `FALL_DAMAGE_CONFIG.safeFallHeight`, que vive en `cocora-rules`.
 pub fn sondear(
     m: &mut dyn MapaFisico,
@@ -437,6 +437,7 @@ pub fn sondear(
     angulo: f64,
     distancia: f64,
     caida_segura: f64,
+    radio: f64,
 ) -> Sonda {
     let (sin, cos) = (js::sin(angulo), js::cos(angulo));
     let pasos = js::max(3.0, js::ceil(distancia / 0.7));
@@ -461,7 +462,7 @@ pub fn sondear(
             return topa(Estorbo::Caida);
         }
         anterior = piso;
-        let (sx, sz) = deslizar(m, px, piso, pz, PLAYER_RADIUS, PLAYER_HEIGHT);
+        let (sx, sz) = deslizar(m, px, piso, pz, radio, PLAYER_HEIGHT);
         if js::hypot(&[sx - px, sz - pz]) > 0.05 {
             return topa(Estorbo::Pared);
         }

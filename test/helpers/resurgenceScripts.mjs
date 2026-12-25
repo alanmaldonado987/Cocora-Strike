@@ -186,7 +186,7 @@ export function clientOf({ send }, id) {
   };
 }
 
-const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+export const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 /** Ticks que se espera como mucho a llegar a un sitio o a caer. */
 const WAIT_TICKS = 300;
@@ -306,7 +306,7 @@ function nearest(p, list) {
  * Un paso hacia `goal`, corriendo; salta si algo le cierra el paso y, si sigue trancado, da un rodeo.
  * @param {{ client: ReturnType<typeof clientOf>, p: any, rng: () => number, last?: any, stuck?: number, detour?: number, yaw?: number }} who
  */
-function walkTo(who, goal, buttons = B.SPRINT) {
+export function walkTo(who, goal, buttons = B.SPRINT) {
   const { client, p, rng } = who;
   who.stuck = flat(p, who.last ?? { x: NaN, z: NaN }) < 0.05 ? (who.stuck ?? 0) + 1 : 0;
   who.last = { x: p.x, z: p.z };
@@ -345,7 +345,7 @@ export function handleThings(ctx, who) {
 }
 
 /** A dónde va cada quien en `saqueo`: al botín sin abrir más cercano; de a ratos, a una puerta o a una ventana. */
-function lootGoal(ctx, who) {
+export function lootGoal(ctx, who) {
   const { p, rng } = who;
   if (who.goal && --who.patience > 0 && flat(p, who.goal) > 0.7) return who.goal;
   who.patience = 100;
@@ -387,12 +387,12 @@ export const saqueo = (seen = {}, seed = 11, weapons = 'all') =>
 /** Armas que lanzan algo que explota: las usa `estallidos`. */
 export const isExplosive = (w) => Boolean(WEAPONS[w].projectile || WEAPONS[w].throwable);
 
-const eyesOf = (p) => ({ x: p.x, y: p.y + (p.isProne ? 0.42 : p.isCrouching ? 1.02 : 1.64), z: p.z });
+export const eyesOf = (p) => ({ x: p.x, y: p.y + (p.isProne ? 0.42 : p.isCrouching ? 1.02 : 1.64), z: p.z });
 
-/** El enemigo vivo más cercano, o null. */
+/** El enemigo vivo más cercano, o null. Sin bandos (Battle Royale), cualquiera. */
 export function foeOf(ctx, p) {
   let best = null;
-  for (const o of ctx.room.players.values()) if (o.alive && o.team !== p.team && (!best || flat(p, o) < flat(p, best))) best = o;
+  for (const o of ctx.room.players.values()) if (o.alive && !o.spectating && o !== p && (!p.team || o.team !== p.team) && (!best || flat(p, o) < flat(p, best))) best = o;
   return best;
 }
 
@@ -856,19 +856,32 @@ export const STRAY = {
   [C2S.TEST_FIELD_CMD]: () => ({ cmd: TEST_FIELD_COMMANDS[0], args: [] })
 };
 
+/** Empezar un Resurgimiento, para `azar`. */
+const RESURGENCE = {
+  begin: startResurgence,
+  again({ room, send, mapId }, config) {
+    for (const id of IDS) send(C2S.SET_TEAM, id, { team: PEOPLE[id] });
+    send(C2S.SET_RESURGENCE_CONFIG, room.hostId, { config: { durationSec: 300, fillBots: false, ...config, mapId } });
+    send(C2S.START_GAME, room.hostId, { resurgence: true });
+  }
+};
+
 /**
  * `azar`: cuatro personas que pelean, saquean y se mueven sin rumbo mientras mandan mensajes que no vienen al caso;
  * alguna se cae, vuelve, sale, abandona o devuelve a todas a la sala, y se empieza otra vez.
  * @param {Record<string, any>} seen
  * @param {number} seed
  * @param {object} [extra] configuración que no sale al azar (por ejemplo, bots de relleno)
+ * @param {{ begin: (ctx: any, config: any) => Generator, again: (ctx: any, config: any) => void, stray?: Record<string, any>, moods?: ((ctx: any, who: any) => void)[] }} [mode]
+ *   cómo entra la gente y empieza la primera partida, cómo se empieza cada una de las demás, y qué mensajes y ánimos son
+ *   propios de ese modo
  */
-export const azar = (seen = {}, seed = 61, extra = {}) =>
+export const azar = (seen = {}, seed = 61, extra = {}, mode = RESURGENCE) =>
   function* (ctx) {
     const { room, send } = ctx;
     const rng = createRNG(seed);
     const config = () => ({ teamSize: pick(rng, [2, 3, 4]), weapons: pick(rng, ['all', 'all', 'assault_rifle', 'shotgun', 'sniper']), ...extra });
-    yield* startResurgence(ctx, config());
+    yield* mode.begin(ctx, config());
     seen.sent ??= new Set();
     const people = IDS.map((id) => ({
       id,
@@ -877,7 +890,7 @@ export const azar = (seen = {}, seed = 61, extra = {}) =>
         return room.players.get(id);
       },
       rng,
-      mood: 0,
+      mood: mode.moods ? 4 : 0, // el primero de los propios del modo, si tiene
       gone: 0
     }));
     const moods = [
@@ -888,7 +901,8 @@ export const azar = (seen = {}, seed = 61, extra = {}) =>
         if (rng() < 0.1) who.yaw = rng() * 7 - 3.5;
         const yaw = who.yaw ?? 0;
         who.client.steps(Math.floor(rng() * 7), { moveX: Math.sin(yaw) * rng() * 1.5, moveZ: Math.cos(yaw) * rng() * 1.5, yaw, pitch: rng() * 3 - 1.5, buttons: Math.floor(rng() * 256) });
-      }
+      },
+      ...(mode.moods ?? []).map((mood) => (who) => mood(ctx, who))
     ];
     for (;;) {
       if (room.phase === GAME_PHASE.LOBBY) {
@@ -896,9 +910,7 @@ export const azar = (seen = {}, seed = 61, extra = {}) =>
         for (const { id } of missing) send(JOIN, id, { name: id });
         for (const { id, p } of people) if (p?.away) send(RESUME, id, {});
         yield;
-        for (const id of IDS) send(C2S.SET_TEAM, id, { team: PEOPLE[id] });
-        send(C2S.SET_RESURGENCE_CONFIG, room.hostId, { config: { durationSec: 300, fillBots: false, ...config(), mapId: ctx.mapId } });
-        send(C2S.START_GAME, room.hostId, { resurgence: true });
+        mode.again(ctx, config());
         seen.restarts = (seen.restarts ?? 0) + 1;
         yield;
         continue;
@@ -920,7 +932,7 @@ export const azar = (seen = {}, seed = 61, extra = {}) =>
         }
         for (let n = rng() < 0.25 ? 1 + Math.floor(rng() * 3) : 0; n > 0; n--) {
           const ev = pick(rng, Object.keys(STRAY));
-          const data = STRAY[ev]({ ctx, who, p: who.p, rng });
+          const data = (mode.stray?.[ev] ?? STRAY[ev])({ ctx, who, p: who.p, rng });
           if (sanitizers[ev]?.(data) === null) continue;
           send(ev, id, data);
           seen.sent.add(ev);

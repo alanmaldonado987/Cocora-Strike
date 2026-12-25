@@ -2,7 +2,7 @@
 //! (`shared/vehicles.js`, horneados en `config_datos.rs`), el estado de `createVehicleState` y los eventos de
 //! `createVehicleEvents`.
 
-use crate::carroceria::empujar_cuerpo;
+use crate::carroceria::{empujar_cuerpo, Pose};
 use crate::colision::{medio_ancho, nivel_agua, profundidad_agua};
 use crate::config_datos::{movement_config, player_input_buttons as bt, TIPOS_VEHICULO};
 use crate::estado::Entrada;
@@ -18,6 +18,15 @@ pub struct Asiento {
     pub x: f64,
     pub y: f64,
     pub z: f64,
+    pub driver: bool,
+    pub can_shoot: bool,
+    /// De qué lado se baja y tiene la ventana (+1, la izquierda del vehículo).
+    pub exit_side: f64,
+    /// Dentro de una cabina blindada.
+    pub cabin: bool,
+    /// Arco de cabeceo propio al disparar (`None`, el de `SEAT_FIRE_ARC`).
+    pub pitch_min: Option<f64>,
+    pub pitch_max: Option<f64>,
 }
 
 /// Un círculo del cuerpo (`bodyCircles`, `tailCircles`): centro a lo largo del eje y radio.
@@ -41,6 +50,10 @@ pub struct Caja {
     pub x: [f64; 2],
     pub y: [f64; 2],
     pub z: [f64; 2],
+    /// La cabina con ventanas: el tiro que entra por un lado es para quien va en ese asiento.
+    pub glass: bool,
+    /// Lo que le da es para quien va en el asiento 0 (la bicicleta).
+    pub to_rider: bool,
 }
 
 /// `VehicleType.boost`
@@ -89,6 +102,10 @@ pub struct TipoVehiculo {
     pub handbrake_grip: f64,
     pub max_slope: f64,
     pub wade_depth: f64,
+    /// Masa (kg) y cuánto le hacen las balas y los explosivos: solo los usa la sala.
+    pub mass: f64,
+    pub bullet_mult: f64,
+    pub explosive_mult: f64,
     /// `maxHp` (`null` en la bicicleta: los tiros le dan al ciclista)
     pub max_hp: Option<f64>,
     pub seats: &'static [Asiento],
@@ -168,6 +185,18 @@ impl EstadoVehiculo {
             id: None,
             destroyed_at: None,
             burnt: None,
+        }
+    }
+
+    /// Dónde está y hacia dónde mira.
+    pub fn pose(&self) -> Pose {
+        Pose {
+            x: self.x,
+            y: self.y,
+            z: self.z,
+            heading: self.heading,
+            pitch: self.pitch,
+            roll: self.roll,
         }
     }
 

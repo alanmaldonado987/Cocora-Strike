@@ -1,5 +1,7 @@
 //! Lo que se pide al arrancar: por la línea de comandos o, como en `server/index.js`, por variables de entorno.
 
+use crate::admin::{Acceso, Clave};
+use crate::red::Proxy;
 use crate::sala_prueba;
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
@@ -8,7 +10,11 @@ use std::time::Duration;
 pub const USO: &str = "Uso: cocora-server [--puerto <n>] [--raiz <carpeta>] [--personas <n>]
   [--gracia <ms>] [--gracia-sala <ms>] [--relevo-ficha <ms>] [--eco [--bytes-tick <n>]]
 Variables: PORT, HOST (0.0.0.0 abre la red local), MAX_PLAYERS, PUBLIC_URL, LOG_CONNECTIONS=0,
-  COCORA_GRABAR=1, COCORA_GRABAR_DIR y ERROR_LOG_DIR (la carpeta del registro de errores: logs)";
+  COCORA_GRABAR=1, COCORA_GRABAR_DIR, ERROR_LOG_DIR (la carpeta del registro de errores: logs), TRUST_PROXY=1 y,
+  para el panel /admin, ADMIN_PASSWORD, ADMIN_USER, ADMIN_ALLOWED_IPS y ADMIN_SESSION_HOURS";
+
+/// La sesión del panel más larga.
+const MAX_HORAS_SESION: f64 = 24.0 * 30.0;
 
 #[derive(Debug, PartialEq)]
 pub struct Opciones {
@@ -28,9 +34,30 @@ pub struct Opciones {
     pub grabar_en: Option<PathBuf>,
     /// Dónde va el registro de errores.
     pub registro_en: PathBuf,
+    /// `TRUST_PROXY`
+    pub proxy: Proxy,
+    /// `ADMIN_*`
+    pub admin: Acceso,
     /// La sala de prueba de la conexión en vez de la del juego, y lo que ocupan sus ticks.
     pub eco: bool,
     pub bytes_tick: usize,
+}
+
+/// `adminConfigFromEnv(env)`
+fn acceso(entorno: &impl Fn(&str) -> Option<String>) -> Acceso {
+    let variable = |k: &str| entorno(k).filter(|v| !v.is_empty());
+    let horas = variable("ADMIN_SESSION_HOURS").and_then(|h| h.trim().parse::<f64>().ok());
+    let horas = horas.filter(|h| h.is_finite() && *h > 0.0).unwrap_or(12.0);
+    let permitidas = variable("ADMIN_ALLOWED_IPS").unwrap_or_default();
+    let permitidas = permitidas.split(',').map(str::trim);
+    Acceso {
+        clave: variable("ADMIN_PASSWORD").map(Clave::nueva),
+        usuario: { variable("ADMIN_USER").as_deref().unwrap_or("admin").trim() }.to_string(),
+        permitidas: { permitidas.filter(|p| !p.is_empty()) }
+            .map(str::to_string)
+            .collect(),
+        sesion: Duration::from_secs_f64(horas.min(MAX_HORAS_SESION) * 3600.0),
+    }
 }
 
 /// Lee las opciones. Una que no se entiende es un error: arrancar en otro puerto confundiría más.
@@ -64,6 +91,8 @@ pub fn leer(
             variable("COCORA_GRABAR_DIR").map_or_else(|| "recordings".into(), PathBuf::from)
         }),
         registro_en: variable("ERROR_LOG_DIR").map_or_else(|| "logs".into(), PathBuf::from),
+        proxy: Proxy::nuevo(entorno("TRUST_PROXY").as_deref() == Some("1")),
+        admin: acceso(&entorno),
         eco: false,
         bytes_tick: sala_prueba::BYTES_TICK,
     };
@@ -140,5 +169,30 @@ mod tests {
         assert_eq!(o.direccion_publica, None);
         assert_eq!(o.grabar_en, Some("recordings".into()));
         assert!(con(&[], &[("HOST", "aquí")]).is_err());
+        assert_eq!((o.admin.clave, o.proxy), (None, Proxy::nuevo(false)));
+    }
+
+    /// Los casos de `test/adminWeb.test.js`.
+    #[test]
+    fn el_panel_se_configura_por_variables() {
+        let de = |variables: &[(&str, &str)]| con(&[], variables).unwrap().admin;
+        let a = de(&[
+            ("ADMIN_PASSWORD", "una-de-prueba"),
+            ("ADMIN_ALLOWED_IPS", " 10.0.0.0/8, 203.0.113.7 ,"),
+            ("ADMIN_SESSION_HOURS", "2"),
+        ]);
+        assert_eq!(a.clave, Some(Clave::nueva("una-de-prueba".into())));
+        assert_eq!(a.usuario, "admin");
+        assert_eq!(a.permitidas, ["10.0.0.0/8", "203.0.113.7"]);
+        assert_eq!(a.sesion, Duration::from_secs(7200));
+        for (horas, segundos) in [
+            ("", 43200),
+            ("-1", 43200),
+            ("x", 43200),
+            ("9999", 2_592_000),
+        ] {
+            let a = de(&[("ADMIN_SESSION_HOURS", horas)]);
+            assert_eq!(a.sesion.as_secs(), segundos, "{horas}");
+        }
     }
 }

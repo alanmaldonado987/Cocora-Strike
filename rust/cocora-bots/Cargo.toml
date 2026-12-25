@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 cocora-map = { path = "../cocora-map" }
 cocora-math = { path = "../cocora-math" }
+cocora-sim = { path = "../cocora-sim" }
 indexmap = "2"
 # Puerto de las matemáticas de musl, la biblioteca de C que emscripten mete en el WASM del juego
 libm = "0.2"

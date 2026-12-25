@@ -1,18 +1,23 @@
-//! Servidor de partidas de CocoraStrike en Rust (fase 2 de docs/MIGRACION_RUST.md). Juega Resurgimiento en los dos
-//! escenarios pequeños, con el cliente de hoy; el resto sigue en `server/index.js`.
+//! Servidor de partidas de CocoraStrike en Rust (fases 2 y 3 de docs/MIGRACION_RUST.md). Juega todos
+//! los modos en los cuatro mapas con el cliente de hoy, menos el campo de pruebas, que sigue en `server/index.js`.
 //!
-//! `archivos` y `web` son lo que se pide por HTTP, `red` recibe y limpia los mensajes, `ritmo` es el hilo de la sala (`cocora-sala`), `conexiones` sabe quién es quién y
-//! `mallas` construye la navegación de los bots en otro hilo. `registro` guarda los errores en `logs/` y `red_local` da las
-//! direcciones de este equipo. Con `--eco` abre en su lugar la sala de prueba de la
+//! `archivos` (con `pagina` y `comprimidos`) y `web` son lo que se pide por HTTP, `red` recibe y limpia los mensajes, `ritmo` es el hilo de la sala (`cocora-sala`), `conexiones` sabe quién es quién y
+//! `mallas` arma el mapa y la navegación de los bots en otro hilo. `registro` guarda los errores en `logs/` y `red_local` da las
+//! direcciones de este equipo. `admin` es el panel `/admin` y `consola` guarda lo último que se escribió, para él. Con `--eco` abre en su lugar la sala de prueba de la
 //! conexión, la de `test/rustSocket.test.js`. Las opciones están en `opciones`.
 
+mod admin;
 mod archivos;
+mod comprimidos;
 mod conexiones;
+mod consola;
 mod envio;
 mod fichas;
+mod informe;
 mod limpieza;
 mod mallas;
 mod opciones;
+mod pagina;
 mod red;
 mod red_local;
 mod registro;
@@ -20,32 +25,35 @@ mod ritmo;
 mod sala_prueba;
 mod web;
 
+use archivos::Archivos;
 use axum::routing::get;
 use axum::{Json, Router};
 use cocora_sala::grabacion::Grabador;
 use cocora_sala::Sala;
 use conexiones::{Conexiones, Orden, Reglas};
+use consola::CONSOLA;
 use opciones::Opciones;
+use red_local::Direccion;
 use registro::Registro;
 use serde_json::{json, Value};
 use std::net::IpAddr;
 use std::process::ExitCode;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
-/// `getLocalIPv4Addresses(port)`. Abierto solo a este equipo, ninguna.
-fn direcciones_lan(direccion: IpAddr, puerto: u16) -> Vec<String> {
+/// `getLocalIPv4Addresses()`. Abierto solo a este equipo, ninguna.
+fn direcciones_lan(direccion: IpAddr) -> Vec<Direccion> {
     if direccion.is_loopback() {
         return Vec::new();
     }
-    let todas = red_local::direcciones().into_iter();
-    todas.map(|ip| format!("http://{ip}:{puerto}")).collect()
+    red_local::direcciones()
 }
 
 /// Abre el hilo de la sala. Devuelve por dónde hablarle.
-fn abrir_sala(o: &Opciones, red: Value) -> Result<Sender<Orden>, String> {
+fn abrir_sala(o: &Opciones, red: Value, anotar: Arc<AtomicBool>) -> Result<Sender<Orden>, String> {
     let mut azar = [0; 4];
     getrandom::fill(&mut azar).map_err(|e| format!("sin números al azar: {e}"))?;
     let semilla = u32::from_le_bytes(azar);
@@ -55,7 +63,8 @@ fn abrir_sala(o: &Opciones, red: Value) -> Result<Sender<Orden>, String> {
             let fecha = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S");
             let g = Grabador::empezar(&o.raiz.join(carpeta), &fecha.to_string(), &sala, semilla)
                 .map_err(|e| format!("no se puede grabar en {}: {e}", carpeta.display()))?;
-            println!("[grabación] grabando la sesión en {}", g.ruta.display());
+            let ruta = g.ruta.display();
+            CONSOLA.decir(&format!("[grabación] grabando la sesión en {ruta}"));
             Some(g)
         }
         None => None,
@@ -66,12 +75,12 @@ fn abrir_sala(o: &Opciones, red: Value) -> Result<Sender<Orden>, String> {
         gracia_sala: o.gracia_sala,
         relevo_ficha: o.relevo_ficha,
         red,
-        anotar: o.anotar,
+        anotar,
     };
     let (ordenes, llegan) = channel();
     let entregar = ordenes.clone();
-    let taller = mallas::abrir_taller(move |malla| {
-        entregar.send(Orden::Malla(malla)).ok(); // (falla si el servidor se está cerrando)
+    let taller = mallas::abrir_taller(move |listo| {
+        entregar.send(Orden::Listo(listo)).ok(); // (falla si el servidor se está cerrando)
     });
     let propias = ordenes.clone();
     // Cerrar una conexión desde el hilo de la sala lanza tareas: necesita saber en qué entorno
@@ -103,7 +112,7 @@ async fn esperar_cierre(sala: Sender<Orden>) {
     let (responder, respuesta) = oneshot::channel();
     sala.send(Orden::Parar(responder)).ok();
     if let Ok(Some(ruta)) = respuesta.await {
-        println!("[grabación] guardada: {}", ruta.display());
+        CONSOLA.decir(&format!("[grabación] guardada: {}", ruta.display()));
     }
 }
 
@@ -122,22 +131,42 @@ async fn arrancar(o: Opciones) -> Result<(), String> {
             .await
             .map_err(|e| e.to_string());
     }
-    let lan = direcciones_lan(o.direccion, puerto);
+    let lan = direcciones_lan(o.direccion);
+    let urls: Vec<String> = { lan.iter() }
+        .map(|d| format!("http://{}:{puerto}", d.ip))
+        .collect();
     let version = archivos::version_del_codigo(&o.raiz)
         .map_err(|e| format!("no se pudo leer el juego en {}: {e}", o.raiz.display()))?;
     let red = json!({
-        "port": puerto, "lanUrls": lan, "publicUrl": o.direccion_publica, "buildId": version,
+        "port": puerto, "lanUrls": urls, "publicUrl": o.direccion_publica, "buildId": version,
     });
     let registro = Arc::new(Registro::en(o.raiz.join(&o.registro_en)));
     registro.clone().anotar_panicos();
-    let sala = abrir_sala(&o, red.clone())?;
-    red::abrir_sala(&io, sala.clone(), o.personas);
-    let rutas = web::rutas(o.raiz.into(), sala.clone(), red, registro, capa);
-    println!("Batalla en el Cocora, servidor en Rust (solo Resurgimiento)");
-    println!("escuchando en http://127.0.0.1:{puerto}");
-    for url in &lan {
-        println!("en la red local: {url}");
+    let anotar = Arc::new(AtomicBool::new(o.anotar));
+    let sala = abrir_sala(&o, red.clone(), anotar.clone())?;
+    red::abrir_sala(&io, sala.clone(), o.personas, o.proxy);
+    let datos = admin::Datos::de(&o, puerto, lan, anotar);
+    let hay_panel = o.admin.clave.is_some();
+    let panel = admin::rutas(o.admin, datos, sala.clone());
+    let rutas = web::rutas(
+        Archivos::abrir(o.raiz.into()),
+        sala.clone(),
+        red,
+        registro,
+        o.proxy,
+        panel,
+        capa,
+    );
+    CONSOLA.decir("Batalla en el Cocora, servidor en Rust (sin el campo de pruebas)");
+    CONSOLA.decir(&format!("escuchando en http://127.0.0.1:{puerto}"));
+    for url in &urls {
+        CONSOLA.decir(&format!("en la red local: {url}"));
     }
+    CONSOLA.decir(&if hay_panel {
+        format!("administración: http://127.0.0.1:{puerto}/admin/")
+    } else {
+        "administración: desactivada (define ADMIN_PASSWORD)".to_string()
+    });
     tokio::select! {
         r = red::servir(escucha, rutas) => r.map_err(|e| e.to_string()),
         () = esperar_cierre(sala) => Ok(()),

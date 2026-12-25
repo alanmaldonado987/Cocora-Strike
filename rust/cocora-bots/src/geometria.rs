@@ -4,11 +4,16 @@
 use crate::recast::Configuracion;
 use cocora_map::escenarios::barco::rampas;
 use cocora_map::escenarios::carguero::CARGUERO_SEA_Y;
-use cocora_map::escenarios::{Escenario, IdEscenario};
+use cocora_map::escenarios::IdEscenario;
 use cocora_map::espacial::{Colisionador, Forma, IndiceColisiones, Meta};
 use cocora_map::huella::Valor;
+use cocora_map::malecon::unido::mapa::MapaUnido;
+use cocora_map::malecon::unido::tramos::limites;
 use cocora_map::valle_datos::{CELL_SIZE, GRID_SIZE};
 use cocora_math::js;
+use cocora_sim::config_datos::swim_config::SWIM_DEPTH;
+use cocora_sim::mapa::{MapaFisico, MapaJugable};
+use std::f64::consts::FRAC_1_SQRT_2;
 
 /// Caja como 10 triángulos (sin la cara de abajo), con las normales hacia fuera (`BOX_TRIS`).
 const TRIS_CAJA: [u32; 30] = [
@@ -26,8 +31,13 @@ struct Agente {
     baldosa: f64,
 }
 
+/// El barco (`multiLevel`): todos sus pisos son cajas, y debajo solo hay mar.
+fn es_el_barco(mapa: &MapaJugable) -> bool {
+    matches!(mapa, MapaJugable::Escenario(e) if e.id == IdEscenario::Carguero)
+}
+
 /// `navAgentFor(map)`
-fn agente(id: IdEscenario) -> Agente {
+fn agente(mapa: &MapaJugable) -> Agente {
     let base = Agente {
         radio: 0.4,
         alto: 1.75,
@@ -37,20 +47,20 @@ fn agente(id: IdEscenario) -> Agente {
         celda_alto: 0.2,
         baldosa: 64.0,
     };
-    match id {
-        IdEscenario::Pueblo => base,
-        IdEscenario::Carguero => Agente {
-            radio: 0.38,
-            celda: 0.2,
-            celda_alto: 0.1,
-            ..base
-        },
+    if !es_el_barco(mapa) {
+        return base;
+    }
+    Agente {
+        radio: 0.38,
+        celda: 0.2,
+        celda_alto: 0.1,
+        ..base
     }
 }
 
 /// `buildNavConfig(navAgentFor(map))`
-pub fn configuracion(id: IdEscenario) -> Configuracion {
-    let a = agente(id);
+pub fn configuracion(mapa: &MapaJugable) -> Configuracion {
+    let a = agente(mapa);
     let (cs, ch) = (a.celda, a.celda_alto);
     Configuracion {
         cs,
@@ -92,6 +102,49 @@ fn terreno(alturas: &[f32], vertices: &mut Vec<f32>, indices: &mut Vec<u32>) {
     }
 }
 
+/// `MALECON_NAV_STEP_M`
+const PASO_MALECON: f64 = 2.0;
+
+/// `maleconTerrainTriangles(map)`: el suelo del corredor cada 2 m, sin el agua profunda.
+fn terreno_del_malecon(m: &mut MapaUnido, vertices: &mut Vec<f32>, indices: &mut Vec<u32>) {
+    let l = limites();
+    let medio = MapaFisico::medio_ancho(m).expect("el Malecón dice su tamaño");
+    let agua = m.nivel_agua();
+    let rio = js::min(m.borde_rio(l.cx0 + 2.0), m.borde_rio(l.cx1 - 2.0));
+    let (cz0, cz1) = (rio - 40.0, l.cz_city);
+    let celdas = |a: f64, b: f64| js::max(1.0, js::ceil((b - a) / PASO_MALECON)) as usize;
+    let (nx, nz) = (celdas(l.cx0, l.cx1), celdas(cz0, cz1));
+    let mut sirve = Vec::with_capacity((nx + 1) * (nz + 1));
+    for j in 0..=nz {
+        let cz = js::min(cz1, cz0 + j as f64 * PASO_MALECON);
+        for i in 0..=nx {
+            let cx = js::min(l.cx1, l.cx0 + i as f64 * PASO_MALECON);
+            let (x, z) = ((cx - cz) * FRAC_1_SQRT_2, (cx + cz) * FRAC_1_SQRT_2);
+            let mut y = m.terreno(x, z);
+            let mut hondo = m.en_agua(x, agua, z) && agua - y > SWIM_DEPTH;
+            if hondo {
+                // Bajo un puente o un muelle, el suelo es el tablero
+                let cima = m.cima_solida(x, z);
+                if cima > agua + 0.3 {
+                    y = cima;
+                    hondo = false;
+                }
+            }
+            vertices.extend([x as f32, y as f32, z as f32]);
+            sirve.push(js::abs(x) <= medio && js::abs(z) <= medio && !hondo);
+        }
+    }
+    for j in 0..nz {
+        for i in 0..nx {
+            let a = j * (nx + 1) + i;
+            let c = a + nx + 1;
+            if sirve[a] && sirve[a + 1] && sirve[c] && sirve[c + 1] {
+                indices.extend([a, c, a + 1, c + 1, a + 1, c].map(|k| k as u32));
+            }
+        }
+    }
+}
+
 /// `col.meta?.noNav`
 fn sin_nav(idx: &IndiceColisiones, c: &Colisionador) -> bool {
     matches!(
@@ -123,16 +176,19 @@ fn caja(c: &Colisionador) -> Option<[f64; 6]> {
 }
 
 /// `buildNavGeometry(map)`: vértices (`x y z`) e índices de los triángulos.
-pub fn geometria(mapa: &Escenario) -> (Vec<f32>, Vec<u32>) {
+pub fn geometria(mapa: &mut MapaJugable) -> (Vec<f32>, Vec<u32>) {
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
-    // El barco (`multiLevel`): todos sus pisos son cajas, y debajo solo hay mar
-    let barco = mapa.id == IdEscenario::Carguero;
-    if !barco {
-        terreno(&mapa.alturas, &mut vertices, &mut indices);
+    let barco = es_el_barco(mapa);
+    match mapa {
+        MapaJugable::Valle(m) => terreno(&m.ctx.terreno.heights, &mut vertices, &mut indices),
+        MapaJugable::Escenario(e) if !barco => terreno(&e.alturas, &mut vertices, &mut indices),
+        MapaJugable::Escenario(_) => {}
+        MapaJugable::Malecon(m) => terreno_del_malecon(m, &mut vertices, &mut indices),
     }
-    for c in mapa.colisiones.todos() {
-        if c.tag == "door" || c.tag == "window" || sin_nav(&mapa.colisiones, c) {
+    let colisiones = mapa.colisionadores();
+    for c in colisiones.todos() {
+        if c.tag == "door" || c.tag == "window" || sin_nav(colisiones, c) {
             continue;
         }
         let Some([x0, y0, z0, x1, y1, z1]) = caja(c) else {

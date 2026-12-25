@@ -82,8 +82,7 @@ pub struct Mensaje {
     pub destino: Destino,
     /// `RATE_LIMITS`: cuántos por segundo.
     limite: f64,
-    /// `BLOCKED_WHILE_DOWNED`: quien está abatido no puede. En Resurgimiento nadie queda abatido, así que aún no se mira.
-    #[cfg_attr(not(test), expect(dead_code))]
+    /// `BLOCKED_WHILE_DOWNED`: quien está abatido no puede.
     pub de_pie: bool,
 }
 
@@ -117,7 +116,7 @@ const fn conexion(ev: &'static str, limite: f64) -> Mensaje {
 /// Así están en Node: sin fila en `RATE_LIMITS`.
 const SIN_LIMITE: f64 = 0.0;
 
-/// Todos los de `C2S`, menos `perf_report`: ese informe va a la consola de Node y aquí no se atiende.
+/// Todos los de `C2S`, menos `perf_report`: de ese se encarga `informe`.
 pub const MENSAJES: [Mensaje; 53] = [
     m("player_input", 40.0),
     m("world_resync", 2.0),

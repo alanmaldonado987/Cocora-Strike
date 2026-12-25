@@ -14,8 +14,9 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createErrorFile, mountClientErrors, MAX_FILE_BYTES } from '../server/clientErrors.js';
 import { lanAddressesFrom } from '../server/lanAddresses.js';
+import { perfReportLine, REPORT_MIN_MS, sanitizePerfReport } from '../server/perfReport.js';
 import { serverBinary } from '../tools/rust/pruebaSocket.mjs';
-import { wait, withServer } from './helpers/servidorRust.mjs';
+import { join, wait, withServer } from './helpers/servidorRust.mjs';
 
 const READ_REPORTS = fileURLToPath(new URL('../tools/replay/readReports.mjs', import.meta.url));
 
@@ -149,6 +150,26 @@ describe('registro del servidor de Rust', { skip: serverBinary() ? false : 'falt
       }, { env: { ERROR_LOG_DIR: path.join(dir, 'ocupado') } });
     });
   });
+});
+
+test('?perf escribe un renglón con el nombre, como mucho uno cada segundo y medio, y nada de fuera de la red', { skip: serverBinary() ? false : 'falta compilar cocora-server' }, async () => {
+  await withServer([], async ({ server, client }) => {
+    const lines = () => server.output().split('\n').filter((l) => l.startsWith('[perf]'));
+    const outside = await client({ transports: ['polling'], extraHeaders: { 'x-forwarded-for': '8.8.8.8' } });
+    outside.emit('perf_report', { fps: 1 });
+    const ana = await client();
+    ana.emit('perf_report', 'x'); // no es un informe, pero gasta su turno
+    ana.emit('perf_report', { fps: 2 });
+    await join(ana, 'Ana ☠');
+    await wait(REPORT_MIN_MS + 50);
+    const report = { fps: 58.25, gpu: 'Adreno\u001b[2J', cap: 30 };
+    ana.emit('perf_report', report);
+    ana.emit('perf_report', report);
+    await wait(100);
+    const [line, ...more] = lines();
+    assert.deepEqual(more, []);
+    assert.equal(line.replace(/\d\d:\d\d:\d\d/, 'HORA'), perfReportLine('HORA Ana ? 127.0.0.1', sanitizePerfReport(report)));
+  }, { env: { TRUST_PROXY: '1' } });
 });
 
 describe('red local del servidor de Rust', { skip: serverBinary() ? false : 'falta compilar cocora-server' }, () => {

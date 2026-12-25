@@ -174,18 +174,22 @@ pub fn distancia2_segmentos(p0: [f64; 2], p1: [f64; 2], q0: [f64; 2], q1: [f64; 
     dx * dx + dz * dz
 }
 
-/// `sensorCrossed(s, x0, z0, x1, z1, feetY, height)`: ¿el cuerpo cruzó o toca la línea al pasar de `de` a `a` (x, z)?
-pub fn sensor_cruzado(s: &Sensor, de: [f64; 2], a: [f64; 2], pies_y: f64, alto: f64) -> bool {
+/// La altura de la línea del sensor en el punto más cercano a (x, z).
+pub fn altura_del_sensor(s: &Sensor, en: [f64; 2]) -> f64 {
     let ux = s.b[0] - s.a[0];
     let uz = s.b[2] - s.a[2];
     let l2 = ux * ux + uz * uz;
-    // Altura de la línea donde está el cuerpo ahora
     let t = if l2 > 1e-9 {
-        de_0_a_1(((a[0] - s.a[0]) * ux + (a[1] - s.a[2]) * uz) / l2)
+        de_0_a_1(((en[0] - s.a[0]) * ux + (en[1] - s.a[2]) * uz) / l2)
     } else {
         0.0
     };
-    let y = s.a[1] + (s.b[1] - s.a[1]) * t;
+    s.a[1] + (s.b[1] - s.a[1]) * t
+}
+
+/// `sensorCrossed(s, x0, z0, x1, z1, feetY, height)`: ¿el cuerpo cruzó o toca la línea al pasar de `de` a `a` (x, z)?
+pub fn sensor_cruzado(s: &Sensor, de: [f64; 2], a: [f64; 2], pies_y: f64, alto: f64) -> bool {
+    let y = altura_del_sensor(s, a);
     if y < pies_y - 0.15 || y > pies_y + alto {
         return false;
     }

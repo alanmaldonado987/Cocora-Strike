@@ -1,14 +1,14 @@
-//! Cómo se cuida un bot (`server/room/botTactics.js`): esquivar granadas, cubrirse para curarse y sacar el escudo. De
-//! los vehículos solo queda la decisión de buscar uno, que gasta azar aunque el mapa no tenga ninguno.
+//! Cómo se cuida un bot (`server/room/botTactics.js`): esquivar granadas, cubrirse para curarse y sacar el escudo. Los
+//! vehículos están en `bots_conducir.rs`.
 
 use crate::bots::Enemigo;
 use crate::sala::Sala;
-use cocora_map::consultas::ConsultasMapa;
 use cocora_math::js;
 use cocora_rules::proteccion::escudo_levantado_con;
 use cocora_rules::rayos::V3;
 use cocora_sim::colision::nadando_en;
 use cocora_sim::config_datos::{ONE_HAND_WEAPON_IDS, PLAYER_EYE_HEIGHT};
+use cocora_sim::mapa::MapaFisico;
 use std::f64::consts::PI;
 
 const DODGE_CHECK_MS: f64 = 200.0;
@@ -17,7 +17,6 @@ const COVER_THREAT_MS: f64 = 2500.0;
 const COVER_MAX_MS: f64 = 3500.0;
 const COVER_RADII: [f64; 3] = [5.0, 8.5, 12.0];
 const COVER_ANGLES: [f64; 9] = [0.0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05, 1.4, -1.4];
-const BOT_VEHICLE_CHECK_MS: f64 = 2500.0;
 /// `BOT_SHIELD_PISTOL_M`, `BOT_SHIELD_MIN_HP` y `BOT_SHIELD_DECIDE_MS`
 const BOT_SHIELD_PISTOL_M: f64 = 24.0;
 const BOT_SHIELD_MIN_HP: f64 = 40.0;
@@ -84,7 +83,7 @@ impl Sala {
             for r in COVER_RADII {
                 let (x, z) = (bx + js::sin(a) * r, bz + js::cos(a) * r);
                 let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
-                let y = ConsultasMapa::piso_bajo(mapa, x, by + 3.0, z);
+                let y = mapa.piso_bajo(x, by + 3.0, z);
                 if !y.is_finite() || js::abs(y - by) > 2.5 || nadando_en(mapa, x, y, z) {
                     continue;
                 }
@@ -174,28 +173,6 @@ impl Sala {
             if l.armas.tiene(antes) && ONE_HAND_WEAPON_IDS.contains(&l.equipped) {
                 l.equipped = antes;
             }
-        }
-    }
-
-    /// `botPlanVehicleTrip(bot, now, outsideSafe)` en un mapa sin vehículos ni pueblos: solo el azar que gasta.
-    pub(crate) fn planear_viaje(&mut self, i: usize, fuera: bool) {
-        let (ahora, t) = (self.ahora, self.tormenta);
-        let p = &mut self.jugadores[i];
-        let ia = p.ia.as_deref_mut().expect("un bot sin memoria");
-        if ahora < ia.vehiculo_en {
-            return;
-        }
-        ia.vehiculo_en = ahora + BOT_VEHICLE_CHECK_MS * (0.7 + self.azar.pedir() * 0.6);
-        let c = &p.cuerpo;
-        if p.hp < 40.0 || p.cura_hasta > ahora || !c.on_ground || c.is_swimming {
-            return;
-        }
-        if ia.visto.is_some_and(|v| ahora - v.en < 6000.0) {
-            return;
-        }
-        let al_centro = js::hypot(&[t.x - c.x, t.z - c.z]);
-        if !fuera && al_centro <= t.radio * 0.55 + 45.0 {
-            self.azar.pedir();
         }
     }
 }

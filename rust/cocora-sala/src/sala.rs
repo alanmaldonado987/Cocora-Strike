@@ -1,27 +1,36 @@
 //! La sala (`GameRoom` de `server/gameRoom.js`): su estado, las entradas de los clientes y el avance de cada tick.
 
+use crate::avion::Avion;
 use crate::aviso::Aviso;
-use crate::balas::{balas_nuevas, Golpes, Tiro};
+use crate::balas::{balas_nuevas, Golpes, GolpesAAnimales, GolpesAMaquinas, Tiro};
 use crate::botin::Objeto;
 use crate::bots::NAV_PATHS_PER_TICK;
 use crate::codificador::Codificador;
+use crate::drones::Dron;
+use crate::equipos::{Partida, Tipo};
 use crate::explosivos::{Area, Proyectil};
+use crate::fauna::Animal;
 use crate::jugador::Jugador;
+use crate::malecon::EstadoMalecon;
+use crate::paquetes::Paquetes;
+use crate::plano::{Plano, Zona};
 use crate::puertas::EstadoPuerta;
-use crate::resurgimiento::Partida;
+use crate::tormenta::Tormenta;
+use crate::vehiculos::Vehiculo;
 use cocora_bots::{MultitudBots, Navegacion};
-use cocora_map::consultas::ConsultasMapa;
-use cocora_map::escenarios::Escenario;
+use cocora_map::ayudantes::BRIDGE_SECTIONS;
 use cocora_math::{js, Mulberry32};
 use cocora_rayos::Campo;
 use cocora_rules::bala::Balas;
 use cocora_rules::bots::NivelBot;
-use cocora_rules::carrera::{limpiar_config_carrera, ConfigCarrera};
+use cocora_rules::carrera::ConfigCarrera;
 use cocora_rules::datos::{
     CARRERA_DE_FABRICA, EQUIPOS_DE_FABRICA, NIVELES_BOT, RESURGIMIENTO_DE_FABRICA,
 };
 use cocora_rules::equipos::ConfigEquipos;
 use cocora_rules::resurgimiento::ConfigResurgimiento;
+use cocora_sim::config_datos::player_state;
+use cocora_sim::mapa::{MapaFisico, MapaJugable};
 use indexmap::{IndexMap, IndexSet};
 use serde_json::{json, Value};
 use std::fmt;
@@ -40,7 +49,7 @@ const GAME_OVER_AUTO_LOBBY_MS: f64 = 30_000.0;
 /// Tolerancia de `hasLineOfSight` cuando no se pide otra.
 pub(crate) const TOLERANCIA_VISION: f64 = 0.12;
 
-/// Algo que esta sala no cubre: otros modos, vehículos o drones (docs/MIGRACION_RUST.md).
+/// Algo que esta sala no cubre: otros modos y los sectores sueltos del Malecón (docs/MIGRACION_RUST.md).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NoEntra(pub String);
 
@@ -96,15 +105,6 @@ impl Azar {
     }
 }
 
-/// `storm`: en Resurgimiento no hace daño ni se cierra; se guarda porque va en el resumen y en los mensajes.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Tormenta {
-    pub x: f64,
-    pub z: f64,
-    pub radio: f64,
-    pub timer: f64,
-}
-
 /// `mapLoadWait`: quién está armando el mapa y hasta cuándo se le espera.
 #[derive(Clone, Debug)]
 pub struct EsperaMapa {
@@ -116,6 +116,9 @@ pub struct Sala {
     /// `this.now()`: la hora de la entrada o del tick en curso.
     pub ahora: f64,
     pub azar: Azar,
+    /// `stormRng`: el generador de la semilla de la partida, que reparte los sitios y mueve la zona. No cuenta en
+    /// `randomCalls`.
+    pub(crate) azar_partida: Mulberry32,
     pub fase: Fase,
     pub seed: f64,
     pub semilla_siguiente: f64,
@@ -124,13 +127,18 @@ pub struct Sala {
     /// `lobbyMapId`
     pub mapa_de_sala: &'static str,
     pub de_noche: bool,
-    /// `cloudiness` y `aircraftPreference`: la sala los guarda y los cuenta; el avión es de otros modos.
+    /// `cloudiness`
     pub nubosidad: &'static str,
-    pub avion: &'static str,
+    /// `aircraftPreference` y `matchCounter`: con el automático se alternan los dos aviones.
+    pub avion_elegido: &'static str,
+    pub(crate) aviones_automaticos: u32,
+    /// `plane`: solo en el Valle.
+    pub avion: Option<Avion>,
     /// El mapa de la partida con su mundo de rayos (`None` mientras es el Valle de la primera espera).
-    pub campo: Option<Campo<Escenario>>,
+    pub campo: Option<Campo<MapaJugable>>,
+    pub plano: Plano,
     pub espera_mapa: Option<EsperaMapa>,
-    /// El estado de `campo.mapa.puertas` y de `campo.mapa.vidrios`, en el mismo orden.
+    /// El estado de `plano.puertas` y de `plano.vidrios`, en el mismo orden.
     pub puertas: Vec<EstadoPuerta>,
     pub vidrios_rotos: Vec<bool>,
 
@@ -143,6 +151,14 @@ pub struct Sala {
     pub(crate) siguiente_color: f64,
     /// `botDifficulty`
     pub nivel_bots: &'static NivelBot,
+    /// El mapa de una partida que viene, ya armado en otro hilo: con qué id y semilla. `armar_mapa` lo usa si es el suyo.
+    pub campo_listo: Option<((&'static str, f64), Campo<MapaJugable>)>,
+    /// `attractionClockSec`: segundos del reloj de atracciones del Gran Malecón (0 en los demás mapas).
+    pub reloj: f64,
+    /// `_rideSyncAt`: el reloj del último aviso con el estado de las atracciones.
+    pub(crate) reloj_avisado: f64,
+    /// Lo que cambia del Gran Malecón mientras se juega (`None` en los demás mapas).
+    pub(crate) malecon: Option<EstadoMalecon>,
     /// La malla del mapa que se juega (`botNavMesh()`): `None` mientras se construye.
     pub navegacion: Option<Navegacion>,
     /// `_botCrowd`
@@ -164,6 +180,23 @@ pub struct Sala {
     /// `bulletPool` y `_bulletHits`
     pub balas: Balas<Tiro>,
     pub(crate) golpes: Golpes,
+    /// `_bulletHits.drones`: por dron, quién le dio y cuánto.
+    pub(crate) golpes_a_drones: IndexMap<String, (String, f64)>,
+    /// `_bulletHits.animals`
+    pub(crate) golpes_a_animales: GolpesAAnimales,
+    pub(crate) golpes_a_vehiculos: GolpesAMaquinas,
+    pub vehiculos: IndexMap<String, Vehiculo>,
+    /// `nextVehicleId`
+    pub(crate) siguiente_vehiculo: u32,
+    pub paquetes: Paquetes,
+    /// `sectionHp` de cada puente
+    pub(crate) tramos: Vec<[f64; BRIDGE_SECTIONS]>,
+    /// `wildlife`: también los muertos.
+    pub fauna: IndexMap<String, Animal>,
+    pub(crate) siguiente_animal: u32,
+    pub drones: IndexMap<String, Dron>,
+    /// `nextDroneId`
+    pub(crate) siguiente_dron: u64,
 
     /// `projectiles`, por id
     pub proyectiles: IndexMap<u64, Proyectil>,
@@ -173,12 +206,24 @@ pub struct Sala {
     pub(crate) siguiente_area: f64,
     /// `_sensorPrev`: dónde estaba cada quien en el tick anterior, mientras haya una Claymore plantada.
     pub(crate) antes_del_sensor: Option<IndexMap<String, [f64; 3]>>,
+    /// `_sensorPrevVeh`: lo mismo de los vehículos (x, z).
+    pub(crate) vehiculos_antes_del_sensor: IndexMap<String, [f64; 2]>,
 
     pub tormenta: Tormenta,
+    /// `stormDamageAccum`: segundos desde el último daño de la zona.
+    pub(crate) dano_tormenta: f64,
     pub config_resurgimiento: ConfigResurgimiento,
     /// `teamConfig` y `gunGameConfig`: de los modos que aún no se juegan aquí, solo lo que se elige en la sala.
     pub config_equipos: ConfigEquipos,
     pub config_carrera: ConfigCarrera,
+    /// `practice`: partida libre (`practica.rs`).
+    pub practica: bool,
+    /// `practiceDummiesPlaced`
+    pub(crate) munecos_puestos: bool,
+    /// `allParticipants.length`: los que había al empezar el tick. Un muñeco recién puesto no empuja hasta el siguiente.
+    pub(crate) en_el_tick: usize,
+    /// `devVehicles`: los que salieron de la consola, del más viejo al más nuevo.
+    pub(crate) carros_pedidos: Vec<String>,
     /// `teamMatch`
     pub partida: Option<Partida>,
     /// `matchId` (0: aún ninguna)
@@ -202,15 +247,11 @@ impl Sala {
         let mut azar = Azar::nuevo(semilla);
         let semilla_siguiente = sortear_semilla(&mut azar);
         // createInitialStorm(): la sala empieza en el Valle
-        let tormenta = Tormenta {
-            x: (azar.pedir() - 0.45) * 70.0,
-            z: (azar.pedir() - 0.5) * 70.0,
-            radio: 365.0,
-            timer: 0.0,
-        };
+        let tormenta = Tormenta::inicial(&Zona::del_valle(), || azar.pedir());
         Sala {
             ahora,
             azar,
+            azar_partida: Mulberry32::new(0),
             fase: Fase::Sala,
             seed: DEFAULT_MAP_SEED,
             semilla_siguiente,
@@ -219,8 +260,11 @@ impl Sala {
             mapa_de_sala: DEFAULT_MAP_ID,
             de_noche: false,
             nubosidad: "auto",
-            avion: "auto",
+            avion_elegido: "auto",
+            aviones_automaticos: 0,
+            avion: None,
             campo: None,
+            plano: Plano::default(),
             espera_mapa: None,
             puertas: Vec::new(),
             vidrios_rotos: Vec::new(),
@@ -230,6 +274,10 @@ impl Sala {
             bots_deseados: 6.0,
             siguiente_color: 0.0,
             nivel_bots: &NIVELES_BOT[0].1,
+            campo_listo: None,
+            reloj: 0.0,
+            reloj_avisado: -9.0,
+            malecon: None,
             navegacion: None,
             multitud: None,
             rutas_del_tick: 0,
@@ -241,15 +289,32 @@ impl Sala {
             siguiente_botin: 1.0,
             balas: balas_nuevas(),
             golpes: Golpes::new(),
+            golpes_a_drones: IndexMap::new(),
+            golpes_a_animales: IndexMap::new(),
+            golpes_a_vehiculos: IndexMap::new(),
+            vehiculos: IndexMap::new(),
+            siguiente_vehiculo: 1,
+            paquetes: Paquetes::default(),
+            tramos: Vec::new(),
+            fauna: IndexMap::new(),
+            siguiente_animal: 1,
+            drones: IndexMap::new(),
+            siguiente_dron: 1,
             proyectiles: IndexMap::new(),
             siguiente_proyectil: 1,
             areas: Vec::new(),
             siguiente_area: 1.0,
             antes_del_sensor: None,
+            vehiculos_antes_del_sensor: IndexMap::new(),
             tormenta,
+            dano_tormenta: 0.0,
             config_resurgimiento: RESURGIMIENTO_DE_FABRICA,
             config_equipos: EQUIPOS_DE_FABRICA,
             config_carrera: CARRERA_DE_FABRICA,
+            practica: false,
+            munecos_puestos: false,
+            en_el_tick: 0,
+            carros_pedidos: Vec::new(),
             partida: None,
             numero_partida: 0.0,
             terminada_en: 0.0,
@@ -332,21 +397,26 @@ impl Sala {
                 "test_field_reply",
                 json!({ "text": "No estás en el campo de pruebas.", "ok": false }),
             ),
-            // De otros modos o de otros mapas. En el Resurgimiento nadie queda abatido, no hay vehículos ni drones, y
-            // en Node tampoco hacen nada
-            "team_revive"
-            | "vehicle_enter"
-            | "vehicle_exit"
-            | "vehicle_seat"
-            | "vehicle_flip"
-            | "drone_use"
-            | "drone_input"
-            | "drone_fire"
-            | "player_interact_attraction"
-            | "pick_fruit"
-            | "practice_dummies_here"
-            | "dev_spawn_vehicle"
-            | "dev_teleport" => {}
+            "drone_use" => self.usar_dron(id, texto("type").unwrap_or("")),
+            "drone_input" => self.mover_dron(id, datos),
+            "drone_fire" => self.disparar_dron(id, datos),
+            "vehicle_enter" => {
+                self.subir(id, texto("vehicleId").unwrap_or(""));
+            }
+            "vehicle_exit" => self.bajarse(id),
+            "vehicle_seat" => self.cambiar_asiento(id),
+            "vehicle_flip" => self.enderezar(id, texto("vehicleId").unwrap_or("")),
+            "player_interact_attraction" => self.usar_atraccion(id, datos),
+            "pick_fruit" => self.agarrar_fruta(id, datos["treeId"].as_f64()),
+            "team_revive" => {
+                let a = texto("targetId").unwrap_or("");
+                self.pedir_reanimar(id, a, datos["active"] == true);
+            }
+            "practice_dummies_here" => self.traer_munecos(id),
+            "dev_spawn_vehicle" => {
+                self.pedir_carro(id, texto("type").unwrap_or(""), datos["ride"] == true);
+            }
+            "dev_teleport" => self.teletransportar(id, datos["x"].as_f64(), datos["z"].as_f64()),
             _ => return Err(NoEntra(format!("el mensaje «{ev}»"))),
         }
         Ok(())
@@ -366,16 +436,6 @@ impl Sala {
             _ => {}
         }
         Ok(())
-    }
-
-    /// `setGunGameConfig(raw)`
-    fn configurar_carrera(&mut self, cruda: &Value) {
-        if self.fase != Fase::Jugando {
-            self.config_carrera = limpiar_config_carrera(cruda, &self.config_carrera);
-            if self.fase == Fase::Sala {
-                self.avisar_sala();
-            }
-        }
     }
 
     /// `tick()` → `stepTick()`. `hora_tick` es el reloj del programador de ticks (`_tickClockMs`) y
@@ -400,15 +460,22 @@ impl Sala {
         if self.esperando_mapa() {
             // Quietos y con el reloj parado; la instantánea sigue saliendo
             if let Some(p) = &mut self.partida {
-                p.acaba_en += TICK_MS;
+                // El de las rondas de Equipos sí corre, como en Node
+                if !matches!(p.tipo, Tipo::Equipos(_)) {
+                    p.acaba_en += TICK_MS;
+                }
             }
+            self.avanzar_reloj();
         } else {
             self.mover_a_todos();
             if self.fase != Fase::Jugando {
                 return; // la partida terminó en este tick
             }
         }
+        self.avanzar_paquetes();
+        self.avanzar_vehiculos();
         self.avanzar_explosivos();
+        self.avanzar_drones();
         self.avanzar_balas();
         // `tickTimeMs(now)`: la hora del programador de ticks, si no va muy corrida
         let t = hora_tick.filter(|c| js::abs(ahora - c) <= 100.0);
@@ -420,24 +487,33 @@ impl Sala {
         }
     }
 
-    /// Lo que se detiene mientras alguien arma el mapa: la gente, los bots y el marcador.
+    /// Lo que se detiene mientras alguien arma el mapa: la gente, los bots, y el marcador o la zona.
     fn mover_a_todos(&mut self) {
         self.rutas_del_tick = NAV_PATHS_PER_TICK;
+        self.avanzar_avion();
+        self.avanzar_reloj();
         let participantes: Vec<String> = self.jugadores.keys().cloned().collect();
+        self.en_el_tick = participantes.len();
         for id in &participantes {
             if let Some(i) = self.jugadores.get_index_of(id) {
                 self.avanzar_participante(i);
             }
         }
         self.avanzar_multitud();
-        self.avanzar_resurgimiento();
+        self.avanzar_fauna();
+        if self.partida.is_some() {
+            self.avanzar_partida();
+        } else {
+            self.avanzar_tormenta(TICK_DT);
+        }
     }
 
     /// Lo que hace el tick con quien está vivo: cura, recarga, botín, movimiento, empujones y respiración.
     fn avanzar_participante(&mut self, i: usize) {
-        if !self.jugadores[i].en_juego() {
+        if !self.jugadores[i].en_juego() || self.jugadores[i].muneco {
             return;
         }
+        self.estrenar_munecos(i);
         self.terminar_cura(i);
         self.avanzar_recarga(i);
         self.recoger_al_pasar(i);
@@ -447,19 +523,25 @@ impl Sala {
             self.correr_pasos(i);
             self.avanzar_gesto(i);
             if self.jugadores[i].en_tierra() {
-                self.separar(i);
+                self.llevar_en_atraccion(i);
+                // En la cabina de la Luna del Río no lo empuja nadie
+                if self.jugadores[i].cuerpo.riding_attraction.is_none() {
+                    self.separar(i);
+                }
             }
         }
         let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
         let p = &mut self.jugadores[i];
         let c = &mut p.cuerpo;
-        let suelo = mapa.terreno(c.x, c.z);
-        if c.y < suelo {
-            c.y = suelo;
-            if c.vy < 0.0 {
-                c.vy = 0.0;
+        if c.state != player_state::PLANE {
+            let suelo = mapa.terreno(c.x, c.z);
+            if c.y < suelo {
+                c.y = suelo;
+                if c.vy < 0.0 {
+                    c.vy = 0.0;
+                }
+                c.on_ground = true;
             }
-            c.on_ground = true;
         }
         if p.vivo {
             self.respirar(i);

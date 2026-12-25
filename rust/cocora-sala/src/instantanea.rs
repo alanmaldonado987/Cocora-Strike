@@ -1,13 +1,15 @@
 //! Lo que la sala le cuenta a la gente de sí misma (`serializePlayers`, `sendSelfStates` y `emitWorldTick` de
 //! `server/gameRoom.js`; `lobbyState` y `serializeWorldState` de `server/room/lobby.js`).
 
+use crate::avion::Avion;
 use crate::aviso::Para;
 use crate::codificador::{mismo_json, Fila, Lleno};
+use crate::drones::Dron;
 use crate::explosivos::Puesto;
 use crate::jugador::{accesorios_json, armas_json, mapa_json, Jugador};
 use crate::resurgimiento::cuantizar;
 use crate::sala::Sala;
-use cocora_map::escenarios::IdEscenario;
+use crate::tormenta::EstadoTormenta;
 use cocora_math::js;
 use cocora_proto::columnas_datos::{CAMPOS_CALIENTES, CAMPOS_FRIOS, CAMPOS_PRIVADOS};
 use cocora_proto::escribir::Celda;
@@ -17,7 +19,7 @@ use cocora_rules::equipos::Bando;
 use cocora_sim::cobertura::empacar_cobertura;
 use serde_json::{json, Map, Value};
 
-/// Los campos de `serializePlayers`, en su orden. `isDummy` (los muñecos de la práctica) no se da aquí.
+/// Los campos de `serializePlayers`, en su orden. A los muñecos de la Práctica, `entero` les suma `isDummy`.
 const CAMPOS_JUGADOR: [&str; 48] = [
     "id",
     "name",
@@ -160,10 +162,16 @@ impl Jugador {
                     .map(|&id| (id.to_string(), json!(l.armas.tiene(id))))
                     .collect(),
             ),
-            // El avión, los vehículos, los drones y los abatidos son de otros modos
-            "seatIndex" | "cabinProgress" | "downed" => json!(0.0),
-            "seat" => json!(-1.0),
-            "drone" => json!(false),
+            "seatIndex" => json!(self.cabina.asiento),
+            "cabinProgress" => q(self.cabina.avance, 3),
+            "reviving" => json!(self.reviviendo.as_ref().map(|r| &r.a)),
+            "downed" => json!(self
+                .abatido
+                .as_ref()
+                .map_or(0.0, |a| js::max(1.0, js::ceil((a.hasta - ahora) / 1000.0)))),
+            "vehicleId" => json!(c.vehicle_id),
+            "seat" => json!(if c.vehicle_id.is_some() { c.seat } else { -1.0 }),
+            "drone" => json!(self.dron.is_some()),
             _ => Value::Null,
         }
     }
@@ -171,11 +179,13 @@ impl Jugador {
     /// El jugador entero, como va en `game_started` y `resumed`.
     fn entero(&self, ahora: f64) -> Value {
         let campos = CAMPOS_JUGADOR.into_iter().chain(["unlockedWeapons"]);
-        Value::Object(
-            campos
-                .map(|k| (k.to_string(), self.campo(k, ahora)))
-                .collect(),
-        )
+        let mut v: Map<String, Value> = campos
+            .map(|k| (k.to_string(), self.campo(k, ahora)))
+            .collect();
+        if self.muneco {
+            v.insert("isDummy".into(), json!(true));
+        }
+        Value::Object(v)
     }
 
     fn fila(&self, ahora: f64) -> Fila {
@@ -212,6 +222,15 @@ impl Jugador {
     fn armamento(&self) -> Value {
         json!({ "weapons": armas_json(&self.lleva.armas), "reserveAmmo": self.lleva.reserve_ammo })
     }
+
+    /// `loadout` de `resurgence_respawn` y `gun_game_level`: el armamento, lo que empuña y sus curas.
+    pub(crate) fn lleva_puesto(&self) -> Value {
+        let mut v = self.armamento();
+        v["equipped"] = json!(self.lleva.equipped);
+        v["bandages"] = json!(self.lleva.bandages);
+        v["medkits"] = json!(self.lleva.medkits);
+        v
+    }
 }
 
 impl Sala {
@@ -247,48 +266,32 @@ impl Sala {
 
     /// `serializeWorldState()`: el botín, las puertas, los vidrios y los contenedores. Lo demás es de otros mapas.
     fn estado_del_mundo(&self) -> Map<String, Value> {
-        let mapa = &self.campo.as_ref().expect("sin mapa").mapa;
-        let puertas = mapa.puertas.iter().zip(&self.puertas).map(|(d, e)| {
+        let plano = &self.plano;
+        let puertas = plano.puertas.iter().zip(&self.puertas).map(|(d, e)| {
             json!({ "id": d.id, "isOpen": e.abierta, "hp": e.hp, "destroyed": e.destruida })
         });
-        let vidrios = mapa.vidrios.iter().zip(&self.vidrios_rotos);
+        let vidrios = plano.vidrios.iter().zip(&self.vidrios_rotos);
         let rotos = vidrios.filter(|(_, &roto)| roto).map(|(v, _)| json!(v.id));
-        let contenedores = mapa.contenedores.iter().filter(|c| c.destroyed);
+        let contenedores = plano.contenedores.iter().filter(|c| c.destroyed);
         let partes = [
             ("loot", self.botin.values().map(|o| o.json()).collect()),
             ("doors", puertas.collect()),
             ("brokenWindows", rotos.collect()),
-            ("houseDamage", json!([])),
-            ("bridgeDamage", json!([])),
+            ("houseDamage", json!(self.casas_rotas())),
+            ("bridgeDamage", json!(self.puentes_rotos())),
             (
                 "containers",
                 contenedores.map(|c| json!(c.id)).collect::<Value>(),
             ),
-            ("maleconDestroyed", json!([])),
-            ("attractionState", Value::Null),
-            ("maleconFruits", json!([])),
-            ("wildlife", json!([])),
+            ("maleconDestroyed", json!(self.estructuras_caidas())),
+            ("attractionState", self.atracciones_json()),
+            ("maleconFruits", json!(self.fruta_que_falta())),
+            ("wildlife", self.fauna_json()),
         ];
         partes
             .map(|(k, v)| (k.to_string(), v))
             .into_iter()
             .collect()
-    }
-
-    /// `this.storm`: en Resurgimiento no se cierra.
-    fn tormenta_json(&self) -> Value {
-        let t = self.tormenta;
-        json!({
-            "centerX": t.x,
-            "centerZ": t.z,
-            "radius": t.radio,
-            "startRadius": t.radio,
-            "targetRadius": t.radio,
-            "phaseIndex": 0,
-            "state": "waiting",
-            "timer": t.timer,
-            "dps": 0,
-        })
     }
 
     /// Lo que llevan igual `game_started`, `joined_midgame` y `resumed`: la partida, el mapa y el mundo como está.
@@ -300,8 +303,11 @@ impl Sala {
             ("mapId", json!(self.map_id)),
             ("timeOfDay", json!(self.hora())),
             ("cloudiness", json!(self.nubosidad)),
-            ("plane", Value::Null),
-            ("storm", self.tormenta_json()),
+            (
+                "plane",
+                { self.avion.as_ref() }.map_or(Value::Null, Avion::json),
+            ),
+            ("storm", self.tormenta.json()),
             ("botDifficulty", json!(self.nivel_bots.id)),
             ("teams", self.marcador()),
         ] {
@@ -310,18 +316,23 @@ impl Sala {
         v
     }
 
-    /// `emitTeamGameStarted()`
+    /// `emitTeamGameStarted()`, y el `game_started` de `startGame` en Battle Royale.
     pub(crate) fn avisar_inicio(&mut self) {
         self.codificador.reiniciar();
         self.mandar_lo_privado(true);
         self.ultimo_final = None;
         self.numero_partida += 1.0;
-        let personas = self.jugadores.values().filter(|p| !p.es_bot);
-        let armas: Map<_, _> = personas.map(|p| (p.id.clone(), p.armamento())).collect();
         let mut datos = self.partida_en_curso();
         datos.insert("players".into(), self.todos_los_jugadores());
-        datos.insert("practice".into(), json!(false));
-        datos.insert("practiceLoadouts".into(), Value::Object(armas));
+        datos.insert("practice".into(), json!(self.practica));
+        if self.partida.is_some() || self.practica {
+            let personas = self.jugadores.values().filter(|p| !p.es_bot);
+            let armas = personas.map(|p| (p.id.clone(), p.armamento())).collect();
+            datos.insert("practiceLoadouts".into(), Value::Object(armas));
+        }
+        if self.partida.is_none() {
+            datos.remove("teams");
+        }
         self.emitir("game_started", Value::Object(datos));
     }
 
@@ -339,7 +350,7 @@ impl Sala {
         datos.insert("selfId".into(), json!(id));
         datos.insert("alive".into(), json!(p.en_juego()));
         datos.insert("players".into(), self.todos_los_jugadores());
-        datos.insert("practice".into(), json!(false));
+        datos.insert("practice".into(), json!(self.practica));
         if p.en_juego() {
             datos.insert("practiceLoadouts".into(), json!({ id: p.armamento() }));
         }
@@ -383,6 +394,21 @@ impl Sala {
     fn tick_completo(&self, t: f64) -> Lleno {
         let gente = || self.jugadores.values().filter(|p| !p.mirando);
         let s = self.tormenta;
+        let fases = self.plano.zona.fases.len();
+        let mut tormenta = json!({
+            "centerX": cuantizar(s.centro[0], 1),
+            "centerZ": cuantizar(s.centro[1], 1),
+            "radius": cuantizar(s.radio, 2),
+            "targetRadius": s.radio_meta,
+            "state": s.estado.id(),
+            "timer": js::ceil(s.timer),
+            "phaseIndex": fases.min(s.fase + 1),
+            "dps": s.dps,
+        });
+        if s.estado == EstadoTormenta::Cerrandose && !s.centro_fijo {
+            tormenta["targetCenterX"] = json!(cuantizar(s.meta[0], 1));
+            tormenta["targetCenterZ"] = json!(cuantizar(s.meta[1], 1));
+        }
         let mut proyectiles = Vec::new();
         let mut colocados = Vec::new();
         for (id, p) in &self.proyectiles {
@@ -411,7 +437,7 @@ impl Sala {
                     sensor_len,
                     sensor_slope,
                     dueno: Some(&p.dueno),
-                    vehiculo: None,
+                    vehiculo: { p.sobre.as_ref() }.map(|s| (&*s.id, s.en, s.normal)),
                 },
                 self.ahora,
             );
@@ -425,20 +451,22 @@ impl Sala {
         }
         Lleno {
             t,
-            vivos: gente().filter(|p| p.vivo).count() as f64,
+            vivos: gente().filter(|p| p.sigue_vivo()).count() as f64,
             jugadores: gente().map(|p| p.fila(self.ahora)).collect(),
-            tormenta: json!({
-                "centerX": cuantizar(s.x, 1),
-                "centerZ": cuantizar(s.z, 1),
-                "radius": cuantizar(s.radio, 2),
-                "targetRadius": s.radio,
-                "state": "waiting",
-                "timer": js::ceil(s.timer),
-                "phaseIndex": 1,
-                "dps": 0,
-            }),
+            tormenta,
             proyectiles,
             colocados,
+            drones: self.drones.values().map(Dron::fila).collect(),
+            avion: self.avion.clone(),
+            fauna: { self.fauna.iter() }
+                .filter(|(_, a)| a.vivo)
+                .map(|(id, a)| a.celdas(id))
+                .collect(),
+            vehiculos: self.filas_de_vehiculos(),
+            interes: { self.jugadores.values() }
+                .filter(|p| !p.es_bot)
+                .map(|p| [p.cuerpo.x, p.cuerpo.z])
+                .collect(),
         }
     }
 
@@ -448,15 +476,6 @@ impl Sala {
             "night"
         } else {
             "day"
-        }
-    }
-
-    /// `lobbyChosenMapId()`: el mapa elegido para los demás modos.
-    fn mapa_elegido(&self) -> &'static str {
-        if IdEscenario::desde(self.mapa_siguiente).is_some() {
-            self.mapa_de_sala
-        } else {
-            self.mapa_siguiente
         }
     }
 
@@ -485,7 +504,7 @@ impl Sala {
             "players": self.jugadores.values().map(ficha).collect::<Vec<_>>(),
             "botCount": self.jugadores.values().filter(|p| p.es_bot).count(),
             "botDifficulty": self.nivel_bots.id,
-            "aircraftType": self.avion,
+            "aircraftType": self.avion_elegido,
             "mapId": self.mapa_elegido(),
             "timeOfDay": self.hora(),
             "cloudiness": self.nubosidad,

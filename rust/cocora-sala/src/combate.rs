@@ -1,12 +1,15 @@
 //! El combate (`server/room/combat.js`): el daño y las bajas.
 
 use crate::balas::v3_json;
+use crate::equipos::Tipo;
 use crate::explosivos::Blanco;
 use crate::jugador::{Jugador, Punto};
 use crate::rebobinado::hora_que_vio;
+use crate::resurgimiento::a_centimetros;
 use crate::sala::{Fase, Sala};
 use cocora_math::js;
 use cocora_rules::arma::{arma, Arma, Zona};
+use cocora_rules::caja::contenido_de_caja;
 use cocora_rules::disparo::{
     anotar_tiro, cadencia_ok, dispersion, gasto, perdigon, tiene_alterno, tiro_silenciado,
     triangulo, Postura,
@@ -21,7 +24,7 @@ use cocora_rules::rayos::{hay_vision, V3};
 use cocora_sim::cobertura::{alto_ojos, parte_asomada};
 use cocora_sim::config_datos::{
     deploy_config, move_mode, player_state, PLAYER_CROUCH_EYE_HEIGHT, PLAYER_EYE_HEIGHT,
-    PLAYER_PRONE_EYE_HEIGHT, PLAYER_SLIDE_EYE_HEIGHT,
+    PLAYER_PRONE_EYE_HEIGHT, PLAYER_SLIDE_EYE_HEIGHT, SEATED_EYE_HEIGHT,
 };
 use serde_json::{json, Value};
 use std::f64::consts::PI;
@@ -91,7 +94,7 @@ fn origen_xz(x: f64, z: f64) -> Value {
     if !x.is_finite() || !z.is_finite() {
         return Value::Null;
     }
-    json!({ "x": js::round(x * 100.0) / 100.0, "z": js::round(z * 100.0) / 100.0 })
+    json!({ "x": a_centimetros(x), "z": a_centimetros(z) })
 }
 
 /// `shieldPoseOfPlayer(p, now)`
@@ -101,19 +104,25 @@ fn postura_de(p: &Jugador, ahora: f64) -> PosturaEscudo {
         || c.move_mode == move_mode::DIVE
         || c.is_swimming
         || p.cura_hasta > ahora
-        || p.gesto.activo.is_some();
+        || p.reviviendo.is_some()
+        || p.gesto.activo.is_some()
+        || p.dron.is_some();
     postura_escudo(p.lleva.equipped, Some(c.state), ocupado)
 }
 
 /// `killerLabel` de `eliminatePlayer`
-fn culpable(d: &Dano) -> &str {
+fn culpable(d: &Dano, en_malecon: bool) -> &str {
     match (d.causa, &d.atacante) {
+        ("bear", _) => "Oso de Anteojos",
+        ("jaguar", _) => "Jaguar Colombiano",
         ("fall", _) => "Caída de Altura",
+        ("drown", _) if en_malecon => "El Río Magdalena",
         ("drown", _) => "El Río Quindío",
         ("quit", _) => "Abandonó la partida",
         (_, Some(a)) => &a.nombre,
         ("explosion", None) => "Una explosión",
         ("fire", None) => "El fuego",
+        ("vehicle", None) => "Un vehículo",
         (_, None) => "La Tormenta",
     }
 }
@@ -125,11 +134,23 @@ impl Sala {
         if !v.vivo || self.fase != Fase::Jugando || cantidad <= 0.0 {
             return;
         }
+        if d.causa != "quit" && v.en_gracia(self.ahora) {
+            return;
+        }
         v.cortar_gesto(); // un golpe corta el baile (y el pedido)
         let de_otro = d.atacante.as_ref().filter(|a| a.id != v.id);
-        if de_otro.is_some_and(|a| son_aliados(a.ficha(), v.ficha())) {
-            return; // sin fuego aliado
+        if let Some(partida) = &self.partida {
+            if !partida.peleando() {
+                return; // entre rondas nadie recibe daño
+            }
+            let aliado = de_otro.is_some_and(|a| son_aliados(a.ficha(), v.ficha()));
+            if aliado && !partida.config.friendly_fire {
+                return;
+            }
         }
+        self.dejar_de_reanimar(victima);
+        let v = &mut self.jugadores[victima];
+        let de_otro = d.atacante.as_ref().filter(|a| a.id != v.id);
 
         let c = &v.cuerpo;
         let postura = if v.lleva.shield > 0.0 {
@@ -198,19 +219,31 @@ impl Sala {
         if let Some(z) = d.zona {
             datos["zone"] = json!(z.id());
         }
-        let cayo = v.hp <= 0.0;
+        let cayo = v.hp <= 0.0 && !v.muneco;
+        if v.muneco {
+            v.hp = v.hp_max; // el aviso dice con cuánta quedaba; nunca cae
+        }
         self.emitir("player_damaged", datos);
-        if cayo {
+        if cayo && !self.tumbar(victima, &d) {
             self.eliminar(victima, &d);
+            self.revisar_ganador();
         }
     }
 
-    /// `eliminatePlayer(victim, attacker, sourceName)`. En Resurgimiento nadie queda abatido: cae y reaparece.
-    fn eliminar(&mut self, victima: usize, d: &Dano) {
-        let vivos = self.jugadores.values().filter(|p| p.en_juego()).count();
+    /// `eliminatePlayer(victim, attacker, sourceName)`
+    pub(crate) fn eliminar(&mut self, victima: usize, d: &Dano) {
+        let del_abatido = self.culpa_del_abatido(victima, d);
+        let d = del_abatido.as_ref().unwrap_or(d);
+        let vivos = self.jugadores.values().filter(|p| p.sigue_vivo()).count();
         let v = &mut self.jugadores[victima];
+        let en_avion = v.cuerpo.state == player_state::PLANE;
         v.hp = 0.0;
+        if v.sentado() {
+            self.bajar(victima, true); // el cuerpo cae junto al vehículo
+        }
+        let v = &mut self.jugadores[victima];
         v.vivo = false;
+        v.bajar_de_atraccion();
         v.cuerpo.is_sliding = false;
         v.cuerpo.is_crouching = false;
         v.cuerpo.is_prone = false;
@@ -226,21 +259,44 @@ impl Sala {
         let ficha = (id.as_str(), bando);
         if let Some(a) = d.atacante.as_ref().filter(|a| a.id != id) {
             if !son_aliados(a.ficha(), ficha) {
-                if let Some(p) = self.jugadores.get_mut(&a.id).filter(|_| !a.salio) {
-                    p.bajas += 1.0;
+                let quien = self.jugadores.get_index_of(&a.id);
+                if let Some(i) = quien.filter(|_| !a.salio) {
+                    self.jugadores[i].bajas += 1.0;
+                    self.bono_por_baja(i);
                 }
             }
         }
-        self.muerte_en_resurgimiento(victima, d.atacante.as_ref(), d.causa);
+        match self.partida.as_ref().map(|p| &p.tipo) {
+            Some(Tipo::Resurgimiento) => {
+                self.muerte_en_resurgimiento(victima, d.atacante.as_ref(), d.causa);
+            }
+            Some(Tipo::Carrera(_)) => {
+                self.muerte_en_la_carrera(victima, d.atacante.as_ref(), d.causa);
+            }
+            // Sin caja: vuelve en la ronda que sigue
+            Some(Tipo::Equipos(_)) => self.soltar_al_muerto(victima),
+            // Quien abandona desde el avión no deja nada
+            None if en_avion && d.causa == "quit" => {}
+            None => {
+                let v = &self.jugadores[victima];
+                let (dentro, sitio) = (contenido_de_caja(&v.lleva), v.punto());
+                self.soltar_caja(dentro, sitio, Some(nombre.clone()));
+            }
+        }
 
         let mut datos = json!({
             "victimId": id,
             "victimName": nombre,
             "killerId": d.atacante.as_ref().map(|a| &a.id),
-            "killerName": culpable(d),
+            "killerName": culpable(d, self.malecon.is_some()),
             "reason": d.causa,
         });
-        if let Some(a) = &d.atacante {
+        if self.partida.is_none() {
+            datos["placement"] = json!(vivos);
+            let jugaron = self.jugadores.values();
+            let jugaron = jugaron.filter(|p| !p.mirando && !p.muneco).count();
+            datos["total"] = json!(jugaron);
+        } else if let Some(a) = &d.atacante {
             datos["teamKill"] = json!(son_aliados(a.ficha(), ficha));
         }
         self.emitir("player_eliminated", datos);
@@ -251,7 +307,14 @@ impl Sala {
 const DRAW_NET_MARGIN_MS: f64 = 80.0;
 
 /// `intersectRayCylinder(origin, dir, cx, cy, cz, hitRadius, height, maxDist)`: a qué distancia entra el rayo.
-fn rayo_a_cilindro(o: V3, d: V3, pie: V3, radio: f64, alto: f64, max: f64) -> Option<f64> {
+pub(crate) fn rayo_a_cilindro(
+    o: V3,
+    d: V3,
+    pie: V3,
+    radio: f64,
+    alto: f64,
+    max: f64,
+) -> Option<f64> {
     let (ox, oz) = (o[0] - pie[0], o[2] - pie[2]);
     let a = d[0] * d[0] + d[2] * d[2];
     let (mut entra, mut sale) = (0.1, max);
@@ -331,16 +394,16 @@ impl Jugador {
         let en = self.estaba(hora.unwrap_or(f64::INFINITY));
         let c = &self.cuerpo;
         let mut cuerpo = Cuerpo {
-            pies: [en.x, en.y, en.z],
+            pies: [en.x + en.acercado[0], en.y, en.z + en.acercado[1]],
             yaw: en.yaw,
             pitch: en.pitch,
             postura: en.postura,
         };
         // Cubierto tras algo bajo: el cuerpo baja hasta quedar a ras de él
-        let cubierto = c.cover_mode > 0.0;
+        let cubierto = c.cover_mode > 0.0 && self.abatido.is_none();
         if cubierto {
-            cuerpo.postura = postura(c, false);
-            cuerpo.pies[1] -= bajada_cobertura(c, false);
+            cuerpo.postura = postura(c, self.reviviendo.is_some());
+            cuerpo.pies[1] -= bajada_cobertura(c, self.reviviendo.is_some());
         }
         let golpe = rayo_a_cuerpo(o, d, &cuerpo, max, de_mas);
         // Asomado por una esquina: la cabeza y el hombro salen del borde
@@ -362,9 +425,12 @@ impl Jugador {
         }
     }
 
-    /// `getParticipantEyeHeight(p)`, a pie.
+    /// `getParticipantEyeHeight(p)`
     pub(crate) fn ojos(&self) -> f64 {
         let c = &self.cuerpo;
+        if self.sentado() {
+            return SEATED_EYE_HEIGHT;
+        }
         if c.is_prone || c.is_diving {
             return PLAYER_PRONE_EYE_HEIGHT;
         }
@@ -417,9 +483,13 @@ impl Sala {
         let (Some(origen), Some(dir)) = (leer_v3(&datos["origin"]), leer_v3(&datos["dir"])) else {
             return;
         };
-        let Some(w) = arma(p.lleva.equipped).filter(|_| p.en_tierra()) else {
+        let sentado = p.sentado();
+        let Some(w) = arma(p.lleva.equipped).filter(|_| sentado || p.en_tierra()) else {
             return;
         };
+        if sentado && (w.deploy.is_some() || !self.puede_disparar_sentado(i, dir)) {
+            return;
+        }
         // Sin blanco fijado, el Javelin no sale
         let fijado = leer_v3(&datos["target"]).filter(|_| w.lock_on);
         let blanco = fijado.and_then(|en| self.blanco_fijado(i, w, en, datos["lockId"].as_str()));
@@ -437,6 +507,7 @@ impl Sala {
         if p.cura_hasta > 0.0 {
             self.cancelar_cura(i);
         }
+        self.dejar_de_reanimar(i); // disparar suelta al aliado que se revivía
         let p = &mut self.jugadores[i];
         p.silenciador_puesto = datos["sup"] == true;
         p.tiro_con_mira = datos["ads"] == true;
@@ -518,6 +589,8 @@ impl Sala {
             ..s
         };
         if w.id != "fists" {
+            let c = &self.jugadores[i].cuerpo;
+            self.espantar_chiguiros([c.x, c.z]);
             self.alertar_bots_cerca(i);
         }
         self.soltar_balas(i, &salida);
@@ -558,8 +631,8 @@ impl Sala {
             origen[2] - ojos[2],
         ]);
         let campo = self.campo.as_ref().expect("sin mapa");
-        let rayos = campo.mundo.con(&campo.mapa.colisiones);
-        if lejos <= 2.1 && hay_vision(&rayos, None, ojos, origen, 0.04) {
+        let rayos = campo.vista();
+        if lejos <= 2.1 && hay_vision(&rayos, ojos, origen, 0.04) {
             origen
         } else {
             ojos
@@ -577,7 +650,7 @@ impl Sala {
         let cono = if varios && puntas.is_none() {
             let como = Postura {
                 speed: js::hypot(&[c.vx, c.vz]),
-                airborne: !c.on_ground,
+                airborne: p.en_tierra() && !c.on_ground,
                 sliding: c.is_sliding,
                 crouching: c.is_crouching,
                 prone: c.is_prone,

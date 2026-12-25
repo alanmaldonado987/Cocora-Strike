@@ -6,7 +6,6 @@ use crate::combate::Salida;
 use crate::explosivos::{Blanco, LANZABLE};
 use crate::jugador::Jugador;
 use crate::sala::Sala;
-use cocora_map::consultas::ConsultasMapa;
 use cocora_math::js;
 use cocora_rules::arma::{arma, explosivo, Zona};
 use cocora_rules::balistica::{caida_bala, tiempo_de_vuelo};
@@ -14,7 +13,7 @@ use cocora_rules::datos::bot_ai_config;
 use cocora_rules::equipos::son_aliados;
 use cocora_rules::impacto::punto_del_cuerpo;
 use cocora_rules::rayos::V3;
-use cocora_sim::config_datos::{deploy_config, PLAYER_EYE_HEIGHT};
+use cocora_sim::config_datos::{deploy_config, player_state, PLAYER_EYE_HEIGHT};
 
 /// `BOT_THROW_COOLDOWN_MS`
 const BOT_THROW_COOLDOWN_MS: f64 = 7000.0;
@@ -24,10 +23,17 @@ const BOT_GRENADE_MAX_M: f64 = 26.0;
 const BOT_GRENADE_LOST_MS: f64 = 3000.0;
 /// `BOT_AIM_JITTER`: cuánto se le abre la puntería, por metro de distancia.
 const BOT_AIM_JITTER: f64 = 0.028;
+/// `DOWNED_TARGET_PENALTY_M`: un abatido cuenta como si estuviera esto más lejos.
+const DOWNED_TARGET_PENALTY_M: f64 = 1000.0;
 /// Los explosivos con blanco salen a donde toque: la dirección no cuenta.
 const ARRIBA: V3 = [0.0, 1.0, 0.0];
 
 impl Jugador {
+    /// Se le puede ver: juega y ya saltó del avión.
+    fn fuera_del_avion(&self) -> bool {
+        self.en_juego() && self.cuerpo.state != player_state::PLANE
+    }
+
     /// Los ojos de un bot, siempre de pie.
     pub(crate) fn ojos_de_bot(&self) -> V3 {
         let [x, y, z] = self.pies();
@@ -56,7 +62,7 @@ impl Sala {
         } else {
             let seguido = self.jugadores[i].ia().blanco.as_deref();
             let k = seguido.and_then(|id| self.jugadores.get_index_of(id));
-            let e = k.filter(|&k| self.jugadores[k].en_juego());
+            let e = k.filter(|&k| self.jugadores[k].fuera_del_avion());
             e.map(|k| Enemigo {
                 i: k,
                 dist: self.a_metros(i, k),
@@ -86,16 +92,22 @@ impl Sala {
         js::hypot(&[b.x - a.x, b.z - a.z])
     }
 
-    /// El enemigo más cercano que ve.
+    /// El enemigo más cercano que ve; a un abatido solo lo remata si no ve a otro.
     fn mirar(&self, i: usize, alcance: f64) -> Option<Enemigo> {
-        let mut mejor: Option<Enemigo> = None;
+        let mut mejor = None;
+        let mut menos = f64::INFINITY;
         for (k, o) in self.jugadores.values().enumerate() {
-            if k == i || !o.en_juego() || son_aliados(self.jugadores[i].ficha(), o.ficha()) {
+            if k == i || !o.fuera_del_avion() || son_aliados(self.jugadores[i].ficha(), o.ficha()) {
                 continue;
             }
             let dist = self.a_metros(i, k);
-            let mas_cerca = dist < mejor.map_or(f64::INFINITY, |e| e.dist) && dist < alcance;
-            if mas_cerca && self.lo_ve(i, k, alcance) {
+            let cuenta = if o.abatido.is_some() {
+                dist + DOWNED_TARGET_PENALTY_M
+            } else {
+                dist
+            };
+            if cuenta < menos && dist < alcance && self.lo_ve(i, k, alcance) {
+                menos = cuenta;
                 mejor = Some(Enemigo { i: k, dist });
             }
         }
@@ -103,7 +115,7 @@ impl Sala {
     }
 
     /// `canBotSeeTarget(bot, other, maxRange, now)`
-    fn lo_ve(&self, i: usize, k: usize, alcance: f64) -> bool {
+    pub(crate) fn lo_ve(&self, i: usize, k: usize, alcance: f64) -> bool {
         let (bot, o) = (&self.jugadores[i], &self.jugadores[k]);
         let (b, c) = (&bot.cuerpo, &o.cuerpo);
         let (dx, dz) = (c.x - b.x, c.z - b.z);
@@ -153,7 +165,7 @@ impl Sala {
         let o = &self.jugadores[e.i];
         let pies = o.pies();
         let (vx, vz) = (o.cuerpo.vx, o.cuerpo.vz);
-        let pecho = punto_del_cuerpo(&o.cuerpo, false, Zona::Pecho);
+        let pecho = punto_del_cuerpo(&o.cuerpo, o.reviviendo.is_some(), Zona::Pecho);
         let p = &mut self.jugadores[i];
         p.cuerpo.yaw = js::atan2(pies[0] - p.cuerpo.x, pies[2] - p.cuerpo.z);
         let ia = p.ia();

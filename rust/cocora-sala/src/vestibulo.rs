@@ -2,9 +2,11 @@
 //! mapa elegido y la vuelta de la partida.
 
 use crate::bots::Memoria;
+use crate::equipos::Tipo;
 use crate::jugador::{cortar, Gesto, Jugador};
+use crate::plano::Plano;
 use crate::sala::{sortear_semilla, EsperaMapa, Fase, NoEntra, Sala};
-use cocora_map::escenarios::{Escenario, IdEscenario};
+use cocora_map::escenarios::IdEscenario;
 use cocora_math::js;
 use cocora_rayos::Campo;
 use cocora_rules::datos::{
@@ -13,6 +15,7 @@ use cocora_rules::datos::{
 use cocora_rules::equipos::son_aliados;
 use cocora_rules::grupos::Mapa;
 use cocora_sim::config_datos::player_state;
+use cocora_sim::mapa::MapaJugable;
 use indexmap::IndexSet;
 use serde_json::{json, Value};
 
@@ -27,7 +30,7 @@ const BOT_NAMES: [&str; 8] = [
     "PalmaDeCera",
     "CafeteroRex",
 ];
-const MAX_BOTS: usize = 8;
+pub(crate) const MAX_BOTS: usize = 8;
 /// `LOBBY_CHAT_KEEP`
 const LOBBY_CHAT_KEEP: usize = 40;
 /// `MAP_LOAD_WAIT_MS`
@@ -44,6 +47,11 @@ pub fn limpiar_mapa(id: &str) -> &'static str {
         "carguero" => "carguero",
         _ => "cocora",
     }
+}
+
+/// ¿Este mapa se juega aquí? El Valle, el Gran Malecón y los escenarios pequeños; los sectores sueltos del Malecón, no.
+fn se_arma(mapa: &str) -> bool {
+    matches!(mapa, "cocora" | "malecon_rio") || IdEscenario::desde(mapa).is_some()
 }
 
 impl Sala {
@@ -143,19 +151,15 @@ impl Sala {
         p.pasos.ultimo = 0.0;
         p.pasos.callado = Some(0.0);
         p.pasos.resincronia = 0.0;
-        let (con_drones, juega) = (p.con_drones, p.en_juego());
+        let juega = p.en_juego();
         self.pedir_clave(id);
         if juega {
             self.mandar_lo_privado(false);
         }
         self.contar_a_quien_vuelve(id);
-        // sendDroneItems(p): a pie no hay drones
-        let datos = if con_drones {
-            json!({ "items": { "atlas": 0, "halcon": 0 }, "active": {}, "control": null, "message": null })
-        } else {
-            json!({ "items": {}, "active": {}, "message": null })
-        };
-        self.emitir_a(id, "drone_items", datos);
+        if let Some(i) = self.jugadores.get_index_of(id) {
+            self.contar_drones(i, None);
+        }
     }
 
     /// `setPlayerAway(playerId, isAway)`
@@ -251,7 +255,13 @@ impl Sala {
         };
         let sufijo: String = base36(self.azar.pedir()).chars().skip(2).take(5).collect();
         let id = format!("bot_{}_{sufijo}", self.ahora);
-        let mut p = self.participante(&id, &nombre, true);
+        let p = self.participante_bot(&id, &nombre);
+        Some(self.jugadores.insert_full(id, p).0)
+    }
+
+    /// `createFreshParticipant(id, name, true)`: su apariencia y su memoria, al azar.
+    pub(crate) fn participante_bot(&mut self, id: &str, nombre: &str) -> Jugador {
+        let mut p = self.participante(id, nombre, true);
         for (ranura, variantes) in VARIANTES {
             let v = variantes[self.azar.indice(variantes.len())];
             p.lleva.weapon_skins.poner(ranura, v);
@@ -265,7 +275,7 @@ impl Sala {
             self.siguiente_desfase,
         )));
         self.siguiente_desfase += 1;
-        Some(self.jugadores.insert_full(id, p).0)
+        p
     }
 
     /// `addBot()`
@@ -294,20 +304,30 @@ impl Sala {
         }
     }
 
+    /// `desiredBotCount = n`, y los que falten o sobren en la sala.
+    pub(crate) fn pedir_bots(&mut self, n: f64) {
+        self.bots_deseados = js::max(0.0, js::min(MAX_BOTS as f64, js::round(n)));
+        self.ajustar_bots(self.bots_deseados);
+    }
+
+    /// `aircraftPreference = id`, si ese avión existe.
+    pub(crate) fn elegir_avion(&mut self, id: &Value) {
+        let id = id.as_str();
+        if let Some(avion) = AVIONES.into_iter().find(|a| Some(*a) == id) {
+            self.avion_elegido = avion;
+        }
+    }
+
     /// `configureBots(cfg)`
     pub(crate) fn configurar_bots(&mut self, cfg: &Value) {
         if self.fase != Fase::Sala {
             return;
         }
         if let Some(n) = cfg["botCount"].as_f64() {
-            self.bots_deseados = js::max(0.0, js::min(MAX_BOTS as f64, js::round(n)));
-            self.ajustar_bots(self.bots_deseados);
+            self.pedir_bots(n);
         }
         self.elegir_nivel_bots(&cfg["botDifficulty"]);
-        let avion = cfg["aircraftType"].as_str();
-        if let Some(avion) = AVIONES.into_iter().find(|a| Some(*a) == avion) {
-            self.avion = avion;
-        }
+        self.elegir_avion(&cfg["aircraftType"]);
         if let Some(id) = cfg["mapId"].as_str().filter(|s| !s.is_empty()) {
             let id = limpiar_mapa(id);
             self.mapa_de_sala = id;
@@ -337,9 +357,9 @@ impl Sala {
         }
     }
 
-    /// `setTimeOfDay(mode)`: solo el anfitrión (o cualquiera en Práctica, que aquí no se juega).
+    /// `setTimeOfDay(mode)`: solo el anfitrión, o cualquiera en Práctica.
     pub(crate) fn poner_la_hora(&mut self, id: &str, modo: Option<&str>) {
-        if self.es_anfitrion(id) {
+        if self.es_anfitrion(id) || self.practica {
             self.de_noche = modo == Some("night");
             let datos = json!({ "timeOfDay": self.hora() });
             self.emitir("time_of_day_changed", datos);
@@ -366,7 +386,10 @@ impl Sala {
             }
         }
         p.lleva.weapon_skins = m.clone();
-        p.skins_elegidas = Some(m);
+        // En la Práctica se prueban modelos: no cambia lo elegido en la armería
+        if !(self.practica && self.fase == Fase::Jugando) {
+            p.skins_elegidas = Some(m);
+        }
         if self.fase == Fase::Sala {
             self.avisar_sala();
         }
@@ -438,11 +461,15 @@ impl Sala {
 
     /// `removePlayer(socketId)`
     pub(crate) fn quitar(&mut self, id: &str) -> Result<(), NoEntra> {
-        let Some(p) = self.jugadores.shift_remove(id) else {
+        let Some(i) = self.jugadores.get_index_of(id) else {
             return Ok(());
         };
+        let jugaba = self.fase == Fase::Jugando && self.jugadores[i].en_juego();
+        if self.jugadores[i].sentado() {
+            self.bajar(i, true);
+        }
+        let (_, p) = self.jugadores.shift_remove_index(i).expect("estaba");
         self.recordar_atacante(&p);
-        let jugaba = self.fase == Fase::Jugando && p.en_juego();
         if self.anfitrion_ausente.as_deref() == Some(id) {
             self.anfitrion_ausente = None;
         }
@@ -459,6 +486,7 @@ impl Sala {
                     "reason": "disconnect",
                 }),
             );
+            self.revisar_ganador();
         }
         if self.jugadores.values().any(|p| !p.es_bot) {
             self.terminar_sin_personas();
@@ -471,14 +499,26 @@ impl Sala {
     }
 
     /// `matchHumans()`: las personas que juegan la partida, vivas o no.
-    fn personas_en_partida(&self) -> impl Iterator<Item = &Jugador> {
+    pub(crate) fn personas_en_partida(&self) -> impl Iterator<Item = &Jugador> {
         self.jugadores.values().filter(|p| !p.es_bot && !p.mirando)
     }
 
     /// `endMatchIfNoHumans()`
     pub(crate) fn terminar_sin_personas(&mut self) {
-        if self.fase == Fase::Jugando && self.personas_en_partida().all(|p| p.se_fue) {
-            self.terminar_resurgimiento();
+        if self.fase != Fase::Jugando {
+            return;
+        }
+        let Some(partida) = &self.partida else {
+            self.terminar_si_solo_hay_bots();
+            return;
+        };
+        if self.personas_en_partida().any(|p| !p.se_fue) {
+            return;
+        }
+        match partida.tipo {
+            Tipo::Equipos(_) => self.terminar_equipos(),
+            Tipo::Resurgimiento => self.terminar_resurgimiento(),
+            Tipo::Carrera(_) => self.terminar_carrera(None),
         }
     }
 
@@ -504,9 +544,29 @@ impl Sala {
         }
     }
 
-    /// El mapa y la semilla de la próxima partida, que siempre es un Resurgimiento: la red construye antes su malla.
-    pub fn escenario_siguiente(&self) -> (&'static str, f64) {
-        (self.config_resurgimiento.map_id, self.semilla_siguiente)
+    /// El mapa y la semilla de la próxima partida, para que la red los arme antes, con su malla: el elegido en la sala o,
+    /// si ese no se juega aquí, el de Resurgimiento.
+    pub fn proximo_mapa(&self) -> (&'static str, f64) {
+        let elegido = self.mapa_elegido();
+        let juega = if se_arma(elegido) {
+            elegido
+        } else {
+            self.config_resurgimiento.map_id
+        };
+        (juega, self.semilla_siguiente)
+    }
+
+    /// ¿Esta sala sabe jugar lo que se pide en `start_game`? todo menos el campo de pruebas, que sigue
+    /// en Node.
+    pub fn se_juega(&self, opciones: &Value) -> bool {
+        let pide = |k: &str| opciones[k] == true;
+        if pide("testField") {
+            return false;
+        }
+        if pide("resurgence") || pide("gunGame") {
+            return true;
+        }
+        se_arma(self.mapa_pedido(opciones))
     }
 
     /// `startGame(opts)`
@@ -514,30 +574,56 @@ impl Sala {
         if self.fase == Fase::Jugando {
             return Ok(());
         }
-        let pide = |k: &str| opciones[k] == true;
-        if pide("testField") || !pide("resurgence") {
-            return Err(NoEntra("un modo que no es Resurgimiento".into()));
+        if !self.se_juega(opciones) {
+            let motivo = "el campo de pruebas o ese mapa";
+            return Err(NoEntra(motivo.into()));
         }
         self.elegir_cielo(opciones);
         for p in self.jugadores.values_mut() {
             p.gesto = Gesto::default(); // los bailes de la sala no siguen en la partida
         }
-        self.borrar_partida();
-        self.empezar_resurgimiento()
+        if opciones["resurgence"] == true {
+            self.borrar_partida();
+            return self.empezar_resurgimiento();
+        }
+        if opciones["gunGame"] == true {
+            self.borrar_partida();
+            return self.empezar_carrera();
+        }
+        let mapa = self.mapa_pedido(opciones);
+        if opciones["mapId"].as_str().is_some_and(|s| !s.is_empty()) {
+            self.mapa_de_sala = mapa;
+        }
+        self.poner_mapa_siguiente(mapa);
+        if opciones["teams"] == true {
+            return self.empezar_equipos();
+        }
+        self.empezar_royale(opciones)
     }
 
     /// `beginMatchMap()`
     pub(crate) fn armar_mapa(&mut self) -> Result<(), NoEntra> {
         self.fase = Fase::Jugando;
+        self.dano_tormenta = 0.0;
         self.seed = self.semilla_siguiente;
         self.map_id = self.mapa_siguiente;
-        let Some(id) = IdEscenario::desde(self.map_id) else {
-            return Err(NoEntra(format!("el mapa {}", self.map_id)));
+        let mapa = (self.map_id, self.seed);
+        let listo = self.campo_listo.take().filter(|(de, _)| *de == mapa);
+        let campo = match listo {
+            Some((_, campo)) => Some(campo),
+            None => MapaJugable::generar(mapa.0, mapa.1).map(Campo::de_mapa),
         };
-        self.campo = Some(Campo::de_escenario(Escenario::generar(id, self.seed)));
+        let campo = campo.ok_or_else(|| NoEntra(format!("el mapa {}", self.map_id)))?;
+        self.plano = Plano::de(&campo.mapa);
+        self.campo = Some(campo);
         self.navegacion = None;
         self.multitud = None;
+        self.avion = None;
+        self.fauna.clear();
+        self.vehiculos.clear();
+        self.siguiente_vehiculo = 1;
         self.reponer_puertas();
+        self.preparar_malecon();
         self.espera_mapa = Some(EsperaMapa {
             esperando: IndexSet::new(),
             hasta: self.ahora + MAP_LOAD_WAIT_MS,
@@ -596,8 +682,12 @@ impl Sala {
         self.fase = Fase::Sala;
         self.espera_mapa = None;
         self.borrar_partida();
+        self.dejar_la_practica();
         self.semilla_siguiente = sortear_semilla(&mut self.azar);
         self.botin.clear();
+        self.avion = None;
+        self.fauna.clear();
+        self.vehiculos.clear();
         if sin_bots {
             self.jugadores.retain(|_, p| !p.es_bot);
         }
@@ -628,7 +718,7 @@ impl Sala {
 const CIFRAS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
 
 /// `x.toString(36)` de un número de [0, 1): `DoubleToRadixCString` de V8.
-fn base36(x: f64) -> String {
+pub(crate) fn base36(x: f64) -> String {
     let mut fraccion = x;
     let siguiente = f64::from_bits(x.to_bits() + 1);
     let mut delta = f64::max(0.5 * (siguiente - x), f64::from_bits(1));

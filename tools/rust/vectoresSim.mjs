@@ -23,7 +23,14 @@ import { fileURLToPath } from 'node:url';
 import { createPlayerKinematicState, createStepEvents } from '../../shared/physics/playerController.js';
 import { hojasPaso, hojasVehiculo } from './huellaSim.mjs';
 import { createVehicleState, createVehicleEvents } from '../../shared/physics/vehicleController.js';
-import { VEHICLE_TYPES, vehicleLocalToWorld, worldToVehicleLocal, seatWorldPos } from '../../shared/vehicles.js';
+import {
+  VEHICLE_TYPES,
+  vehicleLocalToWorld,
+  worldToVehicleLocal,
+  seatWorldPos,
+  seatCanShoot,
+  findExitPosition
+} from '../../shared/vehicles.js';
 import { pushBodyOut } from '../../shared/physics/bodyPush.js';
 import { startFerrisEnter } from '../../shared/map/ferrisRide.js';
 import {
@@ -66,7 +73,7 @@ function escribir(nombre, lineas) {
  * Casos del modo `funciones` (por mapa, salvo `puras`). Van a git con sus entradas, así que pesan: el recorrido ya
  * prueba todo junto en 10.000 pasos por mapa, y aquí basta con que cada consulta tenga sus ramas cubiertas.
  */
-const CASOS = Object.freeze({ punto: 500, salto: 1000, cober: 600, secuencias: 40, pasosSecuencia: 20, puras: 1000, carro: 150, limite: 50 });
+const CASOS = Object.freeze({ punto: 500, salto: 1000, cober: 600, secuencias: 40, pasosSecuencia: 20, puras: 1000, carro: 150, limite: 50, salidas: 4000 });
 
 export const MAPAS_SIM = Object.freeze([
   ['cocora', 202699],
@@ -412,6 +419,55 @@ const MODOS = {
       const est = i % 2 === 0 ? PLAYER_STATE.SKYDIVING : PLAYER_STATE.PARACHUTING;
       const pitch = azar(rng, -1.6, 1.6);
       lineas.push(`desc ${bits(alt)} ${est} ${bits(pitch)} = ${bits(computeTargetDescentSpeed(alt, est, pitch))}`);
+    }
+    // Desde qué asiento se dispara (seatCanShoot): cada asiento de cada tipo, con el cabeceo y la mirada cerca de los
+    // bordes de su arco la mitad de las veces
+    const rngA = createRNG(20261309);
+    for (const tipo of tipos) {
+      for (let seat = 0; seat < VEHICLE_TYPES[tipo].seats.length; seat++) {
+        const lado = VEHICLE_TYPES[tipo].seats[seat].exitSide;
+        for (let i = 0; i < CASOS.limite; i++) {
+          const rumbo = azar(rngA, -4, 4);
+          const borde = i % 2 === 0;
+          const yaw = borde ? rumbo + (lado * Math.PI) / 2 + (rngA() < 0.5 ? -1 : 1) * azar(rngA, 1.7, 1.8) : azar(rngA, -7, 7);
+          const pitch = borde ? azar(rngA, -0.6, 0.7) : azar(rngA, -1.4, 1.4);
+          lineas.push(`dispara ${tipo} ${seat} ${hs([rumbo, yaw, pitch])} = ${seatCanShoot(VEHICLE_TYPES[tipo], seat, rumbo, yaw, pitch) ? 1 : 0}`);
+        }
+      }
+    }
+    // Dónde se baja cada quien (findExitPosition) en el Valle: la mitad junto a un colisionador o a la orilla del río
+    {
+      const map = mapaSim('cocora', MAPAS_SIM.find(([id]) => id === 'cocora')[1]);
+      const rngS = createRNG(20261310);
+      const todos = map.colliders.allColliders;
+      const asientos = tipos.flatMap((t) => VEHICLE_TYPES[t].seats.map((_, s) => [t, s]));
+      const cuenta = { suelo: 0, arriba: 0 };
+      for (let i = 0; i < CASOS.salidas; i++) {
+        const [tipo, seat] = asientos[i % asientos.length];
+        let x = azar(rngS, -300, 300);
+        let z = azar(rngS, -300, 300);
+        if (i % 4 === 1) {
+          const c = todos[Math.floor(rngS() * todos.length)];
+          x = (c.type === 'cylinder' ? c.x : (c.minX + c.maxX) / 2) + azar(rngS, -3, 3);
+          z = (c.type === 'cylinder' ? c.z : (c.minZ + c.maxZ) / 2) + azar(rngS, -3, 3);
+        } else if (i % 4 === 3) {
+          // Se camina en x hasta la orilla: el primer punto con agua a menos de 1 m
+          for (let k = 0; k < 600 && getWaterDepthAt(map, x, z) <= 0; k++) x = x >= 300 ? -300 : x + 1;
+          x += azar(rngS, -3, 3);
+        }
+        const v = {
+          x,
+          y: map.getGroundHeightAt(x, z, 100) + (rngS() < 0.2 ? azar(rngS, 0, 9) : 0),
+          z,
+          heading: azar(rngS, -4, 4),
+          pitch: azar(rngS, -0.6, 0.6),
+          roll: azar(rngS, -1.2, 1.2)
+        };
+        const libre = findExitPosition(map, v, VEHICLE_TYPES[tipo], seat, out);
+        cuenta[libre ? 'suelo' : 'arriba']++;
+        lineas.push(`salida cocora ${tipo} ${seat} ${ejes(v)} = ${hs([out.x, out.y, out.z])} ${libre ? 1 : 0}`);
+      }
+      console.log(`  salidas: ${cuenta.suelo} al suelo y ${cuenta.arriba} por arriba`);
     }
     escribir('sim_funciones.txt', lineas);
   }

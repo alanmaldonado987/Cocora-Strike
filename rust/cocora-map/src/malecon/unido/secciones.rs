@@ -141,6 +141,21 @@ impl MapaUnido {
         )
     }
 
+    /// `basculeCabinWorld`: la caseta del puente levadizo, llevada al marco unido.
+    pub(crate) fn valor_caseta(&self) -> Valor {
+        let Some(t) = self.tramos.iter().find(|t| t.tramo.key == "south") else {
+            return Valor::Nulo;
+        };
+        let mut cab = t.sector.seccion("basculeCabinWorld");
+        if cab != Valor::Nulo {
+            let n = |k: &str| campo(&cab, k).num().expect("caseta del levadizo");
+            let (x, z) = t.marco.a_mundo(n("x"), n("z"));
+            cab.poner("x", Valor::Num(x));
+            cab.poner("z", Valor::Num(z));
+        }
+        cab
+    }
+
     /// Las secciones del mapa, como `seccionesUnido` de `tools/rust/huellaMalecon.mjs`.
     pub fn secciones(&self) -> Vec<(String, Valor)> {
         let d = datos_malecon();
@@ -150,16 +165,7 @@ impl MapaUnido {
         let vacio = || Valor::Arreglo(Vec::new());
         let sur = self.tramos.iter().find(|t| t.tramo.key == "south");
         let contexto_sur = sur.map_or(Valor::Nulo, |t| t.sector.seccion("southContext"));
-        let caseta = sur.map_or(Valor::Nulo, |t| {
-            let mut cab = t.sector.seccion("basculeCabinWorld");
-            if cab != Valor::Nulo {
-                let n = |k: &str| campo(&cab, k).num().expect("caseta del levadizo");
-                let (x, z) = t.marco.a_mundo(n("x"), n("z"));
-                cab.poner("x", Valor::Num(x));
-                cab.poner("z", Valor::Num(z));
-            }
-            cab
-        });
+        let caseta = self.valor_caseta();
         let inicio = inicio_tormenta();
         let (arboles, destructibles) = self.arboles_y_destructibles();
         let mut out: Vec<(String, Valor)> = vec![

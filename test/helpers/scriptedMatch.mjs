@@ -229,7 +229,7 @@ function* gestures(ctx, id, seen) {
 }
 
 /** Un sitio seco, parejo y despejado, buscado en anillos desde (x, z). */
-function openSpot(map, x, z) {
+export function openSpot(map, x, z) {
   const clear = 9;
   const heightAt = (dx, dz) => map.getTerrainHeightAt(dx, dz);
   for (let r = 0; r < 260; r += 10) {
@@ -420,7 +420,7 @@ function* flyHelicopter(ctx, id, seen) {
 }
 
 /** Centro del tablero del levadizo en el mapa unido: [x, z]. */
-function basculeDeckPoint() {
+export function basculeDeckPoint() {
   const south = UNIFIED_SEGMENTS.find((s) => s.key === 'south');
   const canal = SOUTH_CANALS.find((c) => c.bascule);
   const cx = segmentToGlobalCx(south, canal.cx);

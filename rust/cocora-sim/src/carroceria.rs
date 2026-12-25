@@ -3,12 +3,23 @@
 
 use crate::colision::{deslizar, o_cero};
 use crate::mapa::MapaFisico;
-use crate::vehiculo::{Circulo, EstadoVehiculo, TipoVehiculo};
+use crate::vehiculo::{Asiento, Circulo, EstadoVehiculo, TipoVehiculo};
 use cocora_math::js;
+
+/// Dónde está un vehículo y cómo está girado: lo que piden los ejes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pose {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub heading: f64,
+    pub pitch: f64,
+    pub roll: f64,
+}
 
 /// `vehicleLocalToWorld(veh, lx, ly, lz, out)`: un punto de los ejes del vehículo en el mundo. Alabeo (sobre Z), luego
 /// cabeceo (morro arriba: giro de −pitch sobre X), luego rumbo (sobre Y).
-pub fn local_a_mundo(v: &EstadoVehiculo, lx: f64, ly: f64, lz: f64) -> (f64, f64, f64) {
+pub fn local_a_mundo(v: &Pose, lx: f64, ly: f64, lz: f64) -> (f64, f64, f64) {
     let r = o_cero(v.roll);
     let (cr, sr) = (js::cos(r), js::sin(r));
     let x1 = lx * cr - ly * sr;
@@ -23,7 +34,7 @@ pub fn local_a_mundo(v: &EstadoVehiculo, lx: f64, ly: f64, lz: f64) -> (f64, f64
 
 /// `worldToVehicleLocal(veh, wx, wy, wz, out, dir)`: un punto del mundo (o una dirección, con `dir`) en los ejes del
 /// vehículo.
-pub fn mundo_a_local(v: &EstadoVehiculo, wx: f64, wy: f64, wz: f64, dir: bool) -> (f64, f64, f64) {
+pub fn mundo_a_local(v: &Pose, wx: f64, wy: f64, wz: f64, dir: bool) -> (f64, f64, f64) {
     let (dx, dy, dz) = if dir {
         (wx, wy, wz)
     } else {
@@ -41,17 +52,20 @@ pub fn mundo_a_local(v: &EstadoVehiculo, wx: f64, wy: f64, wz: f64, dir: bool) -
     (x1 * cr + y1 * sr, -x1 * sr + y1 * cr, lz)
 }
 
-/// `seatWorldPos(veh, type, seat, out)`: donde va la cadera del ocupante del asiento `seat` (`type.seats[seat] ||
-/// type.seats[0]`).
-pub fn posicion_asiento(v: &EstadoVehiculo, t: &TipoVehiculo, asiento: f64) -> (f64, f64, f64) {
-    // Un índice de JS solo existe si es un entero dentro del arreglo (−1, 0,5 o NaN dan `undefined`)
-    let s = if asiento >= 0.0 && asiento.fract() == 0.0 {
+/// `type.seats[seat]`: un índice de JS solo existe si es un entero dentro del arreglo (−1, 0,5 o NaN dan `undefined`).
+pub fn asiento_de(t: &TipoVehiculo, asiento: f64) -> Option<&'static Asiento> {
+    if asiento >= 0.0 && asiento.fract() == 0.0 {
         t.seats.get(asiento as usize)
     } else {
         None
     }
-    .unwrap_or(&t.seats[0]);
-    local_a_mundo(v, s.x, s.y, s.z)
+}
+
+/// `seatWorldPos(veh, type, seat, out)`: donde va la cadera del ocupante del asiento `seat` (`type.seats[seat] ||
+/// type.seats[0]`).
+pub fn posicion_asiento(v: &EstadoVehiculo, t: &TipoVehiculo, asiento: f64) -> (f64, f64, f64) {
+    let s = asiento_de(t, asiento).unwrap_or(&t.seats[0]);
+    local_a_mundo(&v.pose(), s.x, s.y, s.z)
 }
 
 /// `pushBodyOut(veh, circles, map, h, baseY, onContact)`: saca el cuerpo de lo que pisa (hasta 3 pasadas, primero el

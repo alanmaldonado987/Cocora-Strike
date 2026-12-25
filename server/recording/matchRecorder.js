@@ -4,7 +4,7 @@
 // un resumen del estado. tools/replay/replayMatch.mjs lo vuelve a ejecutar y compara tick a tick.
 //
 // Formato: NDJSON comprimido con gzip, un registro por línea.
-//   { k: 'h', v: 4, seed, nextSeed, nextMapId, ... }   cabecera
+//   { k: 'h', v: 5, seed, nextSeed, nextMapId, ... }   cabecera
 //   { k: 'i', t, ms, ev, id, d }                        entrada aplicada después del tick t (0 = antes del primero)
 //   { k: 't', t, ms, tt, nav, em, dg }                  tick t: hora de la sala, hora del tick, malla de bots lista, si le
 //                                                       toca mandar instantánea (runScheduledTicks), resumen
@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { createGzip } from 'node:zlib';
 
 /** Versión del archivo. Sube cuando cambia lo que guarda o resume cada tick (stateDigest.js): una versión no se compara con otra. */
-export const RECORDING_VERSION = 4;
+export const RECORDING_VERSION = 5;
 /** Cada cuánto se vacía el gzip al disco (si el servidor se cae, se pierde como mucho esto). */
 const FLUSH_MS = 5000;
 

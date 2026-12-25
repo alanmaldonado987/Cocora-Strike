@@ -3,8 +3,9 @@
 
 use crate::combate::Dano;
 use crate::jugador::{armas_json, GestoPendiente, Jugador};
+use crate::practica::{RESERVA_DE_PRACTICA, RESERVA_PROPIA_DE_PRACTICA};
+use crate::resurgimiento::a_centimetros;
 use crate::sala::{Fase, Sala, TICK_DT};
-use cocora_map::consultas::ConsultasMapa;
 use cocora_map::huella::Valor;
 use cocora_math::js;
 use cocora_rules::arma::{arma, dano_por_caida, duracion_curacion, tipo_botin};
@@ -18,6 +19,7 @@ use cocora_sim::config_datos::{
 };
 use cocora_sim::estado::{Entrada, Eventos, Opciones};
 use cocora_sim::jugador::paso_jugador;
+use cocora_sim::mapa::MapaFisico;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 
@@ -71,10 +73,16 @@ impl Jugador {
         STEP_CREDIT_MAX
     }
 
-    /// `needsNeutralSteps(p)`: quedó en el aire.
+    /// `isUnattended(p)`: perdió la red o lleva un rato callado.
+    pub(crate) fn desatendido(&self) -> bool {
+        self.ausente || self.pasos.callado.is_some_and(|n| n >= SILENT_TICKS)
+    }
+
+    /// `needsNeutralSteps(p)`: quedó en el aire o al volante.
     fn pide_pasos_neutros(&self) -> bool {
         let c = &self.cuerpo;
         match c.state {
+            player_state::VEHICLE => c.seat == 0.0,
             player_state::SKYDIVING | player_state::PARACHUTING => true,
             player_state::GROUND => {
                 let se_mueve = c.move_mode == move_mode::FALL || js::hypot(&[c.vx, c.vz]) > 0.1;
@@ -99,7 +107,9 @@ impl Jugador {
             || c.is_prone
             || self.cura_hasta > ahora
             || self.recarga_hasta > ahora
+            || self.reviviendo.is_some()
             || c.move_mode == move_mode::DEPLOYED
+            || self.dron.is_some()
     }
 
     fn se_mueve_para_bailar(&self) -> bool {
@@ -151,6 +161,9 @@ impl Sala {
         if let Some(pitch) = datos["pitch"].as_f64() {
             p.cuerpo.pitch = js::max(-1.45, js::min(1.45, pitch));
         }
+        if p.cuerpo.state == player_state::PLANE {
+            return;
+        }
         let cola = &mut p.pasos.cola;
         let mut ultimo = cola.back().map_or(p.pasos.ultimo, |c| c.0);
         for paso in datos["steps"].as_array().into_iter().flatten() {
@@ -184,15 +197,15 @@ impl Sala {
             if let Some(n) = &mut p.pasos.callado {
                 *n += 1.0;
             }
-            let callado = p.pasos.callado.is_some_and(|n| n >= SILENT_TICKS);
-            if callado && p.pide_pasos_neutros() {
+            if p.desatendido() && p.pide_pasos_neutros() {
                 self.pasos_en_silencio(i);
             } else {
                 p.pasos.credito = p.credito_del_tick();
             }
             return;
         }
-        if !p.vivo {
+        let en_avion = |p: &Jugador| p.cuerpo.state == player_state::PLANE;
+        if !p.vivo || en_avion(p) {
             p.pasos.cola.clear();
             return;
         }
@@ -219,7 +232,7 @@ impl Sala {
         p.pasos.credito = credito - n;
         for _ in 0..n as usize {
             let p = &mut self.jugadores[i];
-            if !p.vivo {
+            if !p.vivo || en_avion(p) {
                 break;
             }
             let Some((seq, entrada)) = p.pasos.cola.pop_front() else {
@@ -230,11 +243,12 @@ impl Sala {
         }
     }
 
-    /// `runAwaySteps(p)`: un tick con las manos quietas.
+    /// `runAwaySteps(p)`: un tick con las manos quietas. A quien va sentado lo lleva el vehículo.
     fn pasos_neutros(&mut self, i: usize) {
         let quieto = paso_quieto();
         for _ in 0..STEPS_PER_TICK as usize {
-            if !self.jugadores[i].vivo {
+            let p = &self.jugadores[i];
+            if !p.vivo || p.cuerpo.state == player_state::PLANE || p.sentado() {
                 return;
             }
             self.correr_paso(i, &quieto);
@@ -266,8 +280,15 @@ impl Sala {
         ) = hundidas;
     }
 
-    /// `runPlayerStep(p, cmd, now)`: un paso y lo que trae: patear una puerta, romper un vidrio al saltarlo, caer.
+    /// `runPlayerStep(p, cmd, now)`: un paso y lo que trae: patear una puerta, romper un vidrio al saltarlo, caer o
+    /// estrellar el vehículo que conduce.
     fn correr_paso(&mut self, i: usize, entrada: &Entrada) {
+        let p = &self.jugadores[i];
+        let va_en = { p.sentado() }.then(|| self.vehiculo_de(i)).flatten();
+        let saltables = match va_en {
+            Some(_) => Vec::new(),
+            None => self.vehiculos_junto_a(p.cuerpo.x, p.cuerpo.z),
+        };
         let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
         let p = &mut self.jugadores[i];
         let c = &mut p.cuerpo;
@@ -278,8 +299,8 @@ impl Sala {
         c.shield = Some(p.lleva.shield);
         let mut op = Opciones {
             reloading: p.recarga_hasta > self.ahora,
-            vehiculo: None,
-            vehiculos_saltables: None,
+            vehiculo: va_en.map(|v| &mut self.vehiculos[v].cuerpo),
+            vehiculos_saltables: (!saltables.is_empty()).then_some(&saltables[..]),
         };
         let mut ev = Eventos::nuevos();
         paso_jugador(c, entrada, SIM_DT, mapa, &mut op, &mut ev);
@@ -288,9 +309,13 @@ impl Sala {
         p.apunta = hundidos & botones::ADS != 0;
 
         let corre = hundidos & botones::SPRINT != 0;
-        if corre && !mapa.puertas.is_empty() {
+        if corre && self.plano.es_barco {
             let (mx, mz) = (entrada.move_x.unwrap_or(0.0), entrada.move_z.unwrap_or(0.0));
             self.patear_puerta(i, mx, mz);
+        }
+        let al_volante = self.jugadores[i].cuerpo.seat == 0.0;
+        if let Some(v) = va_en.filter(|_| al_volante) {
+            self.tras_el_paso(v, &ev.vehicle);
         }
         if ev.cancel_heal {
             self.cancelar_cura(i);
@@ -338,7 +363,8 @@ impl Sala {
             let c = &self.jugadores[i].cuerpo;
             (c.x, c.y, c.z)
         };
-        for (k, otro) in self.jugadores.values().enumerate() {
+        let presentes = self.jugadores.values().take(self.en_el_tick);
+        for (k, otro) in presentes.enumerate() {
             let o = &otro.cuerpo;
             if k == i || !otro.en_juego() || o.state == player_state::LOBBY {
                 continue;
@@ -354,14 +380,14 @@ impl Sala {
                 let nx = x + (dx / d) * empuje;
                 let nz = z + (dz / d) * empuje;
                 // Nadie sale empujado por un borde
-                if y - ConsultasMapa::piso_bajo(mapa, nx, y + 0.5, nz) > SAFE_FALL_HEIGHT {
+                if y - mapa.piso_bajo(nx, y + 0.5, nz) > SAFE_FALL_HEIGHT {
                     continue;
                 }
                 (x, z) = (nx, nz);
             }
         }
         let (x, z) = deslizar(mapa, x, y, z, PLAYER_RADIUS, PLAYER_HEIGHT);
-        let suelo = ConsultasMapa::suelo(mapa, x, z, Some(y));
+        let suelo = mapa.suelo(x, z, Some(y));
         let c = &mut self.jugadores[i].cuerpo;
         (c.x, c.z) = (x, z);
         if y < suelo {
@@ -369,8 +395,8 @@ impl Sala {
         }
     }
 
-    /// `handlePlayerJump(socketId)`: a pie, abre el paracaídas con 6 m libres debajo. En caída libre no se puede estar: ningún
-    /// escenario pequeño es tan alto.
+    /// `handlePlayerJump(socketId)`: en el avión, camina a la rampa; en caída libre o a pie, abre el paracaídas con 6 m
+    /// libres debajo.
     pub(crate) fn saltar(&mut self, id: &str) {
         if self.fase != Fase::Jugando || self.esperando_mapa() {
             return;
@@ -378,24 +404,34 @@ impl Sala {
         let Some(i) = self.jugadores.get_index_of(id) else {
             return;
         };
-        if !self.jugadores[i].en_tierra() {
+        let p = &mut self.jugadores[i];
+        if !p.vivo {
+            return;
+        }
+        if p.cuerpo.state == player_state::PLANE {
+            self.levantarse(i);
+            return;
+        }
+        let a_pie = p.cuerpo.state == player_state::GROUND;
+        if !a_pie && p.cuerpo.state != player_state::SKYDIVING {
             return;
         }
         let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
-        let c = &mut self.jugadores[i].cuerpo;
-        let libre = js::max(0.0, c.y - ConsultasMapa::piso_bajo(mapa, c.x, c.y, c.z));
+        let c = &mut p.cuerpo;
+        let libre = js::max(0.0, c.y - mapa.piso_bajo(c.x, c.y, c.z));
         if libre < parachute_config::MIN_CLEARANCE_TO_OPEN {
             return;
         }
         c.state = player_state::PARACHUTING;
         c.parachute_toggle_cooldown = Some(parachute_config::TOGGLE_COOLDOWN_SEC);
-        c.is_sliding = false;
-        c.is_crouching = false;
-        c.is_prone = false;
-        c.on_ground = false;
-        let altura = js::max(parachute_config::MIN_JUMP_HEIGHT_REF, libre);
-        c.vy = -velocidad_descenso(altura, player_state::PARACHUTING, c.pitch);
-        self.jugadores[i].altura_de_salto = altura;
+        if a_pie {
+            c.is_sliding = false;
+            c.is_crouching = false;
+            c.is_prone = false;
+            c.on_ground = false;
+            p.altura_de_salto = js::max(parachute_config::MIN_JUMP_HEIGHT_REF, libre);
+        }
+        c.vy = -velocidad_descenso(p.altura_de_salto, player_state::PARACHUTING, c.pitch);
         self.avisar_paracaidas(i);
     }
 
@@ -517,7 +553,7 @@ impl Sala {
 
     /// `advanceReload(p, now)`: mete las tandas que ya tocan y termina la recarga a su hora.
     pub(crate) fn avanzar_recarga(&mut self, i: usize) {
-        let ahora = self.ahora;
+        let (ahora, no_gasta) = (self.ahora, self.no_gasta(i));
         let p = &mut self.jugadores[i];
         if p.recarga_hasta <= 0.0 {
             return;
@@ -550,6 +586,13 @@ impl Sala {
             entro |= toma > 0.0;
         }
         p.recarga_tandas = Some(tandas);
+        if entro && no_gasta {
+            p.lleva.reserve_ammo = RESERVA_DE_PRACTICA;
+            let propia = spec.filter(|a| a.own_reserve);
+            if let Some(r) = propia.and_then(|a| p.lleva.armas.get_mut(a.id)) {
+                r.reserve = RESERVA_PROPIA_DE_PRACTICA;
+            }
+        }
         if lista {
             p.dejar_recarga();
             p.recarga_tipo = None;
@@ -617,6 +660,7 @@ impl Sala {
 
     /// La cura que vence en este tick (en `stepTick`).
     pub(crate) fn terminar_cura(&mut self, i: usize) {
+        let no_gasta = self.no_gasta(i);
         let p = &mut self.jugadores[i];
         if p.cura_hasta <= 0.0 || self.ahora < p.cura_hasta {
             return;
@@ -630,10 +674,13 @@ impl Sala {
         }
         p.cura_hasta = 0.0;
         p.cura = None;
-        if item == "bandage" {
-            p.lleva.bandages -= 1.0;
+        let quedan = if item == "bandage" {
+            &mut p.lleva.bandages
         } else {
-            p.lleva.medkits -= 1.0;
+            &mut p.lleva.medkits
+        };
+        if !no_gasta {
+            *quedan -= 1.0;
         }
         let vida = tipo_botin(item).and_then(|b| b.heal).unwrap_or(0.0);
         p.hp = js::min(p.hp_max, p.hp + vida);
@@ -687,15 +734,14 @@ impl Sala {
             if js::hypot(&[x - p.cuerpo.x, z - p.cuerpo.z]) > PING_MAX_DIST {
                 return;
             }
-            let redondo = |v: f64| js::round(v * 100.0) / 100.0;
             json!({
                 "id": self.marcas + 1.0,
                 "from": p.id,
                 "name": p.nombre,
                 "kind": tipo,
-                "x": redondo(x),
-                "y": redondo(y),
-                "z": redondo(z),
+                "x": a_centimetros(x),
+                "y": a_centimetros(y),
+                "z": a_centimetros(z),
             })
         };
         self.marcas += 1.0;

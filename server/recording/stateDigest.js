@@ -25,7 +25,8 @@ function playerRow(p) {
   return [
     p.id, bits(p.x), bits(p.y), bits(p.z), bits(p.yaw), bits(p.hp), bits(p.armor), bits(p.shield), Boolean(p.alive),
     Boolean(p.downed), p.state ?? null, p.equipped ?? null, bits(p.reserveAmmo), bits(p.medkits), bits(p.bandages),
-    bits(p.kills), bits(p.reloadingUntil)
+    bits(p.kills), bits(p.reloadingUntil), bits(p.placement), p.vehicleId ?? null, bits(p.seat ?? -1),
+    p.droneControl ?? null, bits(p.droneItems?.atlas ?? 0), bits(p.droneItems?.halcon ?? 0)
   ];
 }
 
@@ -60,13 +61,47 @@ function changedRows(items, row) {
   return rows;
 }
 
+function stormRow(s) {
+  return [
+    bits(s.centerX), bits(s.centerZ), bits(s.radius), bits(s.targetCenterX ?? s.centerX), bits(s.targetCenterZ ?? s.centerZ),
+    bits(s.phaseIndex), s.state ?? null, bits(s.timer)
+  ];
+}
+
+const vehicleRow = (v) => [
+  v.id, v.type, bits(v.x), bits(v.y), bits(v.z), bits(v.heading), bits(v.pitch), bits(v.roll), bits(v.vx), bits(v.vy),
+  bits(v.vz), bits(v.hp), bits(v.rotor), Boolean(v.flipped), bits(v.destroyedAt), v.occupants
+];
+
+const animalRow = (a) => [
+  a.id, a.species, Boolean(a.alive), bits(a.x), bits(a.y), bits(a.z), bits(a.yaw), bits(a.hp), a.aiState, a.targetId ?? null
+];
+
+const droneRow = (d) => [
+  d.id, d.type, d.owner, bits(d.x), bits(d.y), bits(d.z), bits(d.yaw), bits(d.hp),
+  d.ammo ? [bits(d.ammo.missile), bits(d.ammo.gbu), bits(d.ammo.bt500)] : null, bits(d.leavingAt ?? 0)
+];
+
+/** Lo que cambia del mapa durante la partida: [id, piezas...] de cada cosa que ya no está como al empezar. */
+function worldRow(room) {
+  const numbers = ([id, list]) => [typeof id === 'number' ? bits(id) : id, [list].flat().map(bits)];
+  return {
+    houses: (room.serializeHouseDamage?.() ?? []).map(numbers),
+    bridges: (room.serializeBridgeDamage?.() ?? []).map(numbers),
+    destroyed: (room.serializeMaleconDestroyed?.() ?? []).map((id) => (typeof id === 'number' ? bits(id) : id)),
+    fruits: (room.serializeMaleconFruits?.() ?? []).map(numbers),
+    clock: bits(room.attractionClockSec ?? 0)
+  };
+}
+
 function matchRow(room) {
   const tm = room.teamMatch;
-  const storm = room.storm;
+  const plane = room.plane;
   return {
     phase: room.phase,
     alive: bits(room.getAliveCount?.() ?? 0),
-    storm: storm ? [bits(storm.centerX), bits(storm.centerZ), bits(storm.radius)] : null,
+    storm: room.storm ? stormRow(room.storm) : null,
+    plane: plane ? [bits(plane.x), bits(plane.z), bits(plane.elapsed), Boolean(plane.active)] : null,
     team: tm && {
       kind: tm.kind ?? null,
       round: bits(tm.round),
@@ -99,7 +134,12 @@ export function stateRows(room) {
     projectiles: [...(room.projectiles?.values() ?? [])].map((g) => [
       bits(g.id), g.type, g.owner ?? null, bits(g.x), bits(g.y), bits(g.z), bits(g.vx), bits(g.vy), bits(g.vz), Boolean(g.resting)
     ]),
-    areas: (room.areaEffects ?? []).map((a) => [bits(a.id), a.kind, bits(a.x), bits(a.y), bits(a.z), bits(a.r), bits(a.until)])
+    areas: (room.areaEffects ?? []).map((a) => [bits(a.id), a.kind, bits(a.x), bits(a.y), bits(a.z), bits(a.r), bits(a.until)]),
+    vehicles: [...(room.vehicles?.values() ?? [])].map(vehicleRow),
+    wildlife: [...(room.wildlife?.values() ?? [])].map(animalRow),
+    drones: [...(room.drones?.values() ?? [])].map(droneRow),
+    airdrops: (room.airdrops ?? []).map((d) => [d.id, bits(d.tx), bits(d.ty), bits(d.tz), bits(d.landAt)]),
+    world: worldRow(room)
   };
 }
 

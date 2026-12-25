@@ -18,7 +18,7 @@ use cocora_math::{js, Mulberry32};
 use std::collections::BTreeMap;
 
 /// `landmarks`: los POIs en el orden de `buildTerrain`.
-const LANDMARKS: [Poi; 10] = [
+pub const LANDMARKS: [Poi; 10] = [
     SALENTO,
     FINCA_OCASO,
     FINCA_PALMA,

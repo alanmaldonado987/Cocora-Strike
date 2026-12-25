@@ -13,6 +13,7 @@ use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use axum::extract::connect_info::{ConnectInfo, Connected};
+use axum::http::HeaderMap;
 use axum::serve::{IncomingStream, Listener};
 use axum::Router;
 use serde_json::Value;
@@ -25,6 +26,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 
 use crate::conexiones::{Conexion, Orden};
+use crate::informe::{self, es_de_la_red};
 use crate::limpieza::{limpiar, Limitador, MAX_BYTES_MENSAJE, MENSAJES};
 
 /// `SPARE_CONNECTIONS`: conexiones abiertas de más sobre los jugadores (páginas cargando, reconexiones).
@@ -50,7 +52,7 @@ pub fn socket_io() -> (SocketIoLayer, SocketIo) {
 }
 
 /// `attachConnections(io, room)`: todo lo que llega va al hilo de la sala.
-pub fn abrir_sala(io: &SocketIo, sala: Sender<Orden>, personas: usize) {
+pub fn abrir_sala(io: &SocketIo, sala: Sender<Orden>, personas: usize, proxy: Proxy) {
     // El navegador puede mandar en cuanto lee que entró, y eso sale antes de `conectar`: un mensaje sin manejador se
     // pierde sin aviso. Por eso se registran aquí, antes de aceptar
     let aceptar = move |socket: SocketRef, io: SocketIo| {
@@ -60,6 +62,7 @@ pub fn abrir_sala(io: &SocketIo, sala: Sender<Orden>, personas: usize) {
         let puerta = Puerta {
             sala: sala.clone(),
             presentada: Arc::new(Once::new()),
+            proxy,
         };
         atender_mensajes(&socket, &puerta);
         socket.extensions.insert(puerta);
@@ -79,12 +82,18 @@ pub fn abrir_sala(io: &SocketIo, sala: Sender<Orden>, personas: usize) {
 struct Puerta {
     sala: Sender<Orden>,
     presentada: Arc<Once>,
+    proxy: Proxy,
 }
 
 impl Puerta {
+    fn ip(&self, socket: &SocketRef) -> Option<IpAddr> {
+        let cabeceras = &socket.req_parts().headers;
+        cable(socket).map(|c| self.proxy.ip(c.ip, cabeceras))
+    }
+
     fn presentar(&self, socket: &SocketRef) {
         self.presentada.call_once(|| {
-            let ip = cable(socket).map(|c| c.ip);
+            let ip = self.ip(socket);
             let nueva = Conexion::nueva(socket.clone(), Compuerta::de(socket), ip);
             self.sala.send(Orden::Llega(Box::new(nueva))).ok(); // (falla si el servidor se está cerrando)
         });
@@ -133,6 +142,9 @@ fn atender_mensajes(socket: &SocketRef, puerta: &Puerta) {
             },
         );
     }
+    if let Some(ip) = puerta.ip(socket).filter(|ip| es_de_la_red(*ip)) {
+        atender_informes(socket, puerta, ip);
+    }
     let puerta = puerta.clone();
     socket.on_disconnect(move |socket: SocketRef, motivo: DisconnectReason| {
         let corte = es_corte(motivo);
@@ -140,6 +152,24 @@ fn atender_mensajes(socket: &SocketRef, puerta: &Puerta) {
         puerta.mandar(&socket, Orden::Cierra { cual, corte });
         ready(())
     });
+}
+
+/// `attachPerfReports(io, …)`: los números de un cliente abierto con `?perf`.
+fn atender_informes(socket: &SocketRef, puerta: &Puerta, ip: IpAddr) {
+    let espera = Arc::new(Mutex::new(informe::Espera::default()));
+    let puerta = puerta.clone();
+    socket.on(
+        "perf_report",
+        move |socket: SocketRef, TryData(datos): TryData<Value>| {
+            let mut espera = espera.lock().unwrap_or_else(PoisonError::into_inner);
+            if espera.deja(Instant::now()) {
+                if let Some(informe) = informe::leer(&datos.unwrap_or_default()) {
+                    puerta.mandar(&socket, Orden::Informe(socket.id, ip, informe));
+                }
+            }
+            ready(())
+        },
+    );
 }
 
 /// `NETWORK_DROPS`: los cierres que son de la red y no a propósito. Al cerrar la pestaña el navegador se despide del espacio
@@ -165,6 +195,38 @@ pub struct Cable {
 fn cable(socket: &SocketRef) -> Option<&Cable> {
     let puesto = socket.req_parts().extensions.get::<ConnectInfo<Cable>>();
     puesto.map(|ConnectInfo(cable)| cable)
+}
+
+/// `TRUST_PROXY`: si delante hay un proxy de confianza, que dice quién pide de verdad. Sin él esas cabeceras las escribe
+/// cualquiera y no se miran.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Proxy(bool);
+
+impl Proxy {
+    pub fn nuevo(confia: bool) -> Self {
+        Self(confia)
+    }
+
+    pub fn confia(self) -> bool {
+        self.0
+    }
+
+    fn dice<'a>(self, cabeceras: &'a HeaderMap, cual: &str) -> Option<&'a str> {
+        let valor = cabeceras.get(cual).filter(|_| self.0)?.to_str().ok()?;
+        valor.split(',').next().map(str::trim)
+    }
+
+    /// `clientIp(socket)`: la primera de `X-Forwarded-For`, o la de la conexión.
+    pub fn ip(self, cable: IpAddr, cabeceras: &HeaderMap) -> IpAddr {
+        let dicha = self.dice(cabeceras, "x-forwarded-for");
+        let dicha = dicha.and_then(|ip| ip.parse::<IpAddr>().ok());
+        dicha.map_or(cable, |ip| ip.to_canonical())
+    }
+
+    /// `req.secure`: este servidor no atiende HTTPS, solo un proxy.
+    pub fn es_https(self, cabeceras: &HeaderMap) -> bool {
+        self.dice(cabeceras, "x-forwarded-proto") == Some("https")
+    }
 }
 
 /// Si el sistema dejó de aceptar bytes de una conexión TCP: su búfer está lleno, o sea que el otro lado lleva segundos

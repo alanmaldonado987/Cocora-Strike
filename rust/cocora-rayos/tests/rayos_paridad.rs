@@ -27,7 +27,7 @@ fn comparar(id: IdEscenario) {
         let vista = mundo.con(&e.colisiones);
         let dio = match p[0] {
             "rayo" => {
-                let r = raycast_voxels(&vista, None, v(1), v(4), a(7));
+                let r = raycast_voxels(&vista, v(1), v(4), a(7));
                 let col = r.colisionador.map_or("-".to_string(), |i| i.to_string());
                 format!("{} {} {col} {}", bandera(r.hit), hx(r.dist), hs(&r.punto))
             }
@@ -39,7 +39,7 @@ fn comparar(id: IdEscenario) {
                     Some(g) => format!("{} {}", hx(g.t), hs(&g.normal)),
                 }
             }
-            "vision" => bandera(hay_vision(&vista, None, v(1), v(4), a(7))).to_string(),
+            "vision" => bandera(hay_vision(&vista, v(1), v(4), a(7))).to_string(),
             "apagar" => {
                 e.colisiones.colisionador_mut(a(1) as usize).enabled = false;
                 continue;

@@ -2,7 +2,7 @@
 
 use crate::geometria::{configuracion, geometria};
 use crate::recast::{Consulta, Malla};
-use cocora_map::escenarios::Escenario;
+use cocora_sim::mapa::MapaJugable;
 use std::sync::Arc;
 
 /// La malla de un mapa, lista para pedirle rutas (`{ navMesh, query }`).
@@ -12,10 +12,11 @@ pub struct Navegacion {
 }
 
 impl Navegacion {
-    /// Lo que hace el hilo de navegación con un mapa recién generado; `None` si Recast no pudo. Tarda segundos.
-    pub fn construir(mapa: &Escenario) -> Option<Navegacion> {
+    /// Lo que hace el hilo de navegación con un mapa recién generado; `None` si Recast no pudo. En el Valle tarda más de un
+    /// segundo.
+    pub fn construir(mapa: &mut MapaJugable) -> Option<Navegacion> {
         let (vertices, indices) = geometria(mapa);
-        let armada = Malla::construir(&configuracion(mapa.id), &vertices, &indices)?;
+        let armada = Malla::construir(&configuracion(mapa), &vertices, &indices)?;
         // Como el servidor de Node: la sala usa la malla importada, no la que armó el hilo
         let malla = Arc::new(Malla::importar(&armada.exportar())?);
         let consulta = Consulta::nueva(malla.clone())?;

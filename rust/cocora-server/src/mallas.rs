@@ -1,8 +1,9 @@
-//! Las mallas de los bots se construyen en otro hilo (`server/nav/navService.js`): tardan entre 0,2 y 1 s, y un tick
-//! dura 50 ms. El mapa no hace falta: armarlo son menos de 5 ms y lo hace la sala al empezar.
+//! El mapa de la partida que viene y la malla de sus bots se arman en otro hilo (`server/nav/navService.js`): el Valle tarda
+//! una décima de segundo y su malla más de dos segundos, y un tick dura 50 ms. Primero se entrega el mapa y después la malla.
 
 use cocora_bots::Navegacion;
-use cocora_map::escenarios::{Escenario, IdEscenario};
+use cocora_rayos::Campo;
+use cocora_sim::mapa::MapaJugable;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::thread;
 
@@ -15,22 +16,33 @@ pub struct Malla {
     pub navegacion: Option<Navegacion>,
 }
 
-/// Abre el hilo. Lo que se manda por el canal devuelto se construye y se entrega con `entregar`.
-pub fn abrir_taller(entregar: impl Fn(Malla) + Send + 'static) -> Sender<Mapa> {
+/// Lo que sale del taller para un pedido, en este orden.
+pub enum Listo {
+    /// El mapa con su mundo de rayos.
+    Campo(Mapa, Box<Campo<MapaJugable>>),
+    Malla(Malla),
+}
+
+/// Abre el hilo. Lo que se manda por el canal devuelto se arma y se entrega con `entregar`.
+pub fn abrir_taller(entregar: impl Fn(Listo) + Send + 'static) -> Sender<Mapa> {
     let (pedir, pedidos) = channel();
     thread::Builder::new()
-        .name("mallas".into())
+        .name("mapas".into())
         .spawn(move || construir(&pedidos, entregar))
-        .expect("no se pudo abrir el hilo de las mallas");
+        .expect("no se pudo abrir el hilo de los mapas");
     pedir
 }
 
-fn construir(pedidos: &Receiver<Mapa>, entregar: impl Fn(Malla)) {
+fn construir(pedidos: &Receiver<Mapa>, entregar: impl Fn(Listo)) {
     while let Ok(pedido) = pedidos.recv() {
         // Si mientras tanto se pidió otra, solo la última sirve
         let mapa = pedidos.try_iter().last().unwrap_or(pedido);
-        let navegacion = IdEscenario::desde(mapa.0)
-            .and_then(|id| Navegacion::construir(&Escenario::generar(id, mapa.1)));
-        entregar(Malla { mapa, navegacion });
+        let generar = || MapaJugable::generar(mapa.0, mapa.1);
+        if let Some(campo) = generar().map(Campo::de_mapa) {
+            entregar(Listo::Campo(mapa, Box::new(campo)));
+        }
+        // El primero ya es de la sala, que lo cambia al jugar: la malla sale de otro igual
+        let navegacion = generar().and_then(|mut m| Navegacion::construir(&mut m));
+        entregar(Listo::Malla(Malla { mapa, navegacion }));
     }
 }

@@ -1,11 +1,13 @@
 // test/helpers/jugadorAutomatico.mjs
 // Un jugador que juega solo contra un servidor de verdad (test/rustServidorPartidas.test.js y tools/rust/medirServidor.mjs):
 // decide con lo que ve un navegador, sus mensajes. Busca al enemigo más cercano, le dispara, recoge, recarga, se cura y
-// lanza lo que tenga. No sabe dónde hay paredes: si se tranca, salta o da un rodeo.
+// lanza lo que tenga; en el Valle salta del avión y se sube a lo que encuentre. No sabe dónde hay paredes: si se tranca,
+// salta o da un rodeo.
 import { WorldTickDecoder } from '../../shared/snapshotCodec.js';
-import { EXPLOSIVES, PLAYER_INPUT_BUTTONS as B } from '../../shared/config.js';
+import { EXPLOSIVES, PLAYER_INPUT_BUTTONS as B, PLAYER_STATE } from '../../shared/config.js';
 import { C2S, S2C } from '../../shared/protocol.js';
 import { createRNG } from '../../shared/math.js';
+import { HALCON_WEAPON_IDS } from '../../shared/drones.js';
 
 const TICK_MS = 50;
 const STEPS_PER_TICK = 3;
@@ -52,6 +54,9 @@ export class AutoPlayer {
     socket.on(S2C.LOOT_SPAWNED, (d) => {
       for (const l of d.items) this.loot.set(l.id, l);
     });
+    socket.on(S2C.DRONE_ITEMS, (d) => {
+      this.drones = d;
+    });
     socket.on(S2C.LOOT_PICKED, (d) => this.loot.delete(d.lootId));
     socket.on(S2C.WORLD_TICK, (raw) => {
       this.ticks++;
@@ -72,13 +77,29 @@ export class AutoPlayer {
   play() {
     const { me, rng, socket } = this;
     if (!me?.alive || !socket.connected) return;
+    if (this.rescue(me)) return;
+    if (me.state === PLAYER_STATE.PLANE) {
+      if (rng() < 0.02) socket.emit(C2S.PLAYER_JUMP);
+      return;
+    }
     this.seq = Math.max(this.seq, me.lastSeq ?? 0);
-    const foes = Object.values(this.world.players).filter((o) => o.alive && o.team !== me.team);
+    const foes = Object.entries(this.world.players).filter(([id, o]) => o.alive && id !== this.id && (!me.team || o.team !== me.team)).map(([, o]) => o);
     const foe = nearest(me, foes);
     if (rng() < 0.05) this.goLoot = rng() < 0.4;
+    if (foe) this.flyHalcon(foe);
     if (foe && rng() < 0.4 && flat(foe, me) < 70) this.shoot(me, foe);
     this.useHands(me);
+    this.ride(me);
     this.walk(me, this.goLoot ? nearest(me, [...this.loot.values()]) : foe);
+  }
+
+  /** En Equipos: levanta al compañero caído que tenga cerca, quieto y con la E. */
+  rescue(me) {
+    const mate = me.team && !me.downed && nearest(me, Object.values(this.world.players).filter((o) => o.downed && o.team === me.team));
+    if (!mate || flat(mate, me) > 12) return false;
+    if (flat(mate, me) > 1.4) this.walk(me, mate);
+    else if (!me.reviving) this.socket.emit(C2S.TEAM_REVIVE, { targetId: mate.id, active: true });
+    return true;
   }
 
   shoot(me, foe) {
@@ -87,6 +108,18 @@ export class AutoPlayer {
     const aim = { x: foe.x + (rng() - 0.5) * 0.5, y: foe.y + rng() * 1.7, z: foe.z + (rng() - 0.5) * 0.5 };
     const dir = { x: aim.x - origin.x, y: aim.y - origin.y, z: aim.z - origin.z };
     this.socket.emit(C2S.PLAYER_SHOOT, { origin, dir, viewTime: this.world.t - 100, ads: rng() < 0.5, cookMs: rng() * 1500 });
+  }
+
+  /** Con un Halcón: lo lanza, y manejándolo dispara al enemigo; de a ratos sale de su cámara para pelear a pie. */
+  flyHalcon(foe) {
+    const { rng, socket, drones } = this;
+    const id = drones?.active.halcon;
+    if (drones?.items.halcon || (id && rng() < 0.03)) return socket.emit(C2S.DRONE_USE, { type: 'halcon' });
+    const drone = id && drones.control === id && this.world.drones?.find((d) => d.id === id);
+    if (!drone) return;
+    const dir = { x: foe.x - drone.x, y: foe.y - drone.y, z: foe.z - drone.z };
+    socket.emit(C2S.DRONE_INPUT, { mx: 0, mz: 0, up: 0, yaw: Math.atan2(dir.x, dir.z), pitch: -0.8 });
+    if (rng() < 0.1) socket.emit(C2S.DRONE_FIRE, { weapon: this.pick(HALCON_WEAPON_IDS), dir });
   }
 
   useHands(me) {
@@ -106,6 +139,17 @@ export class AutoPlayer {
       socket.emit(C2S.PLAYER_PICKUP, { lootId: id });
       if (rng() < 0.2) this.loot.delete(id); // si no se puede, no se queda ahí
     }
+  }
+
+  /** Se sube al vehículo que tenga al lado y se baja al rato; conducir es caminar con otro mando. */
+  ride(me) {
+    const { rng, socket } = this;
+    if (me.state === PLAYER_STATE.VEHICLE) {
+      if (rng() < 0.003) socket.emit(C2S.VEHICLE_EXIT);
+      return;
+    }
+    const near = nearest(me, Object.values(this.world.vehicles ?? {}));
+    if (near && flat(near, me) < 3 && rng() < 0.2) socket.emit(C2S.VEHICLE_ENTER, { vehicleId: near.id });
   }
 
   walk(me, goal) {
@@ -132,23 +176,35 @@ export class AutoPlayer {
 }
 
 /**
- * Entran `sockets.length` personas en dos escuadras y empieza el Resurgimiento.
+ * Empieza una partida quien entró primero, y espera a que les llegue a todos.
  * @param {any[]} sockets
- * @param {{ mapId: string, config?: Record<string, any> }} opts
+ * @param {{ mapId: string, mode?: 'resurgence' | 'royale' | 'teams' | 'gunGame' | 'practice', config?: Record<string, any> }} opts
+ *   config: la del modo; en Battle Royale va en `start_game` (`botCount`, `botDifficulty`)
+ */
+export async function startMode([host, ...rest], { mapId, mode = 'resurgence', config = {} }) {
+  const started = Promise.all([host, ...rest].map((s) => new Promise((resolve) => s.once(S2C.GAME_STARTED, resolve))));
+  if (mode === 'resurgence') host.emit(C2S.SET_RESURGENCE_CONFIG, { config: { teamSize: 4, durationSec: 300, weapons: 'all', fillBots: true, ...config, mapId } });
+  if (mode === 'gunGame') host.emit(C2S.SET_GUN_GAME_CONFIG, { config: { players: 8, durationSec: 300, fillBots: true, ...config, mapId } });
+  if (mode === 'teams') host.emit(C2S.SET_TEAM_CONFIG, { config: { preset: '4v4', weapons: 'all', fillBots: true, planeDrop: false, ...config } });
+  host.emit(C2S.START_GAME, mode === 'royale' ? { ...config, mapId } : { mapId, [mode]: true });
+  await started;
+}
+
+/**
+ * Entran `sockets.length` personas, en dos bandos si el modo los tiene, y empieza la partida (`startMode`).
+ * @param {any[]} sockets
+ * @param {{ mapId: string, config?: Record<string, any>, royale?: Record<string, any>, mode?: 'teams' | 'gunGame' | 'practice' }} opts
+ *   config: la del modo; royale: con ella se juega Battle Royale; sin `royale` ni `mode`, Resurgimiento
  * @returns {Promise<AutoPlayer[]>}
  */
-export async function startAutoMatch(sockets, { mapId, config = {} }) {
+export async function startAutoMatch(sockets, { mapId, config, royale, mode = royale ? 'royale' : 'resurgence' }) {
   const players = sockets.map((s, i) => new AutoPlayer(s, 100 + i));
   for (const [i, s] of sockets.entries()) {
     const joined = new Promise((resolve) => s.once(S2C.LOBBY_JOINED, resolve));
     s.emit(C2S.JOIN_LOBBY, { name: `h${i + 1}` });
     await joined;
-    s.emit(C2S.SET_TEAM, { team: i % 2 ? 'B' : 'A' });
+    if (mode !== 'royale') s.emit(C2S.SET_TEAM, { team: i % 2 ? 'B' : 'A' });
   }
-  const [host] = sockets;
-  host.emit(C2S.SET_RESURGENCE_CONFIG, { config: { teamSize: 4, durationSec: 300, weapons: 'all', fillBots: true, ...config, mapId } });
-  const started = Promise.all(sockets.map((s) => new Promise((resolve) => s.once(S2C.GAME_STARTED, resolve))));
-  host.emit(C2S.START_GAME, { resurgence: true });
-  await started;
+  await startMode(sockets, { mapId, mode, config: royale ?? config });
   return players;
 }

@@ -57,6 +57,10 @@ impl MapaUnido {
     }
 
     /// `map.colliders`.
+    pub fn colisiones(&self) -> &crate::espacial::IndiceColisiones {
+        &self.colisiones
+    }
+
     pub fn colisiones_mut(&mut self) -> &mut crate::espacial::IndiceColisiones {
         &mut self.colisiones
     }

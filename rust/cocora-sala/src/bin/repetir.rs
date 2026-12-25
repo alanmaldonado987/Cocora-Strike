@@ -1,18 +1,18 @@
 //! Repite una partida grabada en Node y compara el resumen de cada tick.
 //!
-//!   repetir <archivo.cocorarec.gz> [--traza <tick>] [--avisos <archivo>]
+//!   repetir <archivo.cocorarec.gz> [--traza <tick>] [--avisos <archivo>] [--estados <archivo>]
 //!
 //! Sale con 0 si todo coincide, con 1 si un tick difiere y con 2 si la grabación usa algo que esta sala no cubre.
 //! `--traza` escribe el estado de ese tick (el mismo formato que `npm run repetir -- --traza`) y `--avisos`, una línea de
-//! JSON por aviso: `[tick, para, nombre, datos]`, con las tablas binarias en hexadecimal.
+//! JSON por aviso: `[tick, para, nombre, datos]`, con las tablas binarias en hexadecimal. `--estados` no se detiene en la
+//! primera diferencia y escribe el estado de todos los ticks, uno por línea: sirve para ver qué parte falla primero.
 
 use cocora_bots::Navegacion;
-use cocora_map::escenarios::{Escenario, IdEscenario};
 use cocora_sala::grabacion::{Grabacion, Linea};
 use cocora_sala::resumen::{filas, filas_con_bots, huella};
 use cocora_sala::Sala;
+use cocora_sim::mapa::MapaJugable;
 use serde_json::{json, Value};
-use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -31,9 +31,9 @@ fn en_hex(bytes: &[u8]) -> Value {
 
 /// La malla del mapa que se juega, recién generado: lo que el servidor construye en otro hilo.
 fn construir_malla(sala: &Sala) -> Result<Navegacion, String> {
-    let id = IdEscenario::desde(sala.map_id).ok_or("la malla de un mapa que no es un escenario")?;
-    let mapa = Escenario::generar(id, sala.seed);
-    Navegacion::construir(&mapa).ok_or("no se pudo construir la malla".into())
+    let mut mapa =
+        MapaJugable::generar(sala.map_id, sala.seed).ok_or("la malla de un mapa que no está")?;
+    Navegacion::construir(&mut mapa).ok_or("no se pudo construir la malla".into())
 }
 
 fn correr(args: &[String]) -> Result<u8, String> {
@@ -46,6 +46,8 @@ fn correr(args: &[String]) -> Result<u8, String> {
         None => None,
     };
     let mut avisos = String::new();
+    let estados = valor_de(args, "--estados");
+    let mut todos = String::new();
     let g = Grabacion::leer(Path::new(archivo))?;
     let mut sala = Sala::nueva(g.cabecera.semilla, g.cabecera.empieza);
     if sala.semilla_siguiente != g.cabecera.semilla_siguiente {
@@ -90,6 +92,9 @@ fn correr(args: &[String]) -> Result<u8, String> {
                     std::fs::write(&destino, texto).map_err(|e| format!("{destino}: {e}"))?;
                     println!("estado del tick {t} en {destino}");
                 }
+                if estados.is_some() {
+                    todos.push_str(&format!("{estado}\n"));
+                }
                 if distinto.is_none() && huella(&estado) != resumen {
                     distinto = Some(t);
                     println!("difiere desde el tick {t}");
@@ -102,14 +107,14 @@ fn correr(args: &[String]) -> Result<u8, String> {
             avisos.push_str(&format!("{fila}\n"));
         }
         // Con una diferencia ya no hay nada más que comparar, salvo que se pida el estado de un tick posterior
-        if distinto.is_some() && traza.is_none_or(|t| t <= anterior) {
+        if distinto.is_some() && estados.is_none() && traza.is_none_or(|t| t <= anterior) {
             break;
         }
     }
-    if let Some(destino) = valor_de(args, "--avisos") {
-        let mut f = std::fs::File::create(&destino).map_err(|e| format!("{destino}: {e}"))?;
-        f.write_all(avisos.as_bytes())
-            .map_err(|e| format!("{destino}: {e}"))?;
+    for (destino, texto) in [(valor_de(args, "--avisos"), avisos), (estados, todos)] {
+        if let Some(destino) = destino {
+            std::fs::write(&destino, texto).map_err(|e| format!("{destino}: {e}"))?;
+        }
     }
     if distinto.is_some() {
         return Ok(DIFIERE);

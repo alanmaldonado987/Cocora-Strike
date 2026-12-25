@@ -14,7 +14,9 @@ pub mod colocados;
 #[rustfmt::skip]
 pub mod datos;
 pub mod disparo;
+pub mod dron;
 pub mod equipos;
+pub mod fauna;
 pub mod granada;
 pub mod grupos;
 pub mod impacto;

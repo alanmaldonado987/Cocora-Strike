@@ -44,11 +44,17 @@ function cuentas(avisos) {
   for (const [tick, to, ev, d] of avisos) {
     sumar(ev);
     if (ev === S2C.WORLD_TICK && to && !to.startsWith(ALL_EXCEPT)) sumar('fotograma clave a uno solo');
+    if (ev === S2C.WORLD_TICK && d.s?.targetCenterX !== undefined) sumar('zona cerrándose');
+    if (ev === S2C.DRONE_DESTROYED) sumar(`dron: ${d.reason}`);
     if (ev === S2C.PLAYER_ELIMINATED) {
+      if (d.placement !== undefined) sumar(`puesto ${d.placement} de ${d.total}`);
       if (tick === ultimaMuerte) sumar('dos muertes en un tick');
       ultimaMuerte = tick;
     }
     if (ev === S2C.GAME_OVER && tick === ultimaMuerte) sumar('muerte en el último tick');
+    if (ev === S2C.TEAM_ROUND_OVER) sumar(`ronda: ${d.reason}, gana ${d.winner}`);
+    if (ev === S2C.PLAYER_ELIMINATED && d.teamKill && d.killerId !== d.victimId) sumar('baja de su bando');
+    if (ev === S2C.TEAM_REVIVE_STATE) sumar(`reanimar: ${d.active}`);
     if (ev === S2C.EXPLOSION) sumar(`${d.type}: ${d.kind}`);
     if (ev !== S2C.PLAYER_DAMAGED) continue;
     sumar(`daño: ${d.source}`);

@@ -6,11 +6,13 @@
 //
 // limpieza.jsonl: la primera línea lleva las listas y los límites; las demás, `[mensaje, texto JSON que llegó (null: sin
 // datos), lo que devuelve su saneador]`, sin el tercero si se descarta. ritmo.json: 5.000 llamadas al RateLimiter.
+// informe.jsonl: `[texto JSON de un perf_report, la línea que escribe server/perfReport.js]`, sin la segunda si se descarta.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { BLOCKED_WHILE_DOWNED } from '../../server/connections.js';
 import { HOST_EVENTS, PLAY_EVENTS } from '../../server/roomInputs.js';
+import { perfReportLine, sanitizePerfReport } from '../../server/perfReport.js';
 import { MAX_CLIENT_MESSAGE_BYTES, RATE_LIMITS, RateLimiter, sanitizers } from '../../server/validation.js';
 import { createRNG } from '../../shared/math.js';
 import { C2S } from '../../shared/protocol.js';
@@ -176,3 +178,21 @@ for (let i = 0; i < LLAMADAS; i++) {
 if (!/0{3}/.test(pasan) || !/1{3}/.test(pasan)) throw new Error('la serie no llega al límite o no se recupera');
 writeFileSync(`${DATOS}ritmo.json`, JSON.stringify({ empieza: 1_700_000_000_000, eventos, llamadas, pasan }) + '\n');
 console.log(`ritmo.json: ${LLAMADAS} llamadas, ${pasan.replaceAll('1', '').length} rechazadas`);
+
+// Informes de ?perf: uno normal, cada campo con algo raro y mensajes que no lo son
+const INFORME = {
+  fps: 22, p50: 44.14, p95: 66.75, worst: 120.4, cpuMs: 31.2, cpu95: 48, gpuMs: null, hz: 120, cap: 30, parts: 'dibujo 18.2 · soldados 6.1', calls: 410, tris: 620,
+  players: 9, scene: '718×332', canvas: '844×390', css: '844×390', dpr: 3, quality: 'movil', level: 'medio', governor: 'gpu 2/9 cpu 1/5', state: 'ground',
+  gpu: 'Adreno (TM) 619', cores: 8, mem: 4, net: 'websocket 50/63 ms', tex: 250, heap: 210
+};
+const TEXTOS_INFORME = ['\u001b[31mrojo\nfalso [perf] otro', 'ñandú №5 ½ ² Ⅷ', 'नमस्ते e\u0301', '-_[]*+%×·/;:', `${'a'.repeat(15)}😀`, 'a'.repeat(5000)];
+const informes = [
+  INFORME, {}, ...RAROS,
+  ...Object.keys(INFORME).flatMap((k) => [...RAROS, ...TEXTOS_INFORME, 0.05, 0.25, -0.04, 1e7 + 1].map((v) => ({ ...INFORME, [k]: v })))
+];
+const lineasInforme = informes.map((p) => {
+  const limpio = sanitizePerfReport(p);
+  return JSON.stringify(limpio ? [JSON.stringify(p), perfReportLine('Ana', limpio)] : [JSON.stringify(p)]);
+});
+writeFileSync(`${DATOS}informe.jsonl`, lineasInforme.join('\n') + '\n');
+console.log(`informe.jsonl: ${informes.length} informes`);

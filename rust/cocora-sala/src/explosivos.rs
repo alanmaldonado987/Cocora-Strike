@@ -5,10 +5,11 @@ use crate::botin::PESADAS;
 use crate::combate::{Atacante, Dano};
 use crate::contenedores::CajaCaida;
 use crate::jugador::{Jugador, Punto};
+use crate::plano::Puerta;
+use crate::practica::{RESERVA_DE_PRACTICA, RESERVA_PROPIA_DE_PRACTICA};
 use crate::resurgimiento::cuantizar;
 use crate::sala::{Sala, TICK_DT};
-use cocora_map::consultas::ConsultasMapa;
-use cocora_map::escenarios::barco::PuertaBarco;
+use crate::vehiculos::rayo_a_vehiculo;
 use cocora_map::espacial::Forma;
 use cocora_math::js;
 use cocora_rules::arma::{explosivo, Arma, Explosivo};
@@ -22,17 +23,22 @@ use cocora_rules::granada::{
     config as granada, mecha_tras_cocinar, paso_granada, se_cocina, Granada,
 };
 use cocora_rules::rayos::{hay_vision, raycast_voxels, V3};
+use cocora_rules::revivir::cuerpo_xz;
 use cocora_rules::vuelo::{paso_vuelo, CuerpoVuelo, PerfilCohete};
 use cocora_sim::config_datos::player_state;
+use cocora_sim::mapa::MapaFisico;
 use serde_json::json;
 
 /// `THROWABLE_WEAPON_ID`
 pub const LANZABLE: &str = "throwable";
 /// `PRACTICE_THROWABLE`: el que queda en la mano.
 const LANZABLE_DE_PRACTICA: &str = "v2:granada-fragmentacion";
-/// `PRACTICE_RESERVE_AMMO` y `PRACTICE_OWN_RESERVE`
-const RESERVA_DE_PRACTICA: f64 = 999.0;
-const RESERVA_PROPIA_DE_PRACTICA: f64 = 99.0;
+
+/// A qué distancia (m) del punto fijado acepta un dron el Javelin, y `JAVELIN_DRONE_MULT`.
+const JAVELIN_DRONE_REACH_M: f64 = 14.0;
+const JAVELIN_DRONE_MULT: f64 = 3.0;
+/// A qué distancia (m) del punto fijado acepta un vehículo.
+const JAVELIN_VEHICLE_REACH_M: f64 = 8.0;
 
 /// `THROWABLE_TYPES`
 pub fn lanzables() -> &'static [&'static str] {
@@ -134,7 +140,7 @@ pub struct Proyectil {
     pub pos: V3,
     pub vel: V3,
     pub gravedad: f64,
-    nacio: f64,
+    pub(crate) nacio: f64,
     /// `fuseAt`
     pub estalla: f64,
     /// `resting`
@@ -156,6 +162,16 @@ pub struct Proyectil {
     /// `nx`, `ny`, `nz`
     pub normal: V3,
     pub yaw: f64,
+    /// El vehículo en el que va pegada una carga.
+    pub sobre: Option<SobreVehiculo>,
+}
+
+/// A qué vehículo está pegada una carga (`vehicleId`), y dónde y hacia dónde en sus ejes (`lx`…, `lnx`…).
+#[derive(Clone, Debug)]
+pub struct SobreVehiculo {
+    pub id: String,
+    pub en: V3,
+    pub normal: V3,
 }
 
 impl Proyectil {
@@ -201,7 +217,7 @@ pub struct Fuego {
 }
 
 /// `distanceToDoor(door, x, y, z)`: a la hoja, no a su centro.
-fn distancia_a_puerta(d: &PuertaBarco, [x, y, z]: V3) -> f64 {
+fn distancia_a_puerta(d: &Puerta, [x, y, z]: V3) -> f64 {
     let medio = o(d.width, 1.6) / 2.0;
     let (largo, cruza) = if d.axis == "z" {
         (x - d.x, z - d.z)
@@ -266,8 +282,8 @@ impl Sala {
     /// `hasLineOfSight(this.map, a, b, tolerance)`
     pub(crate) fn se_ven(&self, a: V3, b: V3, tolerancia: f64) -> bool {
         let campo = self.campo.as_ref().expect("sin mapa");
-        let rayos = campo.mundo.con(&campo.mapa.colisiones);
-        hay_vision(&rayos, None, a, b, tolerancia)
+        let rayos = campo.vista();
+        hay_vision(&rayos, a, b, tolerancia)
     }
 
     /// `spawnProjectile(type, owner, x, y, z, vx, vy, vz, now, gravity)`; sin `gravedad`, la de los lanzables.
@@ -301,6 +317,7 @@ impl Sala {
             pegajoso: false,
             puesto: None,
             detona_bot: None,
+            sobre: None,
             normal: [0.0, 1.0, 0.0],
             yaw: 0.0,
         };
@@ -386,6 +403,10 @@ impl Sala {
 
     /// `afterThrowableUsed(p, type, cfg)` y el aviso `PLAYER_THREW`.
     fn tras_lanzar(&mut self, i: usize, tipo: &'static str, cfg: &Explosivo, puesto: bool) {
+        if self.no_gasta(i) {
+            let lleno = cfg.max_carry.unwrap_or(0.0);
+            self.jugadores[i].lleva.throwables.poner(tipo, lleno);
+        }
         let p = &self.jugadores[i];
         let id = p.id.clone();
         let acabo = p.lleva.throwables.get(tipo).unwrap_or(0.0) <= 0.0;
@@ -437,9 +458,23 @@ impl Sala {
             let lejos = js::hypot(&[t.cuerpo.x - en[0], t.cuerpo.z - en[2]]);
             t.vivo && t.id != p.id && lejos < 6.0
         });
+        let fijado = fijado.map(|t| t.id.clone());
+        // También un vehículo, si no señaló a una persona
+        let vehiculo = { sigue.filter(|id| !self.jugadores.contains_key(*id)) }
+            .filter(|id| c.vehicle_id.as_deref() != Some(*id))
+            .and_then(|id| self.vehiculos.get_key_value(id))
+            .filter(|(_, v)| {
+                let c = &v.cuerpo;
+                v.sirve() && js::hypot(&resta([c.x, c.y, c.z], en)) < JAVELIN_VEHICLE_REACH_M
+            });
+        let fijado = fijado.or(vehiculo.map(|(id, _)| id.clone()));
+        // Un dron en el aire, que no sea suyo
+        let dron = sigue.and_then(|id| self.drones.get(id)).filter(|d| {
+            d.dueno != p.id && js::hypot(&resta(d.vuelo.pos, en)) < JAVELIN_DRONE_REACH_M
+        });
         Some(Blanco {
             en,
-            sigue: fijado.map(|t| t.id.clone()),
+            sigue: fijado.or(dron.map(|d| d.id.clone())),
         })
     }
 
@@ -496,6 +531,50 @@ impl Sala {
         pr.seguro = seguro;
     }
 
+    /// `handleDroneFire`: lo que lanza el Halcón sale ya guiado hacia el punto del láser.
+    pub(crate) fn lanzar_desde_dron(
+        &mut self,
+        tipo: &'static str,
+        dueno: usize,
+        de: V3,
+        vel: V3,
+        blanco: V3,
+    ) {
+        let id = self.crear_proyectil(tipo, dueno, de, vel, Some(0.0));
+        self.proyectiles[&id].guia = Some(Guia {
+            etapa: Etapa::Pica,
+            blanco,
+            sigue: None,
+            salio_de: [de[0], de[2]],
+            cumbre: de[1],
+        });
+    }
+
+    /// Un misil fijado a un dron estalla al alcanzarlo, con daño extra: ¿lo alcanzó?
+    fn alcanzar_dron(&mut self, id: u64) -> bool {
+        let pr = &self.proyectiles[&id];
+        let fijado = pr.guia.as_ref().and_then(|g| g.sigue.as_ref());
+        let Some(d) = fijado.and_then(|t| self.drones.get(t)) else {
+            return false;
+        };
+        if js::hypot(&resta(d.vuelo.pos, pr.pos)) > d.tipo().radio() + 1.5 {
+            return false;
+        }
+        if !pr.armado() {
+            self.chocar(id);
+            return true;
+        }
+        let (dron, pos) = (d.id.clone(), d.vuelo.pos);
+        let (dano, dueno) = (
+            o(pr.cfg.damage, 100.0) * JAVELIN_DRONE_MULT,
+            pr.dueno.clone(),
+        );
+        self.danar_dron(&dron, dano, Some(&dueno));
+        self.proyectiles[&id].pos = pos;
+        self.detonar(id);
+        true
+    }
+
     /// `updateExplosives(dt, now)`
     pub(crate) fn avanzar_explosivos(&mut self) {
         let mut minas = false;
@@ -512,6 +591,9 @@ impl Sala {
             } else {
                 if pr.guia.is_some() {
                     self.guiar(id);
+                    if self.alcanzar_dron(id) {
+                        continue;
+                    }
                 }
                 let pr = &self.proyectiles[&id];
                 if pr.pegajoso {
@@ -553,6 +635,29 @@ impl Sala {
         let sigue = g.sigue.as_ref().and_then(|t| self.jugadores.get(t));
         if let Some(t) = sigue.filter(|t| t.vivo) {
             g.blanco = [t.cuerpo.x, t.cuerpo.y + 0.9, t.cuerpo.z];
+        }
+        let carro =
+            { g.sigue.as_ref().filter(|_| sigue.is_none()) }.and_then(|t| self.vehiculos.get(t));
+        if let Some(v) = carro.filter(|v| v.sirve()).map(|v| &v.cuerpo) {
+            // En la picada, hacia donde va a estar
+            let falta = if g.etapa == Etapa::Pica {
+                let lejos = js::hypot(&resta([v.x, v.y, v.z], pr.pos));
+                js::min(1.2, lejos / o(pr.cfg.speed.unwrap_or(0.0), 44.0))
+            } else {
+                0.0
+            };
+            g.blanco = [
+                v.x + v.vx * falta,
+                v.y + 1.2 + v.vy * falta,
+                v.z + v.vz * falta,
+            ];
+        }
+        if let Some(d) = g.sigue.as_ref().and_then(|t| self.drones.get(t)) {
+            // A un dron, directo (sin la subida) y hacia donde va a estar
+            g.etapa = Etapa::Pica;
+            let (en, va) = (d.vuelo.pos, d.vuelo.vel);
+            let falta = js::hypot(&resta(en, pr.pos)) / o(pr.cfg.speed.unwrap_or(0.0), 44.0);
+            g.blanco = std::array::from_fn(|e| en[e] + va[e] * falta);
         }
         let [sx, sz] = g.salio_de;
         let [tx, ty, tz] = g.blanco;
@@ -623,11 +728,23 @@ impl Sala {
             return;
         }
         let (de, d) = (pr.pos, mueve.map(|v| v / largo));
+        // El primer vehículo de la lista que toca, aunque haya otro más cerca. Recién lanzado, el de quien lo lanzó no cuenta
         let recien = ahora - pr.nacio < OWNER_GRACE_MS;
+        let suyo = { self.jugadores.get(&pr.dueno).filter(|_| recien) }
+            .and_then(|p| p.cuerpo.vehicle_id.as_ref());
+        let ajenos = self.vehiculos.iter();
+        let carro = { ajenos.filter(|(id, v)| v.sirve() && Some(*id) != suyo) }
+            .find_map(|(_, v)| rayo_a_vehiculo(v.tipo, &v.cuerpo.pose(), de, d, largo));
+        if let Some(g) = carro {
+            pr.pos = std::array::from_fn(|e| g.punto[e] - d[e] * 0.05);
+            self.chocar(id);
+            return;
+        }
         let le_da = self.jugadores.values().find_map(|t| {
             if !t.en_juego()
                 || t.cuerpo.state == player_state::PLANE
                 || (t.id == pr.dueno && recien)
+                || t.protegido_en(&self.vehiculos, ahora)
             {
                 return None;
             }
@@ -638,8 +755,8 @@ impl Sala {
             self.chocar(id);
             return;
         }
-        let rayos = campo.mundo.con(&campo.mapa.colisiones);
-        let choque = raycast_voxels(&rayos, None, de, d, largo);
+        let rayos = campo.vista();
+        let choque = raycast_voxels(&rayos, de, d, largo);
         if choque.hit && choque.dist <= largo {
             pr.pos = std::array::from_fn(|e| choque.punto[e] - d[e] * 0.05);
             self.chocar(id);
@@ -712,24 +829,37 @@ impl Sala {
     }
 
     /// `applyBlast(x, y, z, cfg, owner, now, yaw)`: `yaw`, el de la Claymore (el daño va hacia delante).
-    fn onda(&mut self, en: V3, cfg: &Explosivo, dueno: Option<Atacante>, yaw: Option<f64>) {
+    pub(crate) fn onda(
+        &mut self,
+        en: V3,
+        cfg: &Explosivo,
+        dueno: Option<Atacante>,
+        yaw: Option<f64>,
+    ) {
         let [x, y, z] = en;
         let r = cfg.radius;
         let centro = [x, y + 0.35, z];
+        // `fall`: cuánto queda del daño a `d` metros
+        let cae = |dx: f64, dz: f64, d: f64| match yaw {
+            None => 1.0 - 0.8 * (d / r),
+            Some(yaw) => factor_claymore(cfg, yaw, dx, dz, d),
+        };
         for i in 0..self.jugadores.len() {
             let t = &self.jugadores[i];
             if !t.en_juego() || t.cuerpo.state == player_state::PLANE {
                 continue;
             }
-            let pecho = [t.cuerpo.x, t.cuerpo.y + 1.0, t.cuerpo.z];
+            // Dentro de la cabina, la onda se la lleva el vehículo
+            if self.va_protegido(t) {
+                continue;
+            }
+            let [px, pz] = cuerpo_xz([t.cuerpo.x, t.cuerpo.z], t.acercado);
+            let pecho = [px, t.cuerpo.y + 1.0, pz];
             let d = js::hypot(&resta(pecho, centro));
             if d > r {
                 continue;
             }
-            let k = match yaw {
-                None => 1.0 - 0.8 * (d / r),
-                Some(yaw) => factor_claymore(cfg, yaw, pecho[0] - x, pecho[2] - z, d),
-            };
+            let k = cae(pecho[0] - x, pecho[2] - z, d);
             if k <= 0.0 || !self.se_ven(centro, pecho, 0.15) {
                 continue;
             }
@@ -741,10 +871,31 @@ impl Sala {
             };
             self.danar(i, js::max(1.0, js::round(cfg.damage * k)), golpe);
         }
+        let quien = dueno.as_ref().map(|d| d.id.as_str());
+        self.onda_en_vehiculos(en, cfg, quien, cae);
+        for i in 0..self.fauna.len() {
+            let a = &self.fauna[i];
+            let [ax, ay, az] = a.punto();
+            let d = js::hypot(&[ax - x, ay + 0.6 - centro[1], az - z]);
+            if !a.vivo || d > r {
+                continue;
+            }
+            let k = cae(ax - x, az - z, d);
+            if k > 0.0 {
+                let id = self.fauna.get_index(i).expect("fauna").0.clone();
+                let dano = js::max(1.0, js::round(cfg.damage * k));
+                self.danar_animal(&id, dano, dueno.as_ref(), [ax, ay + 0.6, az]);
+            }
+        }
         let mut caido = self.onda_en_puertas(en, cfg);
         // La Claymore, de metralla dirigida, les hace mucho menos a las estructuras
         let radio = if yaw.is_none() { r } else { r * 0.4 };
+        caido.extend(self.onda_en_casas(en, radio, cfg.damage));
+        self.onda_en_estructuras(en, radio, cfg.damage);
+        self.onda_en_arboles(en, radio, cfg.damage);
+        caido.extend(self.onda_en_puentes(en, radio, cfg.damage));
         caido.extend(self.onda_en_contenedores(en, radio, cfg.damage, dueno.as_ref()));
+        self.onda_en_drones(en, cfg, dueno.as_ref().map(|d| d.id.as_str()), yaw);
         // Reacción en cadena: otros explosivos dentro del radio detonan también
         for otro in self.proyectiles.values_mut() {
             if js::hypot(&resta(otro.pos, en)) <= r * 0.6 {
@@ -762,7 +913,7 @@ impl Sala {
         let mut caido = Vec::new();
         let alcance = cfg.radius * entorno::DOOR_RADIUS_MULT;
         for i in 0..self.puertas.len() {
-            let puerta = &self.campo.as_ref().expect("sin mapa").mapa.puertas[i];
+            let puerta = &self.plano.puertas[i];
             if self.puertas[i].destruida {
                 continue;
             }
@@ -777,7 +928,7 @@ impl Sala {
             }
         }
         for i in 0..self.vidrios_rotos.len() {
-            let v = &self.campo.as_ref().expect("sin mapa").mapa.vidrios[i];
+            let v = &self.plano.vidrios[i];
             let lejos = js::hypot(&[v.x - x, v.y + v.height * 0.5 - y, v.z - z]);
             let col = v.collider;
             if !self.vidrios_rotos[i] && lejos <= cfg.radius * 1.3 {
@@ -790,7 +941,7 @@ impl Sala {
 
     /// Los límites de un colisionador del mapa, si es una caja.
     pub(crate) fn caja(&self, col: usize) -> Option<CajaCaida> {
-        let colisiones = &self.campo.as_ref().expect("sin mapa").mapa.colisiones;
+        let colisiones = self.campo.as_ref().expect("sin mapa").mapa.colisionadores();
         match colisiones.colisionador(col).forma {
             Forma::Caja {
                 min_x,
@@ -898,7 +1049,7 @@ impl Sala {
             self.quemar(i, a.dps * TICK_DT, a.dueno.as_deref(), true);
         }
         for i in 0..self.puertas.len() {
-            let puerta = &self.campo.as_ref().expect("sin mapa").mapa.puertas[i];
+            let puerta = &self.plano.puertas[i];
             let estado = &mut self.puertas[i];
             if estado.destruida || distancia_a_puerta(puerta, [x, y + 0.5, z]) > a.radio {
                 continue;

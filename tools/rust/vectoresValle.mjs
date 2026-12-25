@@ -21,6 +21,8 @@
 //   node tools/rust/vectoresValle.mjs mapa     generateMap(seed, 'cocora') en 5 semillas: huella por sección, SHA de las
 //                                              consultas (consultasMapa) y hash del mapa entero → tests/data/mapa_<semilla>.txt
 //                                              (en 202699, además cada línea de las consultas)
+//   node tools/rust/vectoresValle.mjs derrumbe 500 roturas al azar en cada casa destructible del mapa 202699: lo que cae
+//                                              sin apoyo (findUnsupportedCells) y distanceToCell → tests/data/derrumbe.txt
 //
 // Cada número va como los 64 bits del double en hexadecimal; los booleanos, como 0 o 1.
 
@@ -38,6 +40,7 @@ import { bridgeSectionCuts, bridgeSectionOfX } from '../../shared/map/bridges.js
 import { BOULDER_HULL, COBBLE_HULL, fitRockCollider } from '../../shared/map/rockShape.js';
 import { fallenLogBox, NATURE_TRUNKS, natureTrunk } from '../../shared/map/natureColliders.js';
 import { buildProps, trunkBaseY } from '../../shared/map/props.js';
+import { distanceToCell, findUnsupportedCells, markCellsDestroyed } from '../../shared/map/destructibleHouses.js';
 import { assembleMap } from '../../shared/mapGen.js';
 import { generateMap } from '../../shared/map/mapRegistry.js';
 import {
@@ -566,7 +569,31 @@ function formas() {
   escribir('formas.txt', lineas);
 }
 
-const MODOS = { rio, terreno, nivelar, espacial, estructuras, formas, props, mapa };
+/** La casa se repone cuando queda menos de un tercio en pie: así se prueban muros enteros y ruinas. */
+function derrumbe() {
+  const lineas = [];
+  for (const h of generateMap(202699, 'cocora').destructibleHouses) {
+    const rng = createRNG(h.id + 1);
+    const todas = [...h.cells.values()];
+    for (let i = 0; i < 500; i++) {
+      let enteras = todas.filter((c) => !c.destroyed);
+      if (enteras.length * 3 < todas.length) {
+        for (const c of todas) c.destroyed = false;
+        enteras = todas;
+      }
+      const rotas = Array.from({ length: 1 + Math.floor(rng() * 4) }, () => enteras[Math.floor(rng() * enteras.length)].c);
+      markCellsDestroyed(h, rotas);
+      const caen = findUnsupportedCells(h);
+      markCellsDestroyed(h, caen);
+      const p = [h.x + (rng() - 0.5) * 24, h.y + (rng() - 0.2) * 12, h.z + (rng() - 0.5) * 24];
+      const d = distanceToCell(todas[Math.floor(rng() * todas.length)], ...p);
+      lineas.push(`${h.id} ${rotas.join(',')} ${caen.join(',') || '-'} ${bits(d)}`);
+    }
+  }
+  escribir('derrumbe.txt', lineas);
+}
+
+const MODOS = { rio, terreno, nivelar, espacial, estructuras, formas, props, mapa, derrumbe };
 const pedidos = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 if (!pedidos.length || pedidos.some((m) => !(m in MODOS))) {
   console.error(`uso: node tools/rust/vectoresValle.mjs ${Object.keys(MODOS).join('|')} [...]`);

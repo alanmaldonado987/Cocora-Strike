@@ -2,7 +2,7 @@
 // Suite integral de validación de los 5 bloques técnicos:
 // 1. Ventanas: encaje Box3 estricto en vanos + 11 variantes GLB con atlas único en WindowBatcher.
 // 2. Puertas: 6 variantes GLB con pivote exacto en bisagra lateral (X=0) + DoorBatcher instanciado.
-// 3. Paracaídas: eliminación total de createParachuteCanopy + 3 modelos GLB acoplados al arnés + dispose() sin fugas.
+// 3. Paracaídas: los 3 de tela hechos por código, acoplados al arnés + dispose() sin fugas.
 // 4. Accesibilidad: ingreso libre por puertas abiertas, escalinatas en laderas y prioridad de [E] ABRIR PUERTA.
 // 5. Tipologías arquitectónicas de Salento y blindaje de rendimiento >= 30 FPS (draw calls y triángulos).
 
@@ -20,7 +20,7 @@ import { DEFAULT_MAP_SEED, generateCocoraMap } from '../shared/mapData.js';
 import {
   WINDOW_GLB_STYLES,
   DOOR_GLB_STYLES,
-  PARACHUTE_GLB_STYLES
+  PARACHUTE_CLOTH_STYLES
 } from '../shared/map/openingStyles.js';
 
 register(new URL('../tools/perf/loader.mjs', import.meta.url).href);
@@ -222,53 +222,50 @@ test('Bloque 2: 6 puertas GLB normalizadas con pivote exacto en bisagra lateral 
   assert.ok(pClosed.distanceTo(pOpen) < 0.02, `La bisagra se desplazó al abrir: ${pClosed.distanceTo(pOpen).toFixed(4)} m`);
 });
 
-test('Bloque 3: reemplazo total de createParachuteCanopy por los 3 paracaídas GLB con acople a manos y dispose limpio', async () => {
+test('Bloque 3: paracaídas de tela hechos por código, acoplados a las manos y con dispose limpio', async () => {
   setupMockDom();
-  await MeshoptDecoder.ready;
-  const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
-
   const avatarModule = await import('../client/js/player/avatar.js');
   assert.equal('createParachuteCanopy' in avatarModule, false, 'El modelo procedural createParachuteCanopy debe estar eliminado');
 
-  const {
-    registerParachuteTemplatesForTest,
-    createParachuteRig,
-    disposeParachuteRig,
-    PARACHUTE_HARNESS_MOUNT_Y
-  } = await import('../client/js/player/parachuteModel.js');
+  const { createParachuteRig, disposeParachuteRig, PARACHUTE_HARNESS_MOUNT_Y } = await import('../client/js/player/parachuteModel.js');
   const { isSharedCocoraResource } = await import('../client/js/world/cocoraAssets.js');
 
-  const templates = {};
-  for (const id of PARACHUTE_GLB_STYLES) {
-    const p = path.join(MODELS_DIR, 'parachutes', `${id}.glb`);
-    assert.ok(fs.existsSync(p), `Falta paracaídas GLB ${id}`);
-    const doc = await io.read(p);
-    templates[id] = docToThreeGroup(doc);
+  // Los GLB de antes ya no existen: nada los carga
+  for (const id of PARACHUTE_CLOTH_STYLES) {
+    assert.equal(fs.existsSync(path.join(MODELS_DIR, 'parachutes', `${id}.glb`)), false, `${id}.glb debería haberse quitado`);
   }
-  registerParachuteTemplatesForTest(templates);
 
   const stylesSeen = new Set();
   for (let i = 0; i < 3; i++) {
     const rig = createParachuteRig(i);
     stylesSeen.add(rig.userData.parachuteStyle);
-    assert.equal(rig.userData.isGlbParachute, true);
+    assert.equal(rig.userData.isFunParachute, false);
     assert.equal(rig.position.y, PARACHUTE_HARNESS_MOUNT_Y);
     assert.equal(rig.visible, false);
+    assert.ok(rig.children.some((c) => c.name === 'parachuteRisers'), 'los de tela llevan las bandas del arnés');
 
     rig.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(rig);
-    // Las bandas bajan hasta hombros (~1.42 m) y la campana sube por encima de ~4.8 m
+    // Las bandas bajan hasta hombros (~1.42 m) y la campana sube por encima de ~4.5 m
     assert.ok(box.min.y <= 1.55 && box.max.y >= 4.5, `Rango vertical inesperado del paracaídas: [${box.min.y}, ${box.max.y}]`);
+    const span = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
+    assert.ok(span > 2.9 && span < 4.2, `Envergadura inesperada: ${span}`);
 
     let sharedMeshGeo = null;
+    let meshes = 0;
+    let tris = 0;
     rig.traverse((o) => {
-      if (o.isMesh && o.geometry && isSharedCocoraResource(o.geometry)) sharedMeshGeo = o.geometry;
+      if (!o.isMesh) return;
+      meshes++;
+      tris += o.geometry.attributes.position.count / 3;
+      if (o.geometry && isSharedCocoraResource(o.geometry)) sharedMeshGeo = o.geometry;
     });
-    assert.ok(sharedMeshGeo, 'La geometría del paracaídas GLB debe marcarse como recurso compartido');
+    assert.ok(sharedMeshGeo, 'La geometría del paracaídas debe marcarse como recurso compartido');
+    assert.ok(meshes <= 4 && tris < 9000, `${rig.userData.parachuteStyle}: ${meshes} mallas, ${tris} triángulos`);
     disposeParachuteRig(rig);
     assert.equal(rig.children.length, 0);
   }
-  assert.equal(stylesSeen.size, 3, 'Deben asignarse los 3 modelos GLB de paracaídas');
+  assert.equal(stylesSeen.size, 3, 'Deben asignarse los 3 paracaídas de tela');
 });
 
 test('Bloque 4 y 5: puertas en las fincas y prioridad [E] en puertas', async () => {
@@ -328,7 +325,7 @@ test('Texturas arquitectónicas con relieve de casas y selector de paracaídas e
   assert.ok(maxSpanU - minSpanU > 6.5, `UV métrica debe repetir el zócalo a lo largo de 12 m (span=${maxSpanU - minSpanU})`);
 
   // Verificar elección explícita de paracaídas en el lobby + modelo de retrato 3D
-  for (const style of PARACHUTE_GLB_STYLES) {
+  for (const style of PARACHUTE_CLOTH_STYLES) {
     const chosenRig = createParachuteRig(style, 2);
     assert.equal(chosenRig.userData.parachuteStyle, style);
     disposeParachuteRig(chosenRig);
@@ -336,6 +333,6 @@ test('Texturas arquitectónicas con relieve de casas y selector de paracaídas e
     assert.ok(portrait, `Debe generarse modelo de retrato 3D para ${style}`);
   }
   const autoRig = createParachuteRig('auto', 2);
-  assert.equal(autoRig.userData.parachuteStyle, PARACHUTE_GLB_STYLES[2 % PARACHUTE_GLB_STYLES.length]);
+  assert.equal(autoRig.userData.parachuteStyle, PARACHUTE_CLOTH_STYLES[2 % PARACHUTE_CLOTH_STYLES.length]);
   disposeParachuteRig(autoRig);
 });

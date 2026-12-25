@@ -1335,6 +1335,8 @@ const net = new NetworkManager(scene, {
       if (!pageBuildId) pageBuildId = info.buildId;
       else if (info.buildId !== pageBuildId) reloadForNewBuild();
     }
+    // El código compartido cambió en el disco y el servidor sigue con el de antes: lo que manda ya no se lee bien
+    if (info.staleCode) hud.showToast?.('El servidor quedó con código viejo: hay que reiniciarlo', 'alert-triangle');
   },
 
   onLobbyJoined(data) {

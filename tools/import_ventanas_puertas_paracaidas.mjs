@@ -648,7 +648,9 @@ if (!onlyParachutes) {
 }
 
 // 3. PARACAÍDAS (3 GLBs con punto de arnés en (0, 0, 0) y textura JPEG 768x768 nítida embebida)
-const skipParachutes = process.argv.includes('--skip-parachutes');
+// (los paracaídas del juego ya no usan estos GLB: están hechos por código en client/js/player/parachuteBuilders.js;
+// solo se generan si se pide con --with-parachutes)
+const skipParachutes = !process.argv.includes('--with-parachutes');
 const chuteDir = path.join(OUT_ROOT, 'parachutes');
 if (!skipParachutes) await fs.mkdir(chuteDir, { recursive: true });
 

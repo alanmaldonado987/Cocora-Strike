@@ -46,3 +46,58 @@ export function computeBuildId(rootDir) {
   }
   return h.digest('hex').slice(0, 12);
 }
+
+/** Lo mismo, solo de shared/ y sin detener el servidor mientras lee. */
+async function sharedCodeId(rootDir) {
+  const files = [];
+  walk(path.join(rootDir, 'shared'), files);
+  files.sort();
+  const h = crypto.createHash('sha256');
+  for (const f of files) {
+    h.update(path.relative(rootDir, f).replace(/\\/g, '/'));
+    h.update((await fs.promises.readFile(f, 'utf8')).replace(/\r\n/g, '\n'));
+  }
+  return h.digest('hex').slice(0, 12);
+}
+
+/**
+ * Vigila shared/ en el disco. El servidor lo carga una sola vez, al arrancar, pero a los navegadores les entrega el
+ * archivo que haya en ese momento: si alguien lo edita con el servidor abierto, quien entra después recibe código
+ * que ya no coincide con el del servidor (el formato de la instantánea, la física) y falla al leer lo que le llega.
+ * Solo se arregla reiniciando el servidor; esto avisa.
+ * @param {string} rootDir
+ * @param {{ everyMs?: number, onStale?: () => void }} [opts]
+ * @returns {{ readonly stale: boolean, check: () => Promise<boolean>, stop: () => void }}
+ */
+export function watchSharedCode(rootDir, { everyMs = 20000, onStale } = {}) {
+  /** @type {string | null} */
+  let startId = null;
+  let stale = false;
+  /** @type {Promise<boolean> | null} */
+  let running = null;
+  /** Una sola lectura a la vez: quien pregunta mientras tanto recibe la misma respuesta. */
+  function check() {
+    running ??= read().finally(() => { running = null; });
+    return running;
+  }
+  async function read() {
+    try {
+      const id = await sharedCodeId(rootDir);
+      if (startId === null) startId = id;
+      const was = stale;
+      stale = id !== startId;
+      if (stale && !was) onStale?.();
+    } catch {
+      // Un archivo a medio escribir: se mira otra vez en la próxima vuelta
+    }
+    return stale;
+  }
+  check();
+  const timer = setInterval(check, everyMs);
+  timer.unref?.();
+  return {
+    get stale() { return stale; },
+    check,
+    stop: () => clearInterval(timer)
+  };
+}

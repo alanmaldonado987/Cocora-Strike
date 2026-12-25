@@ -13,6 +13,39 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Registro de errores: sin falsas alarmas al recargar a mitad de carga (25 de diciembre de 2026)
+
+- **Qué se veía en `logs/`:** ráfagas de 15 a 20 «THREE.GLTFLoader: Couldn't load texture blob:…» en el mismo segundo, de un jugador «sin nombre» y sin datos de partida. 100 entradas entre el 19, el 23 y el 25 de diciembre; 99 del navegador integrado de las pruebas y una de Edge.
+- **Causa:** recargar, cerrar o ir a otra dirección con la página a medio cargar. El navegador corta las descargas en curso, cada textura de un GLB que estaba llegando falla y `errorLog.js` lo avisaba antes de irse. Reproducido recargando a propósito durante la carga: una de seis recargas dejó la ráfaga de 19. Nadie se queda sin texturas: la página ya se estaba yendo.
+- **Arreglo** (`client/js/core/errorLog.js`): desde `beforeunload` o `pagehide`, y durante `LEAVING_MS` (4 s), los avisos de tipo «error» no se mandan. Si al final no se sale, vuelven a mandarse; volver por la caché de páginas (`pageshow`) los reanuda en el acto. Los congelamientos y los cierres de golpe no cambian.
+- Comprobado: 15 recargas a mitad de carga sin una sola entrada nueva, y un `console.error` normal sigue llegando al registro. Prueba en `test/clientErrors.test.js`.
+
+## Aviso de servidor con código viejo (25 de diciembre de 2026)
+
+El 25 a las 12:11 un jugador tuvo `RangeError: Offset is outside the bounds of the DataView` en `unpackDeltaRows`. Causa: el servidor llevaba abierto desde antes de que `hp` y `mag` salieran de `PLAYER_HOT_COLUMNS`; él seguía empaquetando con las columnas de antes y el navegador, que recibe el archivo del disco, leía con las nuevas. La versión (`buildId`) no lo detecta porque se calcula al arrancar y la página adopta la que le diga el servidor. Se arregla reiniciando.
+
+- `watchSharedCode` (`server/buildId.js`) compara `shared/` del disco con el del arranque cada 20 s, sin detener el tick. Si cambió, el servidor lo escribe en la consola (`[versión] …`), `/health` trae `staleCode: true` y quien entra ve el aviso «El servidor quedó con código viejo».
+- No recarga ni reinicia nada: solo avisa. Los cambios de `client/` no cuentan, se arreglan recargando la página.
+- Prueba: `node --test test/codigoViejo.test.js`.
+
+## Paracaídas nuevos, todos por código: tres de tela rehechos y cuatro cómicos (25 de diciembre de 2026)
+
+- **Los tres de tela, rehechos.** Los GLB de Meshy tenían la textura revuelta (el mapeado se dañó al reducirlos), la campana dentada y las cuerdas rotas: no se arreglaban cambiando la textura. Se borraron de `client/assets/models/parachutes/` y ahora son modelos por código con los mismos ids, así que nada cambia en perfiles guardados, bots ni paquetes aéreos: **Militar oliva** (campana redonda de 16 gajos en dos tonos, con cintas en las costuras y chimenea), **Táctico comando** (ala negra de nueve celdas con el centro oliva y estabilizadores) y **Suministro aéreo** (campana de carga de 12 gajos naranja y blanco).
+- **Cuatro cómicos** en el selector de la sala: **Bolsas de basura** (campana de retazos de bolsa pegados con cinta, con cuerdas de pita), **Sombrilla** (negra, de mango curvo, sostenida por encima de la cabeza), **Globos** (un racimo de 17 de colores, con sus hilos a las manos) y **Bicicleta voladora** (una BMX roja con canasta; el personaje cae montado en ella).
+- Todos salen de `client/js/player/parachuteBuilders.js`: sin GLB ni descargas, una o dos mallas por paracaídas con el color por vértice (solo las bolsas llevan textura, un lienzo dibujado una vez), y geometría y materiales compartidos entre copias. `parachuteModel.js` ya no carga nada: arma cada plantilla la primera vez que se pide.
+- Ids en `PARACHUTE_CLOTH_STYLES` (antes `PARACHUTE_GLB_STYLES`) y `PARACHUTE_FUN_STYLES` (`shared/map/openingStyles.js`); opciones en `PARACHUTE_OPTIONS` (`shared/loadout.js`). «Automático» y los paquetes aéreos reparten solo los de tela; a los bots sí les puede tocar uno cómico.
+- Solo cambia lo que se ve: todos caen igual de rápido.
+- **El servidor valida el paracaídas elegido** (`sanitizeLoadout`). Uno que arrancó antes de este cambio no conoce los ids nuevos y los convierte en «Automático»: hay que reiniciarlo. Así pasó al probarlo: en la sala salían las tarjetas nuevas y en la partida, los viejos.
+- `tools/import_ventanas_puertas_paracaidas.mjs` ya no genera los GLB de paracaídas salvo con `--with-parachutes`.
+- Pruebas: `node --test test/paracaidasComicos.test.js` y `test/ventanasPuertasParacaidas.test.js`. Vistos los siete en la sala (retratos) y en el personaje durante la caída.
+- **Cada cómico se lleva a su manera** (`soldierAvatar.js`, sección del paracaídas abierto; los datos vienen en `userData` de cada modelo):
+  - **Sombrilla y globos, en una mano.** La derecha va al mango (`userData.grip.right`) y la izquierda baja suelta junto a la cadera. El modelo quedó corrido a esa mano.
+  - **Bicicleta, montado.** Sentado en el sillín, manos en los puños y pies en los pedales por IK. Pedalea solo al avanzar (W); sin avanzar va en punto muerto con las ruedas girando. El manillar, la horquilla, la canasta y la rueda delantera giran hacia donde se vira (A y D; `bikeSteerAngle`). Para eso la bicicleta tiene piezas con nombre (`bikeSteer`, `bikeCrank`, `bikePedalL/R`, `bikeWheelF/R`) y copia el giro del cuerpo (`flight`) para inclinarse con él. Cuelga de la raíz del avatar y no de `flight`: lo que cuelga del cuerpo solo se actualiza con cada pose nueva (`avatarMatrices.js`) y, en jugadores lejanos, se vería a tirones.
+  - **Los globos se balancean.** El racimo va en tres grupos (`balloonSway0..2`, en `userData.sway`) que giran sobre el nudo del puño: cada uno se mece a su ritmo y todos se quedan atrás al avanzar y hacia el lado contrario al virar (`swayAngles`).
+  - Los de tela y el de bolsas siguen con las dos manos en los elevadores.
+- Comprobado en la caída con una cámara de depuración (frente, lado y espalda): pose de ciclista, pedaleo al avanzar, sombrilla y globos en una mano. El sentido del manillar, medido en vivo (con D la rueda apunta a la derecha; con A, a la izquierda) y fijado por una prueba.
+- **Sin hacer:** En primera persona la copia del paracaídas (`fpCanopy`) no anima los pedales, la dirección ni el balanceo de los globos. El avatar de respaldo (sin modelo de soldado) no tiene estas poses. El de bolsas tiene la cinta en cuadrícula muy regular.
+
 ## Red: la vida, el cargador, el chaleco y el escudo de un rival solo llegan de cerca (25 de diciembre de 2026)
 
 Antes el `world_tick`, que es el mismo para toda la sala, llevaba la vida, el cargador, el chaleco y el escudo de todos: el navegador de cada jugador conocía los de rivales al otro lado del mapa. La posición de todos sigue viajando a todos; esto es solo esos cuatro datos.

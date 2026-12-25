@@ -223,6 +223,38 @@ const SKYDIVE_HAND = { x: 0.40, y: 0.18, z: 0.22 };
 const SKYDIVE_DIVE_HAND = { x: 0.20, y: -0.44, z: -0.06 };
 const RAMP_DIVE_HAND = { x: 0.42, y: 0.20, z: 0.24 };
 const CHUTE_HAND = { x: 0.21, y: 0.21, z: 0.14 };
+/** Sombrilla y globos (una mano): dónde queda la mano libre, la izquierda, respecto al cuello (m). */
+const ONE_HAND_FREE = { x: 0.3, y: -0.5, z: 0.08 };
+/**
+ * Giro (rad) de la dirección de la bicicleta sobre su eje (casi +Y) para un viraje `steer` (-1 izquierda .. 1 derecha).
+ * Negativo a la derecha: girar sobre +Y lleva el frente (+Z) hacia +X, que es la izquierda del personaje.
+ * @param {number} steer
+ */
+export function bikeSteerAngle(steer) {
+  return -Math.max(-1, Math.min(1, steer || 0)) * BIKE_STEER_RAD;
+}
+/**
+ * Balanceo de un grupo de globos sobre el nudo: dos vaivenes lentos a destiempo por grupo, más lo que se queda atrás al
+ * avanzar (`fwd` 0..1) y al virar (`steer` -1 izquierda .. 1 derecha). Deja en `out` los giros x y z (rad).
+ * El racimo está sobre el nudo (+Y): girar sobre +Z lo lleva hacia -X (la derecha del personaje) y sobre +X, hacia +Z.
+ * @param {number} t s
+ * @param {number} i grupo
+ * @param {number} steer
+ * @param {number} fwd
+ * @param {{ x: number, z: number }} out
+ */
+export function swayAngles(t, i, steer, fwd, out) {
+  const s = Math.max(-1, Math.min(1, steer || 0));
+  const f = Math.max(-1, Math.min(1, fwd || 0));
+  out.z = Math.sin(t * 1.7 + i * 2.1) * 0.06 + Math.sin(t * 0.83 + i * 1.3) * 0.035 - s * 0.2;
+  out.x = Math.cos(t * 1.31 + i * 1.7) * 0.05 + Math.sin(t * 0.61 + i * 2.6) * 0.03 - f * 0.14;
+  return out;
+}
+
+/** Bicicleta voladora: giro de los pedales a fondo y de las ruedas en punto muerto (rad/s), y giro máximo del manillar (rad). */
+const BIKE_PEDAL_RAD_S = 8;
+const BIKE_COAST_RAD_S = 5;
+const BIKE_STEER_RAD = 0.55;
 /** Seguimiento firme del rumbo de cámara en el aire (1/s), sin giros rezagados que provoquen volteretas. */
 const AIR_YAW_FOLLOW = 11.0;
 /** Huesos que toma la pose de apuntado (sin columna ni cabeza: el clip original gira el torso). */
@@ -1083,7 +1115,63 @@ export function createSoldierAvatar(
   }
 
   const parachute = deps.createParachute(parachutePref, colorIdx);
+  // Cómo se lleva (parachuteBuilders.js): con las dos manos en los elevadores (los de tela y el de bolsas), con una sola
+  // (`grip`: sombrilla, globos) o montado en él (`bike`: la bicicleta, con sus piezas móviles)
+  const chuteModel = parachute.getObjectByName('parachuteModel');
+  const chuteGrip = chuteModel?.userData.grip || null;
+  // Grupos que se mecen sobre su origen (los globos, sobre el nudo del puño)
+  const chuteSway = (chuteModel?.userData.sway || []).map((n) => chuteModel.getObjectByName(n)).filter(Boolean);
+  const chuteBike = chuteModel?.userData.bike
+    ? {
+        steer: chuteModel.getObjectByName('bikeSteer'),
+        crank: chuteModel.getObjectByName('bikeCrank'),
+        pedalL: chuteModel.getObjectByName('bikePedalL'),
+        pedalR: chuteModel.getObjectByName('bikePedalR'),
+        wheelF: chuteModel.getObjectByName('bikeWheelF'),
+        wheelR: chuteModel.getObjectByName('bikeWheelR'),
+        axis: new THREE.Vector3().fromArray(chuteModel.userData.bike.axis),
+        grips: chuteModel.userData.bike.grips,
+        crankAngle: 0,
+        wheelAngle: 0
+      }
+    : null;
+  // Todos cuelgan de la raíz, que se recorre en cada fotograma (avatarMatrices.js: lo que cuelga del cuerpo, de lejos,
+  // solo se actualiza con cada pose nueva y se vería a tirones). La bicicleta copia la inclinación del cuerpo en applyFlight
   root.add(parachute);
+  /** Dónde va el paracaídas respecto al punto sobre el que gira el cuerpo (`flight`, a FLIGHT_PIVOT_Y de los pies). */
+  const chuteFromPivot = new THREE.Vector3(parachute.position.x, parachute.position.y - FLIGHT_PIVOT_Y, parachute.position.z);
+
+  /**
+   * Montado en la bicicleta: pedalea al avanzar (si no, va en punto muerto con las ruedas girando), la dirección gira
+   * hacia donde se vira, los pies van a los pedales y las manos a los puños del manillar.
+   */
+  function applyBikePose(cb, dt) {
+    const b = chuteBike;
+    const fwd = st.chuteFwd || 0;
+    b.crankAngle = (b.crankAngle + dt * BIKE_PEDAL_RAD_S * (fwd > 0.1 ? fwd : 0)) % (Math.PI * 2);
+    b.wheelAngle = (b.wheelAngle + dt * (BIKE_COAST_RAD_S + BIKE_PEDAL_RAD_S * Math.max(0, fwd))) % (Math.PI * 2);
+    b.crank.rotation.x = b.crankAngle;
+    b.pedalL.rotation.x = b.pedalR.rotation.x = -b.crankAngle;
+    b.wheelF.rotation.x = b.wheelR.rotation.x = b.wheelAngle;
+    // asymArm > 0 es virar a la derecha (tecla D) y la derecha del personaje es -X: el giro sobre el eje, negativo
+    b.steer.quaternion.setFromAxisAngle(b.axis, bikeSteerAngle(st.aero.asymArm));
+    parachute.updateWorldMatrix(true, true);
+    // Tronco algo echado hacia el manillar, muslos al frente y rodillas dobladas: desde ahí la IK lleva cada pie a su pedal
+    rotateBoneWorld(bones.get('Spine01'), _lateral, 0.14 * cb);
+    for (let i = 0; i < LEG_SIDES.length; i++) {
+      const side = LEG_SIDES[i];
+      rotateBoneWorld(bones.get(side.upLeg), _lateral, -0.75 * cb);
+      rotateBoneWorld(bones.get(side.upLeg), _forward, -side.sign * 0.05 * cb);
+      rotateBoneWorld(bones.get(side.leg), _lateral, 0.95 * cb);
+      // El tobillo, un poco por encima y por detrás del centro del pedal
+      (side.sign > 0 ? b.pedalL : b.pedalR).getWorldPosition(_target);
+      _target.addScaledVector(_flightUp, 0.1).addScaledVector(_forward, -0.05);
+      solveTwoBoneIK(bones.get(side.upLeg), bones.get(side.leg), bones.get(side.foot), _target, cb);
+      b.steer.localToWorld(_target.fromArray(side.sign > 0 ? b.grips.left : b.grips.right));
+      _target.addScaledVector(_flightUp, 0.03);
+      solveTwoBoneIK(bones.get(side.arm), bones.get(side.fore), bones.get(side.hand), _target, cb);
+    }
+  }
   let overheadPlate = null;
   if (!isLocal) {
     overheadPlate = deps.createOverheadPlate(name, accentHex);
@@ -1565,14 +1653,29 @@ export function createSoldierAvatar(
     //     de rodilla lista para aterrizar y brazos levantados con naturalidad a los elevadores (sin estirar huesos).
     if (st.chuteBlend > 0.01) {
       const cb = st.state === PLAYER_STATE.PARACHUTING ? Math.max(0.75, st.chuteBlend) : st.chuteBlend;
-      for (let i = 0; i < LEG_SIDES.length; i++) {
-        const side = LEG_SIDES[i];
-        rotateBoneWorld(bones.get(side.upLeg), _lateral, -0.10 * cb);
-        rotateBoneWorld(bones.get(side.upLeg), _forward, -side.sign * 0.025 * cb);
-        rotateBoneWorld(bones.get(side.leg), _lateral, 0.24 * cb);
-        rotateBoneWorld(bones.get(side.foot), _lateral, 0.16 * cb);
+      if (chuteBike) applyBikePose(cb, dt);
+      else {
+        for (let i = 0; i < LEG_SIDES.length; i++) {
+          const side = LEG_SIDES[i];
+          rotateBoneWorld(bones.get(side.upLeg), _lateral, -0.10 * cb);
+          rotateBoneWorld(bones.get(side.upLeg), _forward, -side.sign * 0.025 * cb);
+          rotateBoneWorld(bones.get(side.leg), _lateral, 0.24 * cb);
+          rotateBoneWorld(bones.get(side.foot), _lateral, 0.16 * cb);
+        }
+        if (chuteGrip) {
+          // Sombrilla o globos: solo la derecha, en su mango; la izquierda queda suelta (como la deja el clip)
+          parachute.updateWorldMatrix(true, true);
+          chuteModel.localToWorld(_target.fromArray(chuteGrip.right));
+          solveTwoBoneIK(bones.get('RightArm'), bones.get('RightForeArm'), rightHand, _target, cb);
+          // La izquierda, suelta: baja junto a la cadera, algo separada (sin esto queda en cruz, como la trae el clip)
+          const neck = bones.get('neck');
+          if (neck) {
+            flight.worldToLocal(neck.getWorldPosition(_neckLocal));
+            _target.set(_neckLocal.x + ONE_HAND_FREE.x - aero.asymArm * 0.06, _neckLocal.y + ONE_HAND_FREE.y, _neckLocal.z + ONE_HAND_FREE.z);
+            solveTwoBoneIK(bones.get('LeftArm'), bones.get('LeftForeArm'), leftHand, flight.localToWorld(_target), cb);
+          }
+        } else placeHandsRelativeToNeck(CHUTE_HAND, cb, 0, aero.asymArm * 0.35);
       }
-      placeHandsRelativeToNeck(CHUTE_HAND, cb, 0, aero.asymArm * 0.35);
     }
     // 1d) Pies apoyados en escalones, rampas y laderas
     applyFootIK(dt);
@@ -2380,10 +2483,21 @@ export function createSoldierAvatar(
     // En paracaídas yaw=0 estricto; en caída libre acotado a ±8° para evitar acople Euler YXZ -> roll
     flight.rotation.y = st.state === PLAYER_STATE.SKYDIVING ? st.yawLag * aero.skydiveWeight : 0;
 
+    st.chuteFwd = ai.moveFwd; // (la bicicleta pedalea al avanzar: applyBikePose)
+    if (parachute.visible && chuteSway.length) {
+      // Globos: cada grupo se mece a su ritmo y todos se quedan atrás al avanzar y al virar
+      for (let i = 0; i < chuteSway.length; i++) swayAngles(st.clock, i, aero.asymArm, ai.moveFwd, chuteSway[i].rotation);
+    }
     if (parachute.visible) {
       parachute.scale.setScalar(aero.canopyInflate);
-      parachute.rotation.z = -aero.bankRoll * 0.8;
-      parachute.rotation.x = Math.max(-0.14, Math.min(0.14, aero.bodyPitch * 0.5));
+      if (chuteBike) {
+        // La bicicleta va con el cuerpo: mismo giro que `flight` y alrededor de su mismo punto
+        parachute.quaternion.copy(flight.quaternion);
+        parachute.position.copy(chuteFromPivot).applyQuaternion(flight.quaternion).add(flight.position);
+      } else {
+        parachute.rotation.z = -aero.bankRoll * 0.8;
+        parachute.rotation.x = Math.max(-0.14, Math.min(0.14, aero.bodyPitch * 0.5));
+      }
     }
 
     // En tierra: las piernas se orientan hacia el vector de avance (diagonales/lateral/atrás) y acompañan giros en sitio

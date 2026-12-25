@@ -17,6 +17,12 @@ export const FREEZE_MS = 2500;
 const STALE_MS = 15000;
 /** Un error que se repite en cada fotograma se vuelve a mandar, con su cuenta, como mucho cada tanto. */
 const REPEAT_MS = 30000;
+/**
+ * Tras empezar a salir de la página (recargar, cerrar, ir a otra dirección) los errores no se avisan durante este tiempo:
+ * el navegador corta las descargas en curso y cada textura de un GLB a medio cargar falla («Couldn't load texture
+ * blob:…», 15 a 20 de golpe). No es un fallo del juego. Si al final no se sale (se canceló), se vuelve a avisar.
+ */
+export const LEAVING_MS = 4000;
 const MAX_SENT = 40;
 
 /** Direcciones de archivos sin servidor ni versión: client/js/main.js:10:5 */
@@ -41,6 +47,8 @@ export function createErrorLog(win, { now = () => Date.now() } = {}) {
   const seen = new Map();
   let sent = 0;
   let inside = false;
+  /** Cuándo empezó a irse la página (LEAVING_MS). */
+  let leavingAt = -Infinity;
 
   const store = (name) => {
     try {
@@ -78,6 +86,7 @@ export function createErrorLog(win, { now = () => Date.now() } = {}) {
    */
   function report(kind, message, { stack = '', ctx } = {}) {
     if (inside) return; // un fallo al avisar no se avisa a sí mismo
+    if (kind === 'error' && now() - leavingAt < LEAVING_MS) return; // cargas cortadas por salir de la página
     inside = true;
     try {
       const key = `${kind}|${String(message).slice(0, 160)}|${stack.slice(0, 200)}`;
@@ -144,7 +153,14 @@ export function createErrorLog(win, { now = () => Date.now() } = {}) {
   }
 
   win.addEventListener('pagehide', unmark);
-  win.addEventListener('pageshow', () => { lastBeat = now(); });
+  // Saliendo: desde beforeunload el navegador ya corta las descargas (ver LEAVING_MS)
+  const leaving = () => { leavingAt = now(); };
+  win.addEventListener('beforeunload', leaving);
+  win.addEventListener('pagehide', leaving);
+  win.addEventListener('pageshow', () => {
+    lastBeat = now();
+    leavingAt = -Infinity; // volvió (caché de páginas del navegador)
+  });
   doc.addEventListener('visibilitychange', () => {
     lastBeat = now();
     if (doc.hidden) unmark();

@@ -43,14 +43,19 @@ export const STARTING_WEAPON_OPTIONS = Object.freeze([
 ]);
 
 /**
- * Paracaídas elegibles en la sala (modelos GLB en client/assets/models/parachutes).
- * 'auto' reparte una de las 3 variantes según el color del jugador en la sala.
+ * Paracaídas elegibles en la sala: los tres de tela y los cómicos, todos hechos por código
+ * (client/js/player/parachuteBuilders.js; ids en PARACHUTE_CLOTH_STYLES y PARACHUTE_FUN_STYLES de
+ * shared/map/openingStyles.js). 'auto' reparte uno de los 3 de tela según el color del jugador en la sala.
  */
 export const PARACHUTE_OPTIONS = Object.freeze([
   Object.freeze({ id: 'auto', label: 'Automático', hint: 'Según tu color en la sala' }),
-  Object.freeze({ id: 'parachute_military', label: 'Militar oliva', hint: 'Campana táctica del Ejército' }),
-  Object.freeze({ id: 'parachute_tactical', label: 'Táctico comando', hint: 'Ala rápida de inserción' }),
-  Object.freeze({ id: 'parachute_airdrop', label: 'Suministro aéreo', hint: 'Lona reforzada de carga' })
+  Object.freeze({ id: 'parachute_military', label: 'Militar oliva', hint: 'Campana redonda del Ejército' }),
+  Object.freeze({ id: 'parachute_tactical', label: 'Táctico comando', hint: 'Ala negra de inserción' }),
+  Object.freeze({ id: 'parachute_airdrop', label: 'Suministro aéreo', hint: 'Campana de carga naranja y blanca' }),
+  Object.freeze({ id: 'parachute_trash', label: 'Bolsas de basura', hint: 'Retazos de bolsa pegados con cinta' }),
+  Object.freeze({ id: 'parachute_umbrella', label: 'Sombrilla', hint: 'Negra, de mango curvo: baja como una niñera' }),
+  Object.freeze({ id: 'parachute_balloons', label: 'Globos', hint: 'Un racimo de colores' }),
+  Object.freeze({ id: 'parachute_bicycle', label: 'Bicicleta voladora', hint: 'Con su canasta, rumbo a la luna' })
 ]);
 
 export const DEFAULT_LOADOUT = Object.freeze({ character: 'auto', weapon: 'fists', parachute: 'auto' });

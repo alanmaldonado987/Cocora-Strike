@@ -6,7 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
-import { createErrorLog, shortStack, BEAT_MS, FREEZE_MS } from '../client/js/core/errorLog.js';
+import { createErrorLog, shortStack, BEAT_MS, FREEZE_MS, LEAVING_MS } from '../client/js/core/errorLog.js';
 import { captureServerErrors, createErrorFile, mountClientErrors, sanitizeClientError, MAX_PER_MINUTE } from '../server/clientErrors.js';
 
 function fakeStorage() {
@@ -61,6 +61,31 @@ test('errorLog: un error en cada fotograma no inunda: se manda otra vez cada 30 
   fire('error', { message: 'roto', error: err });
   assert.equal(sent.length, 2);
   assert.equal(sent[1].count, 101);
+});
+
+test('errorLog: al salir de la página no avisa de las cargas que corta el navegador; si no se sale, vuelve a avisar', () => {
+  // Recargar a mitad de carga: beforeunload y, en el acto, una textura por cada descarga cortada
+  const { win, sent, clock, fire } = fakePage();
+  fire('beforeunload');
+  for (let i = 0; i < 19; i++) win.console.error(`THREE.GLTFLoader: Couldn't load texture blob:http://localhost:3000/${i}`);
+  fire('unhandledrejection', { reason: new TypeError('Failed to fetch') });
+  fire('pagehide');
+  win.console.error("THREE.GLTFLoader: Couldn't load texture blob:http://localhost:3000/tarde");
+  assert.equal(sent.length, 0);
+  // Se canceló la salida: pasado el margen, los errores vuelven a contar
+  clock.t += LEAVING_MS + 1;
+  win.console.error('THREE.WebGLProgram: Shader Error');
+  assert.deepEqual(sent.map((s) => s.kind), ['error']);
+  // Volver por la caché de páginas del navegador también lo reanuda en el acto
+  fire('pagehide');
+  fire('pageshow');
+  win.console.error('otro fallo');
+  assert.equal(sent.length, 2);
+  // Un congelamiento o un cierre de golpe no son «error»: no se callan
+  const page = fakePage();
+  page.fire('beforeunload');
+  page.log.report('congelado', 'El juego dejó de responder');
+  assert.deepEqual(page.sent.map((s) => s.kind), ['congelado']);
 });
 
 test('errorLog: avisa si el juego se congela, pero no en segundo plano', () => {

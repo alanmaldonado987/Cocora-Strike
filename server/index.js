@@ -19,7 +19,7 @@ import { openAccountStore } from './accounts.js';
 import { initPhysicsEngine } from '../shared/physics/rapierWorld.js';
 import { NavService } from './nav/navService.js';
 import { attachPerfReports } from './perfReport.js';
-import { computeBuildId } from './buildId.js';
+import { computeBuildId, watchSharedCode } from './buildId.js';
 import { GAME_PHASE } from '../shared/config.js';
 import { lanAddressesFrom, shareAddresses } from './lanAddresses.js';
 import { LogBuffer } from './logBuffer.js';
@@ -41,6 +41,10 @@ captureServerErrors(errorFile);
 const STARTED_AT = Date.now();
 // Versión del código del cliente: los navegadores recargan solos si cambia (ver ./buildId.js)
 const BUILD_ID = computeBuildId(ROOT_DIR);
+// shared/ cambió en el disco con el servidor abierto: quien entre recibe código que ya no coincide con este
+const sharedWatch = watchSharedCode(ROOT_DIR, {
+  onStale: () => console.warn('[versión] shared/ cambió en el disco: este servidor sigue con el código de antes. Reinícialo.')
+});
 
 let _lan = { at: -Infinity, list: [] };
 /** Direcciones de la red local. Preguntarlas a Windows tarda ~15 ms (con el tick parado): se recuerdan 15 s. */
@@ -163,7 +167,8 @@ app.get('/health', (req, res) => {
     botDifficulty: room.botDifficulty,
     lanUrls: lanList,
     publicUrl: PUBLIC_URL || null,
-    buildId: BUILD_ID
+    buildId: BUILD_ID,
+    staleCode: sharedWatch.stale
   };
   // ?perf: duración y retraso del tick (últimos 60 s) y retraso del bucle de eventos (desde el último ?perf=reset)
   if (req.query.perf !== undefined) {
@@ -196,7 +201,8 @@ const connections = attachConnections(io, room, {
     port: PORT,
     lanUrls: getLocalIPv4Addresses().map((n) => `http://${n.address}:${PORT}`),
     publicUrl: PUBLIC_URL || null,
-    buildId: BUILD_ID
+    buildId: BUILD_ID,
+    staleCode: sharedWatch.stale
   }),
   // Registro de entradas y salidas (LOG_CONNECTIONS; el panel lo cambia en caliente)
   onJoin: (socket, playerId, resumed) => {

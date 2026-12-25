@@ -26,8 +26,23 @@ export const DOOR_GLB_STYLES = Object.freeze([
   'door_rustic_iron'
 ]);
 
-export const PARACHUTE_GLB_STYLES = Object.freeze([
+/**
+ * Paracaídas de tela (militar, táctico y de carga): los que reparte «Automático» y llevan los paquetes aéreos. Como
+ * todos los paracaídas, están hechos por código (client/js/player/parachuteBuilders.js).
+ */
+export const PARACHUTE_CLOTH_STYLES = Object.freeze([
   'parachute_military',
   'parachute_tactical',
   'parachute_airdrop'
+]);
+
+/**
+ * Paracaídas cómicos (client/js/player/parachuteBuilders.js). Solo salen si se eligen en la sala (o le tocan a un
+ * bot): el reparto automático y los paquetes aéreos siguen con los de tela.
+ */
+export const PARACHUTE_FUN_STYLES = Object.freeze([
+  'parachute_trash',
+  'parachute_umbrella',
+  'parachute_balloons',
+  'parachute_bicycle'
 ]);

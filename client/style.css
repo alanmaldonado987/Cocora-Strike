@@ -2324,20 +2324,13 @@ body.is-downed .consumables-row { visibility: hidden; }
 /* Pantalla de carga del mapa (client/js/ui/mapLoading.js): al pulsar JUGAR, hasta que el mapa está en la GPU */
 #map-loading-screen {
   position: fixed; inset: 0; z-index: 9000; overflow: hidden;
-  /* La portada (ya descargada al arrancar) queda debajo por si la foto del mapa aún no ha llegado */
-  background: #120c14 url('/assets/ui/splash.jpg') center 58% / cover no-repeat;
+  background: #120c14;
   color: #f8fafc; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
   transition: opacity 0.45s ease;
 }
-@media (max-aspect-ratio: 3/2) {
-  #map-loading-screen { background-image: url('/assets/ui/splash_43.jpg'); }
-}
-@media (max-aspect-ratio: 4/5) {
-  #map-loading-screen { background-image: url('/assets/ui/splash_movil.jpg'); }
-}
 /* Fotos del mapa que se está cargando: dos capas que se funden (solo opacidad, no frena el armado del mapa) */
 #map-loading-screen .mls-photo {
-  position: absolute; inset: 0; background: center / cover no-repeat; opacity: 0; transition: opacity 0.9s ease;
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.9s ease;
 }
 #map-loading-screen .mls-photo.show { opacity: 1; }
 #map-loading-screen .mls-photo.now { transition: none; }

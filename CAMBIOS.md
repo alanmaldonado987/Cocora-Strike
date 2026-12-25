@@ -278,7 +278,7 @@ Resumen: ningún personaje deja ver ya el fondo a través del cuerpo al animar (
 
 - **Portada (antes del lobby):** los 4 mapas en columnas unidas con degradado y cinco personajes delante (Abelardo, Petro, La garra, Uribe y el cuñado). Tres formas, para que no se recorten los extremos: `splash.jpg` (16:9), `splash_43.jpg` (menos de 3:2) y `splash_movil.jpg` (menos de 4:5).
 - **Carga de cada mapa:** 10 fotos por mapa en `client/assets/ui/carga/<mapa>/`, en orden al azar y fundiéndose cada 4,5 s (`client/js/ui/mapLoading.js`). Los sectores del Malecón usan las del mapa entero. Se piden aparte y una a la vez: no alargan la carga.
-- **Sin pantalla negra al empezar:** la portada lleva incrustada en `index.html` una miniatura de 1 KB (`tools/lib/portadaMini.mjs`, la rehace `capture_cargas.mjs`) y se precarga; de cada mapa se baja una foto al abrir el juego, que sale en el primer cuadro.
+- **Sin pantalla negra al empezar:** la portada lleva incrustada en `index.html` una miniatura de 1 KB (`tools/lib/portadaMini.mjs`, la rehace `capture_cargas.mjs`) y se precarga; de cada mapa se baja una foto al abrir el juego. El mapa no empieza a armarse hasta que esa foto está en pantalla (`mapLoading.show` devuelve una promesa), así no se ve antes la portada.
 - **Peso:** 4 MB las 40 fotos (WebP 1600×900, menos de 240 KB cada una) y entre 200 y 270 KB cada portada.
 - **Cómo se hacen:** `node tools/capture_cargas.mjs` (encuadres en `tools/cargas_vistas.mjs`). `tools/capture_splash.mjs` no servía tres librerías nuevas y el juego no arrancaba con él; corregido. `tools/splash_scene.js` queda para el fondo del lobby; su `captureSplash` pisaría la portada nueva.
 - Prueba nueva: `test/fotosCarga.test.js`.

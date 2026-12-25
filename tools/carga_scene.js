@@ -147,18 +147,18 @@ function drawColumns(g, width, height) {
 // [personaje, arma, x, z (m), giro, modo, inclinación del arma]. La cámara mira desde +z
 const CAST = {
   ancho: [
-    ['garra', 'assault_rifle', 0, 0.9, 0.1, 'sprint', 0],
-    ['Petro', 'lmg_m60', -1.75, 0.1, 0.45, 'walk', -0.04],
-    ['Uribe', 'shotgun', 1.7, 0.15, -0.4, 'walk', -0.02],
-    ['Abelardo', 'sniper', -3.45, -0.7, 0.55, 'idle', 0.02],
-    ['cunado', 'rocket_launcher', 3.45, -0.6, -0.45, 'idle', 0.08]
+    ['garra', 'lmg_m60', 0, 1.1, -0.25, 'walk', -0.06],
+    ['Petro', 'sniper', -1.75, 0.15, 0.5, 'idle', 0.04],
+    ['Uribe', 'assault_rifle', 1.7, 0.2, -0.15, 'sprint', 0],
+    ['Abelardo', 'shotgun', -3.4, -0.6, 0.85, 'walk', -0.05],
+    ['cunado', 'rocket_launcher', 3.4, -0.5, -0.75, 'walk', 0.06]
   ],
   alto: [
-    ['garra', 'assault_rifle', 0, 1.3, 0.1, 'sprint', 0],
-    ['Petro', 'lmg_m60', -0.95, 0.1, 0.35, 'walk', -0.04],
-    ['Uribe', 'shotgun', 0.95, 0.15, -0.35, 'walk', -0.02],
-    ['Abelardo', 'sniper', -1.55, -1.5, 0.45, 'idle', 0.02],
-    ['cunado', 'rocket_launcher', 1.55, -1.4, -0.35, 'idle', 0.08]
+    ['garra', 'lmg_m60', 0, 1.4, -0.2, 'walk', -0.06],
+    ['Petro', 'sniper', -0.95, 0.15, 0.5, 'idle', 0.04],
+    ['Uribe', 'assault_rifle', 0.95, 0.2, -0.15, 'sprint', 0],
+    ['Abelardo', 'shotgun', -1.55, -1.5, 0.7, 'walk', -0.05],
+    ['cunado', 'rocket_launcher', 1.55, -1.4, -0.75, 'walk', 0.06]
   ]
 };
 

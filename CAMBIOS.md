@@ -13,6 +13,17 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Manos a puños en primera persona (25 de diciembre de 2026)
+
+Archivos: `viewmodel.js`, `fpGripPoses.js`, `handGrip.js`, `hud.js`. Se probó también una música sintetizada para los bailes y se quitó a pedido: los bailes siguen sin sonido.
+
+- Antes la mano derecha seguía al arma invisible, que va inclinada: salía de lado, 8 cm más baja que la izquierda, y la izquierda usaba la pose de apoyo del revólver, que no es un puño.
+- Ahora los dos puños van en guardia en el espacio de la cámara, uno espejo del otro (`HANDS_LEFT_GUARD`, `HANDS_RIGHT_GUARD`), con el antebrazo subiendo y la palma hacia dentro. Al pegar, el puño sale al frente y gira hasta quedar con la palma abajo (`HANDS_*_AXES`); el remate se echa atrás antes (`HANDS_RIGHT_WIND`).
+- Pose de dedos nueva `punch`: el puño de los mandos apretado más allá del agarre; la izquierda es la derecha reflejada. También en `handGrip.js` para los brazos del soldado.
+- El HUD muestra un puño en vez del machete cuando se va a puños.
+- Medido en el juego: muñecas en (±0,16; −0,16; −0,38) en guardia y en (±0,03; −0,09; −0,74) en el golpe. Visto solo con el navegador de pruebas a 1 FPS: el movimiento a velocidad normal no se ha visto.
+- En tercera persona no se cambió nada.
+
 ## Registro de errores: sin falsas alarmas al recargar a mitad de carga (25 de diciembre de 2026)
 
 - **Qué se veía en `logs/`:** ráfagas de 15 a 20 «THREE.GLTFLoader: Couldn't load texture blob:…» en el mismo segundo, de un jugador «sin nombre» y sin datos de partida. 100 entradas entre el 19, el 23 y el 25 de diciembre; 99 del navegador integrado de las pruebas y una de Edge.

@@ -1,5 +1,14 @@
 [
   {
+    "id": 4,
+    "fecha": "2026-12-25",
+    "titulo": "Puños en guardia",
+    "cambios": [
+      "A puños, las manos van en guardia de boxeo: dos puños cerrados arriba, y cada golpe sale al frente girando el puño.",
+      "El arma en pantalla muestra un puño cuando guardas el machete."
+    ]
+  },
+  {
     "id": 3,
     "fecha": "2026-12-25",
     "titulo": "La fauna reacciona",

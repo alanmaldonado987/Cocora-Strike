@@ -110,6 +110,12 @@ export const POSE_RECIPES = Object.freeze({
   roll: { R: [['pistol'], ['pistol', 1, 'point', 'middle'], ['flat', 0.35]], L: [['mag'], ['flat', 0.2]] },
   // Puño (volante, manubrio): la empuñadura de pistola con el índice cerrado como el medio
   fist: { R: [['pistol'], ['pistol', 1, 'point', 'middle']], L: [['pistol'], ['pistol', 1, 'point', 'middle']] },
+  // Puño de pelea (a puños): el puño de los mandos con los cuatro dedos apretados más allá del agarre (lo contrario de
+  // abrir la mano), sin mango dentro; la izquierda, la derecha reflejada
+  punch: {
+    R: [['pistol'], ['pistol', 1, 'point', 'middle'], ['flat', -0.3, 'point'], ['flat', -0.3, 'middle'], ['flat', -0.3, 'ring'], ['flat', -0.3, 'pink']],
+    L: [['pistol@R'], ['pistol@R', 1, 'point', 'middle'], ['flat@R', -0.3, 'point'], ['flat@R', -0.3, 'middle'], ['flat@R', -0.3, 'ring'], ['flat@R', -0.3, 'pink']]
+  },
   // Mandos de los vehículos (tarea 16): el mismo puño en las dos manos (la izquierda, la derecha reflejada: la izquierda
   // del revólver sujeta la otra mano, no un mango) sobre el aro, los puños y las palancas
   grip: { R: [['pistol'], ['pistol', 1, 'point', 'middle']], L: [['pistol@R'], ['pistol@R', 1, 'point', 'middle']] },

@@ -6,7 +6,10 @@
 
 /** Mensajes cliente -> servidor. */
 export const C2S = Object.freeze({
-  /** { name, resume?: ficha de LOBBY_JOINED para volver a su jugador tras un corte (server/connections.js) } */
+  /**
+   * { name, resume?: ficha de LOBBY_JOINED para volver a su jugador tras un corte (server/connections.js),
+   *   account?: código de cuenta guardado en el navegador (server/accounts.js) }
+   */
   JOIN_LOBBY: 'join_lobby',
   /** ¿Sigue viva la conexión? Con acuse de recibo (al volver de la pantalla bloqueada). */
   ALIVE: 'alive',
@@ -28,6 +31,10 @@ export const C2S = Object.freeze({
   PLAYER_SHOOT: 'player_shoot',
   PLAYER_RELOAD: 'player_reload',
   PLAYER_SWITCH_WEAPON: 'player_switch_weapon',
+  /** Arma blanca guardada (puños) o en la mano: { hands } (tecla 1 otra vez; shared/melee.js). */
+  PLAYER_MELEE_HANDS: 'player_melee_hands',
+  /** Lanza el arma blanca de la mano hacia la mira: { dir }. */
+  PLAYER_THROW_MELEE: 'player_throw_melee',
   PLAYER_HEAL: 'player_heal',
   PLAYER_CANCEL_HEAL: 'player_cancel_heal',
   PLAYER_PICKUP: 'player_pickup',
@@ -83,13 +90,29 @@ export const C2S = Object.freeze({
    * Campo de pruebas (server/room/testField.js), solo el anfitrión: { cmd: uno de shared/testField.js, args: string[],
    * at?: {x, y, z} punto al que apunta }
    */
-  TEST_FIELD_CMD: 'test_field_cmd'
+  TEST_FIELD_CMD: 'test_field_cmd',
+  /** Migración de la cuenta, una sola vez (cuando ACCOUNT trae needsImport): { stats, loadout, skins, novedades } */
+  ACCOUNT_IMPORT: 'account_import',
+  /** El jugador cerró la ventana de novedades: { id } de la entrada más nueva que vio */
+  ACCOUNT_NEWS_SEEN: 'account_news_seen',
+  /** Pide un código de recuperación nuevo para su cuenta (llega en ACCOUNT_RECOVERY; el anterior deja de servir) */
+  ACCOUNT_RECOVERY_NEW: 'account_recovery_new',
+  /** Recuperar una cuenta en este navegador con su código: { code } */
+  ACCOUNT_RECOVER: 'account_recover'
 });
 
 /** Mensajes servidor -> cliente. */
 export const S2C = Object.freeze({
   NETWORK_INFO: 'network_info',
   LOBBY_JOINED: 'lobby_joined',
+  /**
+   * Cuenta del jugador (server/accounts.js), solo para él, al entrar y al terminar cada partida:
+   * { needsImport: boolean, data: { nombre, stats: { games, wins, kills }, loadout, skins, novedades }, recovered?: true }
+   * recovered: acaba de recuperarla con un código; el navegador copia todo y recarga
+   */
+  ACCOUNT: 'account',
+  /** Respuesta a ACCOUNT_RECOVERY_NEW ({ code }) o a un ACCOUNT_RECOVER fallido ({ error: 'invalid' | 'wait' }) */
+  ACCOUNT_RECOVERY: 'account_recovery',
   LOBBY_STATE: 'lobby_state',
   GAME_STARTED: 'game_started',
   JOINED_MIDGAME: 'joined_midgame',
@@ -98,6 +121,8 @@ export const S2C = Object.freeze({
   WORLD_TICK: 'world_tick',
   /** Lo privado del propio jugador (munición de reserva, curas, explosivos, accesorios), solo al cambiar. */
   SELF_STATE: 'self_state',
+  /** Vida y cargador de quien este jugador ve de cerca (él, su bando, rivales cercanos), solo al cambiar. */
+  NEAR_STATE: 'near_state',
   PLAYER_JUMPED: 'player_jumped',
   PLAYER_SLID: 'player_slid',
   PLAYER_CABIN_DISEMBARK: 'player_cabin_disembark',
@@ -156,6 +181,10 @@ export const S2C = Object.freeze({
    * placed, si no lanzar).
    */
   PLAYER_THREW: 'player_threw',
+  /** Alguien lanzó su arma blanca: { id, playerId, variant, x, y, z, vx, vy, vz } (vuela por shared/melee.js thrownBladeAt). */
+  MELEE_THROWN: 'melee_thrown',
+  /** El arma lanzada dio en algo: { id, x, y, z, dx, dy, dz, hit: 'body' | 'world', lootId } (queda como botín). */
+  MELEE_LANDED: 'melee_landed',
   /** Alguien pulsó su detonador de C4: { playerId } (su avatar saca el detonador y lo pulsa; se oye el clic cerca). */
   EXPLOSIVE_DETONATOR: 'explosive_detonator',
   RETURNED_TO_LOBBY: 'returned_to_lobby',

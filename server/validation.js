@@ -24,6 +24,7 @@ import { sanitizeTeamConfig, isTeamId } from '../shared/teamMode.js';
 import { sanitizeResurgenceConfig } from '../shared/resurgenceMode.js';
 import { sanitizeGunGameConfig } from '../shared/gunGameMode.js';
 import { stripInvisible } from '../shared/text.js';
+import { ACCOUNT_TOKEN_RE, sanitizeImport, normalizeRecoveryCode } from './accounts.js';
 
 /** Bando: 'A', 'B' o null (sin bando). undefined si no vale. */
 function teamOrNull(v) {
@@ -116,8 +117,17 @@ export const sanitizers = {
     const name = sanitizeName(isObject(p) ? p.name : '');
     // resume: ficha de reanudación (server/connections.js); algo que no lo parece se ignora y entra como nuevo
     const token = isObject(p) && typeof p.resume === 'string' && /^[\w-]{32}$/.test(p.resume) ? p.resume : undefined;
-    return token ? { name, resume: token } : { name };
+    // account: código de cuenta del navegador (server/accounts.js); sin él se juega sin cuenta
+    const account = isObject(p) && typeof p.account === 'string' && ACCOUNT_TOKEN_RE.test(p.account) ? p.account : undefined;
+    return { name, ...(token && { resume: token }), ...(account && { account }) };
   },
+
+  // Cuenta: lo que el navegador sube una vez (con topes) y la última novedad vista
+  [C2S.ACCOUNT_IMPORT]: (p) => (isObject(p) ? sanitizeImport(p) : null),
+  [C2S.ACCOUNT_NEWS_SEEN]: (p) => (isObject(p) && finite(p.id) ? { id: clamp(Math.floor(p.id), 0, 1_000_000) } : null),
+  [C2S.ACCOUNT_RECOVERY_NEW]: () => ({}),
+  // code: null si no tiene forma de código (el servidor responde que no vale, sin buscarlo)
+  [C2S.ACCOUNT_RECOVER]: (p) => ({ code: normalizeRecoveryCode(isObject(p) ? p.code : null) }),
 
   [C2S.CONFIGURE_BOTS]: (p) => (isObject(p) ? botConfig(p) : null),
   // Expulsar / pasar el anfitrión: id de socket de otro jugador
@@ -262,6 +272,15 @@ export const sanitizers = {
     return p.weapon === 'fists' || Object.hasOwn(WEAPONS, p.weapon) ? { weapon: p.weapon } : null;
   },
 
+  // Arma blanca guardada o en la mano, y su lanzamiento (shared/melee.js)
+  [C2S.PLAYER_MELEE_HANDS]: (p) => ({ hands: isObject(p) && p.hands === true }),
+  [C2S.PLAYER_THROW_MELEE]: (p) => {
+    const dir = isObject(p) ? vec3(p.dir) : null;
+    if (!dir) return null;
+    const len = Math.hypot(dir.x, dir.y, dir.z);
+    return len < 1e-6 ? null : { dir: { x: dir.x / len, y: dir.y / len, z: dir.z / len } };
+  },
+
   [C2S.PLAYER_HEAL]: (p) => {
     const itemType = isObject(p) ? p.itemType : undefined;
     return { itemType: itemType === 'bandage' ? 'bandage' : 'medkit' };
@@ -372,6 +391,8 @@ export const RATE_LIMITS = {
   [C2S.VEHICLE_SEAT]: 4,
   [C2S.VEHICLE_FLIP]: 6,
   [C2S.PLAYER_DROP_WEAPON]: 4,
+  [C2S.PLAYER_MELEE_HANDS]: 6,
+  [C2S.PLAYER_THROW_MELEE]: 4,
   [C2S.LOBBY_CHAT]: 2,
   [C2S.PLAYER_INTERACT_DOOR]: 8,
   [C2S.PLAYER_BREAK_WINDOW]: 10,
@@ -379,6 +400,10 @@ export const RATE_LIMITS = {
   [C2S.DRONE_INPUT]: 40,
   [C2S.DRONE_FIRE]: 8,
   [C2S.JOIN_LOBBY]: 3,
+  [C2S.ACCOUNT_IMPORT]: 1,
+  [C2S.ACCOUNT_NEWS_SEEN]: 2,
+  [C2S.ACCOUNT_RECOVERY_NEW]: 1,
+  [C2S.ACCOUNT_RECOVER]: 1,
   [C2S.CONFIGURE_BOTS]: 6,
   [C2S.ADD_BOT]: 6,
   [C2S.CLEAR_BOTS]: 4,

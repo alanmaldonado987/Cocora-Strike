@@ -443,7 +443,9 @@ async function loadTreeVariant(relFile, targetH = 5.4) {
         const lg = mergeVertices(lg0, 1e-4);
         if (lg !== lg0) lg0.dispose();
         lg.computeBoundingSphere();
-        lo = { geo: lg, mat: applyCameraFade(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })) };
+        // Una sola cara: la de adentro de la copa costaba 5–10 % del fotograma y se asomaba como triángulos oscuros. La
+        // sombra sigue con las dos
+        lo = { geo: lg, mat: applyCameraFade(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.FrontSide, shadowSide: THREE.DoubleSide })) };
       }
       return { geo, mat: mats.length === 1 ? mats[0] : mats, lo, rootR: Math.min(rootR, targetH * 0.45) };
     } catch (err) {

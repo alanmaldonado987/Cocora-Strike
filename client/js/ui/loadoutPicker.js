@@ -17,7 +17,7 @@ export function loadSavedLoadout() {
   }
 }
 
-function saveLoadout(loadout) {
+export function saveLoadout(loadout) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(loadout));
   } catch {

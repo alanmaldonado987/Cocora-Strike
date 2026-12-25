@@ -19,6 +19,7 @@
 // Opcional en cada carpeta, casa.json / puente.json: { "largo": 12 } (metros del lado mayor; si el modelo no viene en
 // metros), { "ancho": 1.3 } (agranda solo en horizontal, x y z, sin tocar la altura: cuartos más anchos con puertas y
 // ventanas a la misma altura) y { "clave": "mi_modelo" } (nombre en el juego). Más de MAX_TRIS triángulos se simplifica solo.
+// puente.json admite además { "paso": 4 }: metros libres entre barandas (4 si no se pone, para que pase un carro; 0 = como venga).
 // Opciones: --puentes / --eventos (otra colección), --dump (solo lista la jerarquía, no escribe nada), --sin-colision.
 // Guía corta: docs/CASAS_3D.md
 /* global document */
@@ -103,6 +104,8 @@ const COLLECTIONS = {
     best: /(bridge|puente)/i,
     doors: false,
     bridge: true,
+    // Paso libre (m) entre barandas y torres: cabe el carro más ancho (Hummer, 2,2 m) con holgura a los lados
+    paso: 4,
     tiny: 14,
     keys: {
       'V1_destructible-3d-wooden-bridge': 'puente_madera_v1',
@@ -191,13 +194,14 @@ function discover() {
     const key = typeof cfg.clave === 'string' && /^[a-z][a-z0-9_]*$/.test(cfg.clave) ? cfg.clave : keyFor(e.name);
     const largo = Number(cfg.largo) > 0 ? Number(cfg.largo) : 0;
     const ancho = Number(cfg.ancho) >= 0.5 && Number(cfg.ancho) <= 2 ? Number(cfg.ancho) : 1;
+    const paso = Number(cfg.paso) >= 0 ? Number(cfg.paso) : COL.paso ?? 0;
     const scan = scanProject(dir);
     if (scan.builders.length || scan.components.length) {
-      out.push({ key, folder: e.name, dir, kind: 'project', largo, ancho, ...scan });
+      out.push({ key, folder: e.name, dir, kind: 'project', largo, ancho, paso, ...scan });
       continue;
     }
     const glb = fss.readdirSync(dir).find((f) => /\.glb$/i.test(f));
-    if (glb) out.push({ key, folder: e.name, dir, kind: 'glb', glb, largo, ancho });
+    if (glb) out.push({ key, folder: e.name, dir, kind: 'glb', glb, largo, ancho, paso });
     else console.log(`  (se ignora "${e.name}": no tiene un generador, un componente ni un .glb)`);
   }
   const seen = new Set();
@@ -872,7 +876,7 @@ async function bakeHouse(browser, casa) {
         if (!Number.isFinite(ys[c])) ys[c] = ref;
         const i0 = grow(-1);
         const i1 = grow(1);
-        const half = Math.min(-xs[i0], xs[i1]);
+        let half = Math.min(-xs[i0], xs[i1]);
         const profile = [];
         for (let x = -half; x <= half + 1e-6; x += 0.5) {
           const k = Math.max(i0, Math.min(i1, Math.round((x + size.x / 2) / step)));
@@ -914,6 +918,73 @@ async function bakeHouse(browser, casa) {
         });
         for (const m of blocking) out.remove(m);
         removedForPath = blocking.length;
+        // Paso libre: lo que hay entre las piezas de los lados (barandas, torres, tirantes) desde la rodilla hasta la cabeza
+        let clear = (w0 + w1) / 2;
+        for (const m of out.children) {
+          box.setFromObject(m);
+          if (box.max.x < -half || box.min.x > half || (box.min.z < 0 && box.max.z > 0)) continue;
+          const top = deckTop(Math.max(-half, box.min.x), Math.min(half, box.max.x));
+          if (box.max.y > top + 0.3 && box.min.y < top + 1.9) clear = Math.min(clear, Math.abs(box.min.z), Math.abs(box.max.z));
+        }
+        // Ensanche hasta `paso` m: cada lado se corre entero hacia afuera (postes, sogas y torres no se deforman) y las
+        // piezas que cruzan el puente (tablones, travesaños) se alargan por el centro, con la veta a su tamaño
+        const push = casa.paso > 0 ? Math.max(0, casa.paso / 2 - clear) : 0;
+        if (push > 0) {
+          const core = Math.min(0.3, clear / 2);
+          for (const m of out.children) {
+            const g = m.geometry;
+            const p = g.attributes.position;
+            const uv = g.attributes.uv;
+            box.setFromObject(m);
+            const across = box.min.z < -core && box.max.z > core;
+            const grow = across ? (box.max.z - box.min.z + 2 * push) / (box.max.z - box.min.z) : 1;
+            if (across && uv) {
+              // Eje de la textura que corre a lo ancho: el que más cambia con z
+              let cu = 0;
+              let cv = 0;
+              const I = g.index;
+              const n = I ? I.count : p.count;
+              for (let t = 0; t < n; t++) {
+                const e = t % 3 === 2 ? t - 2 : t + 1;
+                const a = I ? I.getX(t) : t;
+                const b = I ? I.getX(e) : e;
+                const dz = Math.abs(p.getZ(b) - p.getZ(a));
+                cu += dz * Math.abs(uv.getX(b) - uv.getX(a));
+                cv += dz * Math.abs(uv.getY(b) - uv.getY(a));
+              }
+              for (let i = 0; i < uv.count; i++) {
+                if (cu >= cv) uv.setX(i, uv.getX(i) * grow);
+                else uv.setY(i, uv.getY(i) * grow);
+              }
+              for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+                for (const k of ['map', 'normalMap', 'roughnessMap']) if (mat[k]) mat[k].wrapS = mat[k].wrapT = THREE.RepeatWrapping;
+              }
+            }
+            for (let i = 0; i < p.count; i++) {
+              const z = p.getZ(i);
+              p.setZ(i, Math.abs(z) > core ? z + Math.sign(z) * push : (z * (core + push)) / core);
+            }
+            p.needsUpdate = true;
+            g.computeBoundingBox();
+            g.computeBoundingSphere();
+          }
+          size.z += 2 * push;
+          w0 += push;
+          w1 += push;
+          scaled = `${scaled ? `${scaled}; ` : ''}ensanchado ${(2 * push).toFixed(2)} m: paso libre de ${(clear * 2).toFixed(2)} a ${casa.paso.toFixed(2)} m`;
+        }
+        // Peldaños de la entrada (más de 15 cm de subida cada 0,5 m): un carro no los sube. El tablero útil empieza en la
+        // plataforma y la tierra del mapa llega a esa altura, con los peldaños enterrados debajo
+        let stairs = 0;
+        const rise = (i) => profile[i + 1] - profile[i];
+        const last = profile.length - 1;
+        while (casa.paso > 0 && stairs < 6 && Math.max(rise(stairs), -rise(last - 1 - stairs)) > 0.15) stairs++;
+        if (stairs) {
+          half -= stairs * 0.5;
+          profile.splice(profile.length - stairs, stairs);
+          profile.splice(0, stairs);
+          scaled = `${scaled}; peldaños de la entrada bajo tierra (${(stairs * 0.5).toFixed(1)} m a cada lado)`;
+        }
         bridge = { half: +half.toFixed(3), endY: +((profile[0] + profile[profile.length - 1]) / 2).toFixed(3), width: +(w0 + w1).toFixed(3), step: 0.5, profile };
       }
       const windowsLocal = windowBoxes
@@ -942,6 +1013,7 @@ async function bakeHouse(browser, casa) {
         glb: casa.glb,
         largo: casa.largo,
         ancho: casa.ancho,
+        paso: casa.paso,
         builders: casa.builders || [],
         components: casa.components || [],
         factories: casa.factories || [],

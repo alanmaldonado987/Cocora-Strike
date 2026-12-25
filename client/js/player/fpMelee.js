@@ -33,7 +33,8 @@ export const MELEE_RECOVER_MAX_SPEED = 2.4;
 
 /**
  * @typedef {{ guard: number[], forward: number[], edge: number[] }} MeleeModelFrame
- * @typedef {{ pack: string, model: MeleeModelFrame | null, attacks: readonly string[], tilt?: number }} MeleeEntry
+ * @typedef {{ pack: string, model: MeleeModelFrame | null, attacks: readonly string[], combo?: readonly string[], tilt?: number }} MeleeEntry
+ * combo: los tres golpes de la cadena (shared/melee.js), en orden; el tercero es el remate.
  * tilt: giro de la muñeca (rad) alrededor del filo, con la mano y el arma juntas (fpPackRig.applyMeleeTilt): positivo
  * levanta la punta en la guardia. Para un arma más larga que la del pack, que en la guardia cruzaría la pantalla.
  */
@@ -52,6 +53,8 @@ export const FP_MELEE = Object.freeze({
     pack: 'fists',
     model: Object.freeze({ guard: Object.freeze([0, 0, 0.095]), forward: Object.freeze([0, 0, 1]), edge: Object.freeze([-0.42, -0.9, 0]) }),
     attacks: Object.freeze(['slash', 'slash2']),
+    // Cadena: revés, diagonal y estocada de remate (la estocada solo aquí: suelta, el machete alterna sus dos tajos)
+    combo: Object.freeze(['slash', 'slash2', 'stab']),
     tilt: 0.32
   }),
   // Cuchillo táctico: el del mismo pack, en su mano y con sus cuatro golpes (dos tajos, puñalada y estocada con la hoja
@@ -59,13 +62,15 @@ export const FP_MELEE = Object.freeze({
   'glb:knife_tactical': Object.freeze({
     pack: 'fists',
     model: null,
-    attacks: Object.freeze(['slash', 'slash2', 'stab', 'jab'])
+    attacks: Object.freeze(['slash', 'slash2', 'stab', 'jab']),
+    combo: Object.freeze(['slash', 'slash2', 'stab'])
   }),
   // Cuchillo de combate (bayoneta de 55 cm): el otro pack de cuchillo de DJMaesen, con sus brazos y sus cuatro golpes
   'glb:knife_combat': Object.freeze({
     pack: 'fists_combate',
     model: null,
-    attacks: Object.freeze(['slash', 'slash2', 'stab', 'jab'])
+    attacks: Object.freeze(['slash', 'slash2', 'stab', 'jab']),
+    combo: Object.freeze(['slash', 'slash2', 'stab'])
   })
 });
 

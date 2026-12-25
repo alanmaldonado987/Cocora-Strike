@@ -148,3 +148,61 @@ test('puntería: quieto < andando < corriendo < saltando; agachado y apuntando m
   assert.equal(at('javelin', { airborne: true }), 0);
   assert.equal(at('sniper', { ads: true, scoped: true }), WEAPONS.sniper.spread * 0.08, 'quieto y con la óptica, clavado');
 });
+
+// ---- Posturas por dirección de avance (locomoción en 8 direcciones: shared/hitboxLoco8.data.js) ----
+const { moveDirKey } = await import('../shared/hitbox.js');
+
+test('dirección de avance: la más cercana de las 8 respecto de la vista; quieto o sin velocidad, ninguna', () => {
+  const at = (yaw, fwd, side) => {
+    // (el frente del avatar es (sen yaw, cos yaw) y su izquierda (cos yaw, -sen yaw))
+    const s = Math.sin(yaw), c = Math.cos(yaw);
+    return moveDirKey({ yaw, vx: fwd * s + side * c, vz: fwd * c - side * s });
+  };
+  for (const yaw of [0, 1.1, -2.4]) {
+    assert.equal(at(yaw, 5, 0), 'f');
+    assert.equal(at(yaw, 4, 4), 'fl');
+    assert.equal(at(yaw, 0, 5), 'l');
+    assert.equal(at(yaw, -4, 4), 'bl');
+    assert.equal(at(yaw, -5, 0), 'b');
+    assert.equal(at(yaw, -4, -4), 'br');
+    assert.equal(at(yaw, 0, -5), 'r');
+    assert.equal(at(yaw, 4, -4), 'fr');
+    assert.equal(at(yaw, 5, 1), 'f', 'a 11° del frente sigue siendo de frente');
+  }
+  assert.equal(moveDirKey({ yaw: 0, vx: 0.3, vz: 0.5 }), '', 'a menos de 1 m/s');
+  assert.equal(moveDirKey({}), '');
+});
+
+test('postura al caminar: cambia con la dirección; corriendo de frente la cabeza va más baja y más adelante', () => {
+  const G = PLAYER_STATE.GROUND;
+  assert.equal(hitboxPoseOf({ state: G, moveMode: MOVE_MODE.WALK, yaw: 0, vx: 0, vz: 5.5 }), 'walk_f');
+  assert.equal(hitboxPoseOf({ state: G, moveMode: MOVE_MODE.SPRINT, yaw: 0, vx: 0, vz: 8.2 }), 'walk_f');
+  assert.equal(hitboxPoseOf({ state: G, moveMode: MOVE_MODE.WALK, yaw: 0, vx: 5.5, vz: 0 }), 'walk_l');
+  assert.equal(hitboxPoseOf({ state: G, moveMode: MOVE_MODE.WALK, yaw: 0, vx: 0, vz: -5.5 }), 'walk_b');
+  assert.equal(hitboxPoseOf({ state: G, moveMode: MOVE_MODE.CROUCH_WALK, isCrouching: true, yaw: 0, vx: -3.4, vz: 0 }), 'crouchWalk_r');
+  assert.equal(hitboxPoseOf({ state: G, moveMode: MOVE_MODE.WALK }), 'walk', 'sin velocidad conocida, la de siempre');
+  assert.equal(hitboxPoseOf({ state: G, moveMode: MOVE_MODE.CROUCH_IDLE, isCrouching: true, vx: 0, vz: 3 }), 'crouch');
+  const head = (pose) => HITBOX_POSES[pose].find((c) => c[0] === 'head');
+  const fwd = head('walk_f');
+  const side = head('walk_l');
+  assert.ok(fwd[5] < side[5] - 0.05, 'de frente, más baja');
+  assert.ok(fwd[6] > side[6] + 0.1, 'de frente, más adelante');
+  // Todas las variantes existen, con el tronco y las piernas de su postura
+  for (const k of ['f', 'fl', 'l', 'bl', 'b', 'br', 'r', 'fr']) {
+    assert.equal(HITBOX_POSES[`walk_${k}`].length, HITBOX_POSES.walk.length, `walk_${k}`);
+    assert.equal(HITBOX_POSES[`crouchWalk_${k}`].length, HITBOX_POSES.crouchWalk.length, `crouchWalk_${k}`);
+    assert.deepEqual(HITBOX_POSES[`walk_${k}`].slice(8), HITBOX_POSES.walk.slice(8), 'las piernas no cambian');
+  }
+});
+
+test('tiro a la cabeza de quien corre de frente: entra donde se ve la cabeza, no donde estaría de pie', () => {
+  const body = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, pose: 'walk_f' };
+  const h = HITBOX_POSES.walk_f.find((c) => c[0] === 'head');
+  // Desde el costado, a la altura y adelanto de la cabeza inclinada
+  const hit = rayHitsBody({ x: 5, y: (h[2] + h[5]) / 2, z: (h[3] + h[6]) / 2 }, { x: -1, y: 0, z: 0 }, body, 20);
+  assert.equal(hit?.zone, 'head');
+  // El mismo tiro a donde quedaba la cabeza de pie (13 cm más arriba y más atrás) ya no es de cabeza
+  const old = HITBOX_POSES.stand.find((c) => c[0] === 'head');
+  const miss = rayHitsBody({ x: 5, y: old[5] + 0.1, z: old[6] - 0.02 }, { x: -1, y: 0, z: 0 }, body, 20);
+  assert.notEqual(miss?.zone, 'head');
+});

@@ -18,7 +18,7 @@ const escapeHtml = (s) =>
 
 /** Nombres cortos en el garaje (los demás, el `name` de shared/vehicles.js). */
 const VEHICLE_LABELS = { moto: 'Moto de trocha', helicopter: 'Helicóptero', taxi_co: 'Taxi' };
-const ANIMALS = [['bear', 'Oso de anteojos'], ['jaguar', 'Jaguar'], ['capybara', 'Chigüiro'], ['condor', 'Cóndor']];
+const ANIMALS = [['bear', 'Oso de anteojos'], ['jaguar', 'Jaguar'], ['tapir', 'Danta'], ['capybara', 'Chigüiro'], ['condor', 'Cóndor']];
 const LOOT = [
   ['ammo', 'Munición'], ['medkit', 'Botiquín'], ['bandage', 'Venda'], ['armor', 'Chaleco'], ['shield', 'Escudo'],
   ['drone_atlas', 'Dron Atlas'], ['drone_halcon', 'Dron Halcón'], ['suppressor', 'Silenciador'],

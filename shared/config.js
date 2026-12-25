@@ -1028,6 +1028,13 @@ export const PARACHUTE_CONFIG = {
 };
 
 // Fauna Silvestre Colombiana con Oso de Anteojos más letal (42 de daño, persecución veloz y triple loot de alto valor)
+// Sentidos (server/room/wildlife.js), en metros; agachado, el jugador se puede acercar a la mitad:
+// - alertRange: a esa distancia el animal se detiene y lo mira. alertPatienceMs: si sigue ahí ese tiempo, lo embiste.
+// - chargeRange: más cerca que eso, lo embiste de una (depredadores y la danta, que se defiende).
+// - fleeRange: los tímidos salen corriendo.
+// - hearRange: hasta dónde oye un disparo sin silenciador (una explosión se oye al doble). noiseAggroRange: si el ruido
+//   fue así de cerca, el depredador va por quien lo hizo; más lejos, solo se pone en alerta.
+// - hostileMs: cuánto persigue antes de rendirse.
 export const WILDLIFE_TYPES = {
   bear: {
     id: 'bear',
@@ -1041,6 +1048,12 @@ export const WILDLIFE_TYPES = {
     attackRange: 1.85,
     attackDamage: 42,         // 38 - 45 de daño letal por zarpazo
     attackCooldownMs: 1000,
+    alertRange: 20,
+    alertPatienceMs: 4500,
+    chargeRange: 8,
+    hearRange: 60,
+    noiseAggroRange: 28,
+    hostileMs: 18000,
     lootDrop: ['sniper', 'medkit', 'ammo']
   },
   jaguar: {
@@ -1055,6 +1068,13 @@ export const WILDLIFE_TYPES = {
     attackRange: 1.55,
     attackDamage: 19,
     attackCooldownMs: 880,
+    // Acecha: avisa de más lejos y aguanta menos
+    alertRange: 26,
+    alertPatienceMs: 3000,
+    chargeRange: 11,
+    hearRange: 70,
+    noiseAggroRange: 35,
+    hostileMs: 18000,
     lootDrop: ['rifle', 'bandage']
   },
   capybara: {
@@ -1069,7 +1089,30 @@ export const WILDLIFE_TYPES = {
     attackRange: 0,
     attackDamage: 0,
     attackCooldownMs: 0,
+    alertRange: 16,
+    fleeRange: 9,
+    hearRange: 80,
     lootDrop: ['bandage']
+  },
+  // Danta de páramo: huye del ruido, pero si se le acercan demasiado o la hieren, embiste un rato
+  tapir: {
+    id: 'tapir',
+    name: 'Danta de Páramo',
+    behavior: 'defensive',
+    maxHp: 130,
+    radius: 0.7,
+    height: 1.2,
+    walkSpeed: 2.4,
+    runSpeed: 8.4,
+    attackRange: 1.6,
+    attackDamage: 14,
+    attackCooldownMs: 1100,
+    alertRange: 15,
+    alertPatienceMs: 6000,
+    chargeRange: 5,
+    hearRange: 70,
+    hostileMs: 9000,
+    lootDrop: ['medkit', 'bandage']
   },
   condor: {
     id: 'condor',

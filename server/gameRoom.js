@@ -33,7 +33,9 @@ const TICK_MS = 1000 / TICK_RATE;
 const AUTO_LOOT_RADIUS2 = (Math.max(1.7, ...Object.values(LOOT_TYPES).map((t) => t.pickupRadius || 0)) + 0.1) ** 2;
 const TICK_EARLY_TOLERANCE_MS = 4;
 const MAX_CATCHUP_TICKS = 4;
-import { WorldTickEncoder, PLAYER_PRIVATE_FIELDS } from '../shared/snapshotCodec.js';
+import { WorldTickEncoder, PLAYER_PRIVATE_FIELDS, NEAR_STATE_RADIUS } from '../shared/snapshotCodec.js';
+import { isAlly } from '../shared/teamMode.js';
+import { SHIELD_MAX } from '../shared/shield.js';
 import { syncPrimaries } from '../shared/weaponGroups.js';
 import { DEFAULT_WEAPON_SKINS, WEAPON_VARIANTS, WEAPON_VARIANT_SLOTS } from '../shared/weaponVariants.js';
 import { DEFAULT_LOADOUT, randomCharacter, randomParachute } from '../shared/loadout.js';
@@ -85,6 +87,8 @@ import { containersMethods } from './room/containers.js';
 import { pingsMethods } from './room/pings.js';
 import { botTacticsMethods } from './room/botTactics.js';
 import { testFieldMethods } from './room/testField.js';
+import { meleeMethods } from './room/melee.js';
+import { MELEE_HANDS } from '../shared/melee.js';
 import { S2C, quantize } from '../shared/protocol.js';
 import { packCover } from '../shared/physics/cover.js';
 
@@ -481,7 +485,9 @@ export class GameRoom {
           // Un arma que el jugador acaba de soltar no se le vuelve a pegar sola (la puede recoger a mano)
           if (item.droppedBy === p.id) continue;
           const shouldAuto =
-            Boolean(spec.autoPickup) || p.isBot || (p.equipped === 'fists' && item.type !== 'melee' && item.type !== 'crate' && item.type !== 'gift');
+            Boolean(spec.autoPickup) || p.isBot || (p.equipped === 'fists' && item.type !== 'melee' && item.type !== 'crate' && item.type !== 'gift') ||
+            // Quien lanzó su arma blanca y va a puños la recoge (esa u otra) al pasar por encima
+            (item.type === 'melee' && p.weaponSkins?.fists === MELEE_HANDS && !p.sheathed);
           if (shouldAuto && this.canPlayerReachLoot(p, item, false)) {
             this.applyLootToPlayer(p, item);
           }
@@ -532,6 +538,8 @@ export class GameRoom {
     this.updateAirdrops(TICK_DT, now);
     this.updateVehicles(TICK_DT, now);
     this.updateExplosives(TICK_DT, now);
+    this.updateThrownBlades(TICK_DT, now); // armas blancas lanzadas (server/room/melee.js)
+    this.updateKnockbacks(TICK_DT); // bots empujados por un remate
     this.updateDrones(TICK_DT, now);
     this.updateBullets(now); // balas en el aire (server/room/bullets.js)
 
@@ -611,13 +619,67 @@ export class GameRoom {
    */
   sendSelfStates({ force = false } = {}) {
     for (const p of this.players.values()) {
-      if (p.isBot || p.spectating) continue;
-      const state = this.selfStateOf(p);
-      const sig = JSON.stringify(state);
-      if (!force && p.selfSig === sig) continue;
-      p.selfSig = sig;
-      this.io.to(p.id).emit(S2C.SELF_STATE, state);
+      if (p.isBot || p.isDummy) continue;
+      if (!p.spectating) {
+        const state = this.selfStateOf(p);
+        const sig = JSON.stringify(state);
+        if (force || p.selfSig !== sig) {
+          p.selfSig = sig;
+          this.io.to(p.id).emit(S2C.SELF_STATE, state);
+        }
+      }
+      // Vida y cargador de quien ve de cerca (también quien solo observa): la lista entera, solo al cambiar
+      const near = this.nearStateOf(p);
+      const nearSig = JSON.stringify(near);
+      if (!force && p.nearSig === nearSig) continue;
+      p.nearSig = nearSig;
+      this.io.to(p.id).emit(S2C.NEAR_STATE, near);
     }
+  }
+
+  /**
+   * ¿Recibe `viewer` la vida y el cargador de `target`? (shared/snapshotCodec.js PLAYER_NEAR_FIELDS). Sí de él mismo,
+   * de su bando y de quien tiene a menos de NEAR_STATE_RADIUS (de su cuerpo o del dron que maneja); muerto u
+   * observando, de todos (la barra de vida del jugador al que sigue).
+   */
+  seesVitals(viewer, target) {
+    if (viewer === target || !viewer.alive || viewer.spectating || isAlly(viewer, target)) return true;
+    const r2 = NEAR_STATE_RADIUS * NEAR_STATE_RADIUS;
+    const near = (from) => (from.x - target.x) ** 2 + (from.y - target.y) ** 2 + (from.z - target.z) ** 2 <= r2;
+    if (near(viewer)) return true;
+    const drone = viewer.droneControl ? this.drones?.get(viewer.droneControl) : null;
+    return Boolean(drone) && near(drone);
+  }
+
+  /** Lo que recibe `viewer` de quien puede ver de cerca (seesVitals): { id: [hp, mag, armor, shield] }. */
+  nearStateOf(viewer) {
+    const out = {};
+    for (const [id, p] of this.players.entries()) {
+      if (p.spectating || (!p.alive && p !== viewer) || !this.seesVitals(viewer, p)) continue;
+      out[id] = [p.hp, p.weapons?.[p.equipped] ? p.weapons[p.equipped].mag : 0, p.armor || 0, p.shield || 0];
+    }
+    return out;
+  }
+
+  /**
+   * Un aviso a toda la sala que lleva la vida de `target`: quien no puede verla de cerca (seesVitals) lo recibe sin
+   * los campos `fields`. `also`: alguien más que sí la recibe (quien le pegó, para su marca de impacto).
+   */
+  emitHidingVitals(event, payload, target, fields, also = null) {
+    const blind = [];
+    if (typeof this.io.except === 'function') {
+      for (const p of this.players.values()) {
+        if (!p.isBot && !p.isDummy && p !== also && !this.seesVitals(p, target)) blind.push(p.id);
+      }
+    }
+    if (blind.length === 0) {
+      this.io.emit(event, payload);
+      return;
+    }
+    const hidden = { ...payload };
+    for (const k of fields) delete hidden[k];
+    this.io.except(blind).emit(event, payload);
+    this.io.to(blind).emit(event, hidden);
   }
 
   serializePlayers() {
@@ -634,10 +696,11 @@ export class GameRoom {
         seatIndex: p.seatIndex || 0,
         cabinProgress: quantize(p.cabinProgress || 0, 3),
         alive: p.alive,
-        hp: p.hp,
+        // (la vida y el cargador no van aquí: a cada jugador solo los de quien ve de cerca, sendSelfStates / nearStateOf)
         maxHp: p.maxHp,
-        armor: p.armor || 0,
-        shield: p.shield || 0,
+        // Para toda la sala, solo si lleva escudo (se dibuja en su cuerpo): lo que le queda, y el chaleco, van con la
+        // vida a quien lo ve de cerca (nearStateOf)
+        shield: p.shield > 0 ? SHIELD_MAX : 0,
         kills: p.kills,
         state: p.state,
         x: quantize(p.x, 3),
@@ -656,7 +719,6 @@ export class GameRoom {
         isCrouching: Boolean(p.isCrouching),
         jumpAltitude: quantize(p.jumpAltitude || PARACHUTE_CONFIG.planeHeightAboveValley, 1),
         equipped: p.equipped,
-        mag: p.weapons[p.equipped] ? p.weapons[p.equipped].mag : 0,
         isSwimming: Boolean(p.isSwimming),
         breath: Math.round(p.breath ?? SWIM_CONFIG.maxBreath),
         isHealing: p.healingUntil > Date.now(),
@@ -716,5 +778,6 @@ Object.assign(
   gunGameMethods,
   vehiclesMethods,
   pingsMethods,
-  testFieldMethods
+  testFieldMethods,
+  meleeMethods
 );

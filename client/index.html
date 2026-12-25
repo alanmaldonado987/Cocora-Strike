@@ -209,6 +209,8 @@
       </div>
       <div class="lb-top-right">
         <div id="lan-url-banner" class="lb-chip lan-banner hidden"></div>
+        <button id="lb-news-chip" class="lb-chip lb-chip-btn lb-news-chip hidden" type="button" title="Ver qué cambió en el juego">Novedades</button>
+        <button id="lb-account-chip" class="lb-chip lb-chip-btn hidden" type="button" title="Tu cuenta y su código de recuperación">Cuenta</button>
         <button id="lb-room-chip" class="lb-chip lb-chip-btn" type="button" title="Ver la sala">Sala · <span id="lobby-count">0</span></button>
       </div>
     </header>
@@ -414,6 +416,41 @@
         <div class="lb-drawer-head"><h2>Carrera de armas</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
         <!-- Lo arma client/js/ui/teamLobby.js (modo 'gungame'): escenario y opciones, sin bandos -->
         <div id="gg-root"></div>
+      </div>
+    </div>
+
+    <!-- Novedades (ui/novedades.js): se abre sola cuando hay entradas nuevas en novedades.json -->
+    <div id="lb-drawer-news" class="lb-drawer lb-news-screen hidden" role="dialog" aria-label="Novedades">
+      <div class="lb-drawer-box">
+        <div class="lb-drawer-head"><h2>Novedades</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
+        <div id="lb-news-list" class="lb-news-list"></div>
+        <div class="lb-news-foot"><button id="lb-news-ok" class="btn btn-primary" type="button">Entendido</button></div>
+      </div>
+    </div>
+
+    <!-- Cuenta (ui/accountPanel.js): código de recuperación y recuperar una cuenta en este navegador -->
+    <div id="lb-drawer-account" class="lb-drawer lb-account-screen hidden" role="dialog" aria-label="Cuenta">
+      <div class="lb-drawer-box">
+        <div class="lb-drawer-head"><h2>Cuenta</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
+        <section class="lb-account-block">
+          <h3>Código de recuperación</h3>
+          <p>Tu progreso está guardado en este servidor y atado a este navegador. Con el código puedes llevarlo a otro navegador o equipo, o recuperarlo si se borran los datos de este.</p>
+          <div class="lb-account-row">
+            <output id="lb-account-code" class="lb-account-code">····-····-····-····</output>
+            <button id="lb-account-copy" class="btn" type="button" hidden>Copiar</button>
+            <button id="lb-account-new" class="btn btn-primary" type="button">Generar código</button>
+          </div>
+          <p class="lb-drawer-note">Anótalo: solo se muestra una vez. Al generar otro, el anterior deja de servir. Quien tenga el código puede usar tu cuenta.</p>
+        </section>
+        <section class="lb-account-block">
+          <h3>Recuperar una cuenta</h3>
+          <p>Escribe el código de una cuenta para usarla aquí. El progreso, el apodo y el equipamiento de este navegador se cambian por los de esa cuenta.</p>
+          <div class="lb-account-row">
+            <input id="lb-account-input" type="text" maxlength="24" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Código de recuperación" />
+            <button id="lb-account-recover" class="btn" type="button">Recuperar</button>
+          </div>
+          <p id="lb-account-msg" class="lb-account-msg" role="status"></p>
+        </section>
       </div>
     </div>
 

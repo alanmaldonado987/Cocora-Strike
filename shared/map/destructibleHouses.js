@@ -4,7 +4,7 @@
 // Cada casa se divide en una cuadrícula de fragmentos (la `grid` de su tipo): cada fragmento tiene sus cajas de
 // colisión (el proxy voxelizado del GLB partido por la cuadrícula) y el cliente corta la malla por los mismos
 // planos. Solo las explosiones destruyen fragmentos (las balas dejan agujeros); los que llegan a 0 se destruyen y
-// los que quedan colgando sin apoyo hasta el suelo se caen también. En los vanos de las hojas de puerta quitadas del
+// los que quedan colgando sin apoyo hasta el suelo se caen también. La base (piso y zócalo, dhBaseTop) no se rompe. En los vanos de las hojas de puerta quitadas del
 // modelo se ponen puertas normales del mapa (map.doors); en los de las ventanas, un vidrio que se rompe solo
 // (map.windows) y dos contraventanas que se abren con E (puertas pequeñas). Puertas, vidrios y contraventanas sí
 // se rompen a tiros, cada uno por su lado.
@@ -74,6 +74,20 @@ export const DH_TYPES = Object.freeze(
     ])
   )
 );
+
+/**
+ * Altura (m, local) hasta donde llega la base de la casa: el piso y el zócalo que lo sostiene. La base no se destruye
+ * ni se cae: al volar una casa queda su plataforma limpia, sin huecos hasta la tierra. El cliente corta la malla ahí.
+ */
+export function dhBaseTop(type) {
+  return type.floorY + 0.02;
+}
+
+/** La misma altura en la colisión: el proxy sube el piso al nivel siguiente de su rejilla vertical. */
+function dhBaseTopCollision(type) {
+  const s = ERA_COLLISION_PROXY.yStep;
+  return (Math.floor(type.floorY / s) + 1) * s;
+}
 
 /** Tipo de una casa (por su clave). */
 export function dhTypeOf(h) {
@@ -216,6 +230,7 @@ export function placeDestructibleHouses(ctx) {
 
     // Cajas del proxy en metros locales, sin los vanos de las puertas y partidas por fragmento
     const carves = [...mergeDoorLeaves(type.doors).map(doorwayCarve), ...type.windows.map(windowCarve)];
+    const baseTop = dhBaseTopCollision(type);
     placeCollisionProxy(ERA_COLLISION_PROXY, proxy.boxes, { x: 0, y: 0, z: 0, rotY: 0 }, (x0, x1, y0, y1, z0, z1) => {
       let pieces = [[x0, x1, y0, y1, z0, z1]];
       for (const cv of carves) {
@@ -230,8 +245,16 @@ export function placeDestructibleHouses(ctx) {
           h.cells.set(c, cell);
         }
         const w = boxToWorld(h, sub);
-        const walkable = w[3] - w[2] <= 0.6;
-        cell.colliders.push(colliders.addBox(w[0], w[1], w[2], w[3], w[4], w[5], walkable, 'house_chunk', { house: h.id, cell: c }, true));
+        // Lo que queda por debajo del piso es la base: su colisión no pertenece al fragmento y nunca se apaga
+        const top = h.y + baseTop;
+        if (w[2] < top - 1e-4) {
+          const y1 = Math.min(w[3], top);
+          colliders.addBox(w[0], w[1], w[2], y1, w[4], w[5], y1 - w[2] <= 0.6, 'house_chunk', { house: h.id, base: true }, true);
+        }
+        if (w[3] > top + 1e-4) {
+          const y0 = Math.max(w[2], top);
+          cell.colliders.push(colliders.addBox(w[0], w[1], y0, w[3], w[4], w[5], w[3] - y0 <= 0.6, 'house_chunk', { house: h.id, cell: c }, true));
+        }
         cell.min[0] = Math.min(cell.min[0], w[0]);
         cell.max[0] = Math.max(cell.max[0], w[1]);
         cell.min[1] = Math.min(cell.min[1], w[2]);

@@ -277,6 +277,9 @@ export const materialMethods = {
     // Materiales compartidos Cel-Shaded y materiales PBR 512x512 rugosos/musgosos para rocas, muros, cercas, barriles y troncos
     this.windMatTall = createWindFoliageMaterial(this.windUniform, 0.032);
     this.windMatLow = createWindFoliageMaterial(this.windUniform, 0.065);
+    // Hojas de una sola lámina (helechos): por ambas caras, sin contorno y algo aclaradas, como el pasto
+    this.windMatLeaf = createWindFoliageMaterial(this.windUniform, 0.065, THREE.DoubleSide, false);
+    this.windMatLeaf.color.setScalar(1.18);
     this.sharedInstancedMat = createCelToonMaterial({ vertexColors: true }, 0.52);
     const rockBumpRough = MODEL_TEX.rockBumpRoughness();
     this.rockInstancedMat = new THREE.MeshStandardMaterial({
@@ -322,6 +325,7 @@ export const materialMethods = {
     this.foamInstancedMat = createFoamShaderMaterial(this.windUniform);
     this.sharedMaterials.add(this.windMatTall);
     this.sharedMaterials.add(this.windMatLow);
+    this.sharedMaterials.add(this.windMatLeaf);
     this.sharedMaterials.add(this.sharedInstancedMat);
     this.sharedMaterials.add(this.rockInstancedMat);
     this.sharedMaterials.add(this.stoneWallInstancedMat);

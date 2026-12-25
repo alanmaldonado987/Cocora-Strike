@@ -83,12 +83,13 @@ test('blindaje: el chaleco del suelo lo sube a 100 y protege el cuerpo en partid
   assert.equal(b.hp, 0, 'lo que el blindaje no alcanza a frenar pasa a la salud');
 });
 
-test('blindaje: hay chalecos repartidos por el mapa y viaja en el snapshot', () => {
+test('blindaje: hay chalecos repartidos por el mapa y le llega a su dueño (no a toda la sala)', () => {
   const { room, b } = playingRoom();
   const vests = lootContents(room).filter((it) => it.type === 'armor');
   assert.ok(vests.length >= 25, `muchos chalecos en el mapa (${vests.length})`);
   b.armor = 55;
-  assert.equal(room.serializePlayers().b.armor, 55);
+  assert.equal(room.serializePlayers().b.armor, undefined, 'no va en el tick común');
+  assert.equal(room.nearStateOf(b)[b.id][2], 55, 'va con la vida, a quien lo ve de cerca');
 });
 
 test('botín: cambia de sitio entre partidas (no sale de la semilla del mapa)', () => {

@@ -622,6 +622,7 @@ export const explosivesMethods = {
         else if (k > 0) this.damageVehicle(veh, cfg.damage * k, owner ? owner.id : null, 'explosive');
       }
     }
+    this.wildlifeHearNoise(x, z, owner || null, 2);
     for (const a of this.wildlife.values()) {
       if (!a.alive) continue;
       const d = Math.hypot(a.x - x, a.y + 0.6 - center.y, a.z - z);

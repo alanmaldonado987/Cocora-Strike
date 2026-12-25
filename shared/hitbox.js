@@ -10,6 +10,7 @@
 // @ts-check
 import { MOVE_MODE, PLAYER_STATE } from './config.js';
 import { COVER_MODE, COVER_PEEK, coverHitHeight } from './physics/cover.js';
+import { HITBOX_LOCO8 } from './hitboxLoco8.data.js';
 
 /** @typedef {'head' | 'chest' | 'stomach' | 'arm' | 'leg'} HitZone */
 
@@ -160,6 +161,41 @@ export const HITBOX_POSES = /** @type {Record<string, any[][]>} */ ({
   ]
 });
 
+/**
+ * Caminar y caminar agachado en cada dirección de avance (hitboxLoco8.data.js, tools/build_hitbox_loco8.mjs): los clips de
+ * locomoción en 8 direcciones inclinan y giran el tronco distinto según hacia dónde se va (corriendo de frente la cabeza
+ * queda 13 cm más baja y 13 cm más adelante que de lado). Posturas walk_f, walk_fl... y crouchWalk_f...: el tronco medido
+ * en esa dirección y las piernas de walk y crouchWalk.
+ */
+const LOCO8_KEYS = Object.freeze(['f', 'fl', 'l', 'bl', 'b', 'br', 'r', 'fr']);
+/** @param {string} base @param {Record<string, any[][]>} set @param {number} torsoLen */
+const addLoco8Poses = (base, set, torsoLen) => {
+  const legsOf = HITBOX_POSES[base].slice(torsoLen);
+  for (const k of LOCO8_KEYS) if (set[k]) HITBOX_POSES[`${base}_${k}`] = [...set[k], ...legsOf];
+};
+addLoco8Poses('walk', HITBOX_LOCO8.walk, TORSO.length);
+addLoco8Poses('crouchWalk', HITBOX_LOCO8.crouch, CROUCH_TORSO.length);
+
+/**
+ * Hacia dónde avanza un jugador respecto de su vista: 'f', 'fl', 'l'... (la más cercana de las 8), o '' si va a menos de
+ * 1 m/s o no se sabe su velocidad. Con el giro del avatar, su +Z va a (sen yaw, cos yaw) y su izquierda a (cos yaw, -sen yaw).
+ * @param {any} p
+ */
+export function moveDirKey(p) {
+  const vx = p.vx || 0;
+  const vz = p.vz || 0;
+  if (vx * vx + vz * vz < 1) return '';
+  const s = Math.sin(p.yaw || 0);
+  const c = Math.cos(p.yaw || 0);
+  const az = Math.atan2(vx * c - vz * s, vx * s + vz * c);
+  return LOCO8_KEYS[((Math.round(az / (Math.PI / 4)) % 8) + 8) % 8];
+}
+/** Postura con su variante de dirección, si la hay. */
+const dirPose = (base, p) => {
+  const k = moveDirKey(p);
+  return k && HITBOX_POSES[`${base}_${k}`] ? `${base}_${k}` : base;
+};
+
 /** Lo más lejos (m) que llega alguna cápsula del punto medio del cuerpo, para descartar deprisa los tiros que pasan lejos. */
 const MID_Y = 0.85;
 const REACH = Math.max(...Object.values(HITBOX_POSES).flat().map((c) => Math.max(Math.hypot(c[1], c[2] - MID_Y, c[3]), Math.hypot(c[4], c[5] - MID_Y, c[6])) + c[7])) + 0.2;
@@ -180,9 +216,9 @@ export function hitboxPoseOf(p) {
   if (p.reviving || m === MOVE_MODE.REVIVING || m === MOVE_MODE.DEPLOYED) return 'kneel';
   // Cubierto tras algo bajo (shared/physics/cover.js): agachado; al asomarse por encima, de pie (coverBodyDrop lo baja)
   if (p.coverMode === COVER_MODE.LOW) return p.coverPeek === COVER_PEEK.OVER ? 'stand' : 'crouch';
-  if (p.isCrouching) return m === MOVE_MODE.CROUCH_WALK ? 'crouchWalk' : 'crouch';
+  if (p.isCrouching) return m === MOVE_MODE.CROUCH_WALK ? dirPose('crouchWalk', p) : 'crouch';
   if (m === MOVE_MODE.JUMP || m === MOVE_MODE.FALL) return 'air';
-  return m === MOVE_MODE.WALK || m === MOVE_MODE.SPRINT ? 'walk' : 'stand';
+  return m === MOVE_MODE.WALK || m === MOVE_MODE.SPRINT ? dirPose('walk', p) : 'stand';
 }
 
 /** Altura (m) a la que acaba la cabeza en las dos posturas de la cobertura baja. */
@@ -203,7 +239,7 @@ export function coverBodyDrop(p) {
 /** Al mirar arriba o abajo el tronco se inclina: lo que se mueve hacia delante (m) por metro sobre la cintura y radián. */
 const LEAN = 0.3;
 const WAIST_Y = 1.0;
-const LEANS = new Set(['stand', 'walk', 'air', 'crouch', 'crouchWalk']);
+const LEANS = new Set(['stand', 'walk', 'air', 'crouch', 'crouchWalk', ...LOCO8_KEYS.flatMap((k) => [`walk_${k}`, `crouchWalk_${k}`])]);
 
 /**
  * Entrada de un rayo (origen o, dirección unitaria d) en la cápsula a-b de radio r; -1 si no la toca. Dentro de ella, 0.

@@ -8,6 +8,8 @@ import * as THREE from 'three';
 import { loadCocoraGltf } from './cocoraAssets.js';
 import { mergeMeshGeometries } from './modelMerge.js';
 import { buildContainerMeshes } from './containers.js';
+import { containersHdDistance } from './containersHd.js';
+import { detectMobile } from '../core/autoQuality.js';
 import { buildPuebloTownSteps } from './puebloTown.js';
 import { yieldToMain } from '../core/yieldToMain.js';
 
@@ -80,11 +82,12 @@ export function mergeScenarioPieces(pieces, meshes, groundAt) {
  * @returns {Promise<THREE.Mesh[]>}
  */
 export async function buildScenarioPieces(group, map, { loadGltf = loadCocoraGltf, world = null } = {}) {
-  const gltf = await loadGltf(`scenarios/${map.mapId}/${map.mapId}.glb`);
+  const hdDistance = map.containers ? containersHdDistance(undefined, detectMobile()) : 0;
+  const gltf = await loadGltf(`scenarios/${map.mapId}/${map.mapId}${hdDistance ? '_hd' : ''}.glb`);
   const meshes = modelMeshesByKey(gltf.scene);
   // Contenedores (Carguero): sueltos, porque caen y se destruyen
   if (map.containers) {
-    group.userData.containersView = buildContainerMeshes(group, map, meshes);
+    group.userData.containersView = buildContainerMeshes(group, map, meshes, hdDistance);
     return [];
   }
   // Pueblo atómico: casas repintadas, objetos y plantas (puebloTown.js), por pasos

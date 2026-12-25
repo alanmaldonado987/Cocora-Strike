@@ -112,13 +112,14 @@ export const lobbyMethods = {
     socket.emit(S2C.LOBBY_JOINED, { selfId: playerId, phase: this.phase, resumeToken, resumed: true });
     if (this.phase === GAME_PHASE.PLAYING) {
       p.selfSig = null; // lo privado, otra vez
+      p.nearSig = null; // y la vida y el cargador de quien ve de cerca
       // La página pudo recargarse: sus pasos de entrada empiezan a contar desde uno
       p.inputQueue = [];
       p.lastProcessedSeq = 0;
       this.resetSilence(p, 0);
       this.requestKeyframe(playerId);
       const playing = p.alive && !p.spectating;
-      if (playing) this.sendSelfStates();
+      this.sendSelfStates(); // (a quien solo observa le llega la vida y el cargador de todos)
       socket.emit(S2C.RESUMED, {
         selfId: playerId,
         matchId: this.matchId,
@@ -390,6 +391,7 @@ export const lobbyMethods = {
     this.lastGameOver = { matchId: this.matchId, endedAt: this.gameOverAt, ...result };
     if (this.coverAwayHost()) this.broadcastLobbyState(); // alguien que esté tiene que poder pedir otra partida
     this.io.emit(S2C.GAME_OVER, this.lastGameOver);
+    this.onGameOver?.(this.lastGameOver); // cuentas: suma la partida a cada humano (server/connections.js)
   },
 
   /** Número de la partida (o ronda) que empieza: quien vuelve de un corte sabe si sigue siendo la suya. */
@@ -708,6 +710,7 @@ export const lobbyMethods = {
     p.fireDamageAccum = 0;
     p.burningUntil = 0;
     if (!p.isBot && p.preferredSkins) p.weaponSkins = { ...p.preferredSkins };
+    this.restoreMeleeBlade(p); // quien guardó o lanzó su arma blanca vuelve a tenerla
     p.reserveAmmo = 24;
     p.medkits = 0;
     p.bandages = 1;

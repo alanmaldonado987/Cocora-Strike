@@ -34,3 +34,9 @@ dist/
 # Salida de tools/capture_personajes.mjs
 capturas/
 trabajo_blender/
+
+# Paquete de animaciones de Mixamo (fuente; al juego van los clips convertidos por tools/build_mixamo_loco.mjs)
+Rifle 8-Way Locomotion Pack/
+
+# Cuentas de los jugadores (server/accounts.js)
+datos/

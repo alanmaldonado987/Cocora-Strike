@@ -26,6 +26,7 @@
     "import:elementos": "node tools/import_elementos_3d.mjs",
     "casas": "node tools/bake_casas_3d.mjs",
     "casas:ver": "node tools/bake_casas_3d.mjs --dump",
+    "visor:casas": "node tools/visor_casas.mjs",
     "puentes": "node tools/bake_casas_3d.mjs --puentes",
     "puentes:ver": "node tools/bake_casas_3d.mjs --puentes --dump",
     "eventos": "node tools/bake_casas_3d.mjs --eventos",

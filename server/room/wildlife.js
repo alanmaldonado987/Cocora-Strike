@@ -20,7 +20,12 @@ export const wildlifeMethods = {
     this.wildlife.clear();
     this.nextAnimalId = 1;
 
-    for (const sp of this.map.wildlifeSpawns) this.spawnAnimal(sp.species, sp.x, sp.y, sp.z, rng);
+    // Uno de cada tres sitios de chigüiro es de una danta (aquí y no en el generador: el mapa y su semilla no cambian)
+    let capybaras = 0;
+    for (const sp of this.map.wildlifeSpawns) {
+      const species = sp.species === 'capybara' && capybaras++ % 3 === 2 ? 'tapir' : sp.species;
+      this.spawnAnimal(species, sp.x, sp.y, sp.z, rng);
+    }
   },
 
   /**
@@ -64,7 +69,10 @@ export const wildlifeMethods = {
       lastAttackAt: 0,
       stuckRefX: sp.x,
       stuckRefZ: sp.z,
-      stuckTimer: 0
+      stuckTimer: 0,
+      nextSenseAt: 0,
+      alertSince: 0,
+      alertUntil: 0
     };
     this.wildlife.set(id, animal);
     return animal;
@@ -101,31 +109,110 @@ export const wildlifeMethods = {
       return;
     }
 
-    if (spec?.behavior === 'predator' && attacker) {
-      const wasHostile = animal.aiState === WILDLIFE_STATE.HOSTILE;
-      animal.aiState = WILDLIFE_STATE.HOSTILE;
-      animal.pose = 'run';
-      animal.targetId = attacker.id;
-      animal.hostileUntil = now + 18000;
-      if (!wasHostile) {
-        this.io.emit(S2C.WILDLIFE_AGGRO, {
-          animalId: animal.id,
-          species: animal.species,
-          speciesName: spec.name,
-          targetId: attacker.id,
-          x: animal.x,
-          y: animal.y,
-          z: animal.z
-        });
-      }
+    if ((spec?.behavior === 'predator' || spec?.behavior === 'defensive') && attacker) {
+      this.aggroWildlife(animal, attacker, now);
     } else if (spec?.behavior === 'timid' && attacker) {
-      animal.aiState = WILDLIFE_STATE.FLEEING;
-      animal.pose = 'run';
-      animal.fleeFromX = attacker.x;
-      animal.fleeFromZ = attacker.z;
-      animal.fleeUntil = now + 8000;
+      this.scareWildlife(animal, attacker.x, attacker.z, now, 8000);
     } else if (spec?.behavior === 'aerial') {
       animal.orbitRadius = Math.min(165, animal.orbitRadius + 20);
+    }
+  },
+
+  /** El animal va por `target` (avisa a los clientes la primera vez). */
+  aggroWildlife(animal, target, now) {
+    const spec = WILDLIFE_TYPES[animal.species];
+    const wasHostile = animal.aiState === WILDLIFE_STATE.HOSTILE;
+    animal.aiState = WILDLIFE_STATE.HOSTILE;
+    animal.pose = 'run';
+    animal.targetId = target.id;
+    animal.hostileUntil = now + (spec.hostileMs ?? 18000);
+    animal.alertSince = 0;
+    if (!wasHostile) {
+      this.io.emit(S2C.WILDLIFE_AGGRO, {
+        animalId: animal.id,
+        species: animal.species,
+        speciesName: spec.name,
+        targetId: target.id,
+        x: animal.x,
+        y: animal.y,
+        z: animal.z
+      });
+    }
+  },
+
+  /** El animal sale corriendo en dirección contraria a (x, z) durante `ms`. */
+  scareWildlife(animal, x, z, now, ms) {
+    animal.aiState = WILDLIFE_STATE.FLEEING;
+    animal.pose = 'run';
+    animal.fleeFromX = x;
+    animal.fleeFromZ = z;
+    animal.fleeUntil = now + ms;
+    animal.alertSince = 0;
+  },
+
+  /** El animal se queda quieto mirando hacia (x, z); la postura 'alert' dura hasta `alertUntil`. */
+  alertWildlife(animal, x, z, now, ms) {
+    animal.pose = 'alert';
+    animal.yaw = Math.atan2(x - animal.x, z - animal.z);
+    animal.alertUntil = now + ms;
+    animal.nextStateAt = Math.max(animal.nextStateAt, animal.alertUntil);
+  },
+
+  /**
+   * Un ruido fuerte en (x, z): disparo sin silenciador (loudness 1) o explosión (2). Los depredadores van por quien lo
+   * hizo si fue cerca y, si no, se ponen en alerta; los demás huyen; el cóndor abre su vuelo. Un animal que ya persigue
+   * a alguien no cambia de presa.
+   * @param {any} source jugador que hizo el ruido, o null
+   */
+  wildlifeHearNoise(x, z, source, loudness = 1, now = Date.now()) {
+    if (this.phase !== GAME_PHASE.PLAYING) return;
+    for (const animal of this.wildlife.values()) {
+      if (!animal.alive || animal.aiState === WILDLIFE_STATE.HOSTILE) continue;
+      const spec = WILDLIFE_TYPES[animal.species];
+      if (!spec?.hearRange) {
+        if (spec?.behavior === 'aerial' && Math.hypot(animal.x - x, animal.z - z) < 90 * loudness) {
+          animal.orbitRadius = Math.min(165, animal.orbitRadius + 6);
+        }
+        continue;
+      }
+      const d = Math.hypot(animal.x - x, animal.z - z);
+      if (d > spec.hearRange * loudness) continue;
+      if (spec.behavior === 'predator') {
+        const canChase = source && source.alive && source.state === PLAYER_STATE.GROUND;
+        if (canChase && d <= spec.noiseAggroRange * loudness) this.aggroWildlife(animal, source, now);
+        else if (animal.aiState === WILDLIFE_STATE.PEACEFUL) this.alertWildlife(animal, x, z, now, 3500);
+      } else {
+        this.scareWildlife(animal, x, z, now, 7000);
+      }
+    }
+  },
+
+  /**
+   * Lo que el animal nota a su alrededor (cada 300 ms, en calma): al jugador más cercano que esté a pie. Agachado se le
+   * puede acercar a la mitad de la distancia.
+   */
+  senseWildlifeThreat(animal, spec, now) {
+    let nearest = null;
+    let nearestD = Infinity;
+    for (const p of this.players.values()) {
+      if (!p.alive || p.state !== PLAYER_STATE.GROUND || Math.abs(p.y - animal.y) > 12) continue;
+      const d = Math.hypot(p.x - animal.x, p.z - animal.z) / (p.isCrouching ? 0.5 : 1);
+      if (d < nearestD) {
+        nearestD = d;
+        nearest = p;
+      }
+    }
+    const fights = spec.behavior === 'predator' || spec.behavior === 'defensive';
+    if (nearest && fights && nearestD <= spec.chargeRange) {
+      this.aggroWildlife(animal, nearest, now);
+    } else if (nearest && spec.fleeRange && nearestD <= spec.fleeRange) {
+      this.scareWildlife(animal, nearest.x, nearest.z, now, 6000);
+    } else if (nearest && nearestD <= spec.alertRange) {
+      animal.alertSince ||= now;
+      if (fights && now - animal.alertSince >= spec.alertPatienceMs) this.aggroWildlife(animal, nearest, now);
+      else this.alertWildlife(animal, nearest.x, nearest.z, now, 700);
+    } else {
+      animal.alertSince = 0;
     }
   },
 
@@ -255,6 +342,14 @@ export const wildlifeMethods = {
           continue;
         }
       }
+
+      if (spec.alertRange && now >= animal.nextSenseAt && this.phase === GAME_PHASE.PLAYING) {
+        animal.nextSenseAt = now + 300;
+        this.senseWildlifeThreat(animal, spec, now);
+        if (animal.aiState !== WILDLIFE_STATE.PEACEFUL) continue; // embiste o huye desde el siguiente tick
+      }
+      // Fin de la alerta: vuelve a lo suyo
+      if (animal.pose === 'alert' && now >= animal.alertUntil) animal.nextStateAt = now;
 
       if (now >= animal.nextStateAt) {
         const roll = Math.random();

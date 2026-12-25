@@ -15,6 +15,7 @@ import { GameRoom } from './gameRoom.js';
 import { MAX_CLIENT_MESSAGE_BYTES } from './validation.js';
 import { createStaticFiles } from './staticFiles.js';
 import { attachConnections, createRoomIo, DEFAULT_MAX_HUMANS } from './connections.js';
+import { openAccountStore } from './accounts.js';
 import { initPhysicsEngine } from '../shared/physics/rapierWorld.js';
 import { NavService } from './nav/navService.js';
 import { attachPerfReports } from './perfReport.js';
@@ -177,8 +178,20 @@ app.get('/health', (req, res) => {
 });
 
 const maxHumans = Math.max(1, Math.floor(Number(process.env.MAX_PLAYERS)) || DEFAULT_MAX_HUMANS);
+// Cuentas de los jugadores (server/accounts.js): datos/cuentas.db, o DATA_DIR para otra carpeta. ACCOUNTS=0 las apaga.
+let accounts = null;
+if (process.env.ACCOUNTS !== '0') {
+  try {
+    accounts = await openAccountStore({ file: path.join(process.env.DATA_DIR || path.join(ROOT_DIR, 'datos'), 'cuentas.db') });
+    console.log(accounts ? `[cuentas] ${accounts.count()} cuentas guardadas` : '[cuentas] este Node no trae node:sqlite (hace falta 22.5): se juega sin cuentas');
+  } catch (err) {
+    console.warn('[cuentas] no se pudo abrir la base de datos, se juega sin cuentas:', err?.message || err);
+  }
+}
 const connections = attachConnections(io, room, {
   maxHumans,
+  accounts,
+  ipOf: clientIp,
   networkInfo: () => ({
     port: PORT,
     lanUrls: getLocalIPv4Addresses().map((n) => `http://${n.address}:${PORT}`),

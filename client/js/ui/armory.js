@@ -29,7 +29,7 @@ export function loadSavedWeaponSkins() {
   }
 }
 
-function saveWeaponSkins(skins) {
+export function saveWeaponSkins(skins) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(skins));
   } catch {

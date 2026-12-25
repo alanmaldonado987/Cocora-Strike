@@ -23,6 +23,7 @@ import { absorbWithShield, shieldCovers, shieldCoversZone, shieldPoseOf, shieldS
 import { shotSpread, pelletOffset } from '../../shared/spread.js';
 import { hasAltFire, noteShot, shotCadenceOk, shotRounds, triangleDirs } from '../../shared/fireModes.js';
 import { coverPeekPart } from '../../shared/physics/cover.js';
+import { meleeSwing, noteMeleeSwing } from '../../shared/melee.js';
 
 const _body = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, pose: 'stand' };
 // Perdigones: ejes del disparo y dirección de cada uno (reutilizados)
@@ -130,9 +131,13 @@ export const combatMethods = {
     const now = Date.now();
     if (shooter.isBot && shooter.stunnedUntil > now) return; // aturdido por una granada aturdidora
     const rewindTime = shooter.isBot ? null : resolveRewindTime(viewTime, now);
-    const wSpec = WEAPONS[weaponId];
+    let wSpec = WEAPONS[weaponId];
     const wState = shooter.weapons[weaponId];
     if (!wSpec || !wState || !wState.unlocked) return;
+    // Cuerpo a cuerpo: el golpe que toca de la cadena (shared/melee.js). Su arma lleva el daño y el alcance de la hoja o
+    // de los puños y, como cadencia, la espera que dejó el golpe anterior
+    const swing = weaponId === 'fists' ? meleeSwing(shooter.weaponSkins?.fists, shooter, now) : null;
+    if (swing) wSpec = swing.spec;
     // Escopeta cargando cartucho a cartucho: disparar la interrumpe si ya hay alguno dentro
     if (shooter.reloadingUntil > now && !this.interruptShellReload(shooter, weaponId, now)) return;
     // Cadencia: la normal, la de dentro de una ráfaga o la del disparo alterno
@@ -149,6 +154,12 @@ export const combatMethods = {
       wState.mag -= shot.rounds;
     }
     noteShot(wSpec, shooter, now, alt);
+    if (swing) {
+      noteMeleeSwing(shooter, swing.step, now);
+      damageMult *= swing.mult;
+    }
+    // El remate empuja a quien dé (bullets.js applyBulletPlayerHit → melee.js knockBack); solo durante este golpe
+    this._meleeKnock = swing && swing.knockback > 0 ? { shooter, speed: swing.knockback } : null;
 
     const eyeH = this.getParticipantEyeHeight(shooter);
     const expectedOrigin = { x: shooter.x, y: shooter.y + eyeH, z: shooter.z };
@@ -283,6 +294,10 @@ export const combatMethods = {
       if (pIdx < 5) tracerEnds.push({ x: end.x, y: end.y, z: end.z });
     }
 
+    // La fauna oye el disparo si no va silenciado (server/room/wildlife.js)
+    if (shooter.isBot || !isShotSuppressed(shooter.attachments, weaponId, shooter.suppressorFitted)) {
+      this.wildlifeHearNoise(origin.x, origin.z, shooter, 1, now);
+    }
     this.io.emit(S2C.SHOT_FIRED, {
       shooterId: shooter.id,
       weapon: weaponId,
@@ -292,12 +307,15 @@ export const combatMethods = {
       hitPlayer: anyEntityHit,
       // Silenciado: los demás lo oyen bajo y de cerca, sin fogonazo
       suppressed: !shooter.isBot && isShotSuppressed(shooter.attachments, weaponId, shooter.suppressorFitted),
+      // Golpe de la cadena (0, 1 o 2 = remate): los demás animan ese golpe
+      combo: swing ? swing.step : undefined,
       mag: wState.mag,
       reserveAmmo: shooter.reserveAmmo
     });
 
     // Daño de lo que dio en el primer tick (lo que sigue volando lo aplica updateBullets)
     this.flushBulletHits(now);
+    this._meleeKnock = null;
 
     if (wSpec.magSize > 0 && wState.mag === 0 && shooter.reserveAmmo > 0) {
       this.startReloadForPlayer(shooter);
@@ -425,12 +443,15 @@ export const combatMethods = {
     victim.armor = shield.armor;
     const armorHit = shield.absorbed;
     amount = shield.damage;
+    const hpBefore = victim.hp;
     victim.hp = Math.max(0, victim.hp - amount);
+    victim.hitSeq = (victim.hitSeq || 0) + 1; // el golpe llegó (aunque lo parara el escudo o el muñeco recupere la vida)
     // Muñeco de práctica: muestra el impacto y vuelve a vida completa (nunca cae)
     const dummyHp = victim.hp;
     if (victim.isDummy) victim.hp = victim.maxHp;
 
-    this.io.emit(S2C.PLAYER_DAMAGED, {
+    // La vida solo le llega a quien puede verla de cerca y a quien pegó (gameRoom.emitHidingVitals)
+    this.emitHidingVitals(S2C.PLAYER_DAMAGED, {
       targetId: victim.id,
       targetName: victim.name,
       attackerId: attacker ? attacker.id : null,
@@ -441,13 +462,14 @@ export const combatMethods = {
       shield: victim.shield || 0,
       shieldBroken: blocked.broke || undefined,
       hp: dummyHp,
+      hpBefore, // la que tenía justo antes (el registro de daño de quien pegó no cuenta lo que sobró)
       maxHp: victim.maxHp,
       isHeadshot,
       zone: zone || undefined,
       source: sourceName,
       hitPoint: hitPoint || { x: victim.x, y: victim.y + 1.1, z: victim.z },
       from: damageSourceXZ(sourcePos || attacker)
-    });
+    }, victim, ['hp', 'hpBefore', 'armor', 'shield'], attacker);
 
     if (victim.hp <= 0 && !victim.isDummy) {
       // Modo Equipos con revivir: cae abatido en vez de morir (teams.js)
@@ -511,7 +533,7 @@ export const combatMethods = {
     else if (sourceName === 'quit') killerLabel = 'Abandonó la partida';
     else if (!attacker && sourceName === 'vehicle') killerLabel = 'Un vehículo';
 
-    this.io.emit(S2C.PLAYER_ELIMINATED, {
+    const eliminated = {
       victimId: victim.id,
       victimName: victim.name,
       killerId: attacker ? attacker.id : null,
@@ -521,7 +543,15 @@ export const combatMethods = {
       // Tu puesto y entre cuántos, para la pantalla de eliminado (en Equipos no hay puesto individual)
       placement: tm ? undefined : victim.placement,
       total: tm ? undefined : [...this.players.values()].filter((p) => !p.spectating && !p.isDummy).length
-    });
+    };
+    // "Vida que le quedó" a quien te eliminó (resumen de la muerte): solo al caído, que pudo no tenerlo cerca
+    const killerHp = attacker && attacker.id !== victim.id && attacker.alive && Number.isFinite(attacker.hp) ? attacker.hp : undefined;
+    if (killerHp === undefined || victim.isBot || typeof this.io.except !== 'function') {
+      this.io.emit(S2C.PLAYER_ELIMINATED, eliminated);
+    } else {
+      this.io.except([victim.id]).emit(S2C.PLAYER_ELIMINATED, eliminated);
+      this.io.to([victim.id]).emit(S2C.PLAYER_ELIMINATED, { ...eliminated, killerHp });
+    }
   },
 
   getAliveCount() {

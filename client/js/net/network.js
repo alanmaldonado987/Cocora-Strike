@@ -23,6 +23,7 @@ import { ensureSoldierCharacter, isSoldierCharacterReady } from '../player/soldi
 import { animationStride, fovZoomScale, avatarCastsShadow, overheadPlateOpacity, overheadPlateScale, ANIM_LOD_HIDDEN_FAR_STRIDE } from '../player/animLod.js';
 import { syncAvatarLod, soldierPixels, prepareAvatarLods } from '../player/avatarLod.js';
 import { ServerClock, SnapshotBuffer, createSampleOut } from './interpolation.js';
+import { accountToken } from './account.js';
 import { C2S, S2C } from '/shared/protocol.js';
 import { rayHitsBody, hitboxPoseOf } from '/shared/hitbox.js';
 import { planReload } from '/shared/reloadPlan.js';
@@ -146,6 +147,14 @@ export class NetworkManager {
       this.callbacks.onNetworkInfo?.(data);
     });
 
+    // Cuenta del jugador (server/accounts.js): sus datos al entrar y al terminar cada partida
+    s.on(S2C.ACCOUNT, (data) => {
+      this.callbacks.onAccount?.(data);
+    });
+    s.on(S2C.ACCOUNT_RECOVERY, (data) => {
+      this.callbacks.onAccountRecovery?.(data);
+    });
+
     s.on(S2C.LOBBY_JOINED, (data) => {
       this.selfId = data.selfId;
       this._resuming = false;
@@ -156,6 +165,8 @@ export class NetworkManager {
     });
 
     s.on(S2C.SELF_STATE, (data) => this.tickDecoder.setSelf(this.selfId, data));
+    // Vida y cargador de quien se ve de cerca (uno mismo, el bando y los rivales cercanos): el resto llega sin ellos
+    s.on(S2C.NEAR_STATE, (data) => this.tickDecoder.setNear(data));
 
     // De vuelta en la partida tras un corte, con el mismo jugador y el mundo como está ahora
     s.on(S2C.RESUMED, (data) => {
@@ -308,7 +319,7 @@ export class NetworkManager {
       const shooterEntry = this.remotePlayers.get(data.shooterId);
       if (shooterEntry && !data.droneId) { // (la torreta de un dron no mueve el arma de quien lo maneja)
         // (los explosivos no llegan como disparo: su gesto va por PLAYER_THREW)
-        if (data.weapon !== 'throwable') shooterEntry.avatar.triggerFireEffect(Boolean(data.suppressed));
+        if (data.weapon !== 'throwable') shooterEntry.avatar.triggerFireEffect(Boolean(data.suppressed), data.combo);
       }
       this.callbacks.onShotFired?.(data);
     });
@@ -321,11 +332,14 @@ export class NetworkManager {
     s.on(S2C.PLAYER_DAMAGED, (data) => {
       const targetEntry = this.remotePlayers.get(data.targetId);
       if (targetEntry) {
-        targetEntry.hp = data.hp;
+        // (sin vida en el aviso: el golpe fue a alguien que no se ve de cerca; se queda la última conocida)
+        if (data.hp !== undefined) targetEntry.hp = data.hp;
         targetEntry.maxHp = data.maxHp || 100;
         targetEntry.avatar.setHealth(targetEntry.hp, targetEntry.maxHp);
         targetEntry.avatar.triggerDamageFlash();
         targetEntry.avatar.triggerHitReaction?.(Boolean(data.isHeadshot));
+        // (si este golpe lo mata, cae según de dónde vino: soldierClips.js deathNodeFor)
+        if (data.from) targetEntry.avatar.setDeathHit?.(data.from.x, data.from.z, Boolean(data.isHeadshot));
       }
       this.callbacks.onPlayerDamaged?.(data);
     });
@@ -394,6 +408,13 @@ export class NetworkManager {
     });
 
     // Alguien lanzó o colocó un explosivo (tarea 17): su avatar se agacha a colocar (Claymore, C4 apretado) o lanza
+    // Arma blanca lanzada (shared/melee.js): su dueño hace el gesto y el arma vuela (world/thrownBlades.js)
+    s.on(S2C.MELEE_THROWN, (data) => {
+      this.remotePlayers.get(data?.playerId)?.avatar.triggerThrow?.('blade');
+      this.callbacks.onMeleeThrown?.(data);
+    });
+    s.on(S2C.MELEE_LANDED, (data) => this.callbacks.onMeleeLanded?.(data));
+
     s.on(S2C.PLAYER_THREW, (data) => {
       const e = this.remotePlayers.get(data?.playerId);
       const cfg = EXPLOSIVES[data?.type];
@@ -745,6 +766,9 @@ export class NetworkManager {
         entry.yaw = _sample.yaw;
         entry.avatar.root.position.set(_sample.x, _sample.y, _sample.z);
         horizSpeed = Math.hypot(_sample.vx || 0, _sample.vz || 0);
+        // (la postura de impacto depende de hacia dónde avanza: shared/hitbox.js moveDirKey)
+        entry.vx = _sample.vx || 0;
+        entry.vz = _sample.vz || 0;
         sampleVy = _sample.vy || 0;
         // Dentro de la Luna del Río la velocidad sale de la cabina, no de sus piernas: sin esto andaba en el sitio al girar la rueda
         const ride = worldInstance?.maleconState?.riders?.[id];
@@ -1063,13 +1087,38 @@ export class NetworkManager {
     // Ya dentro (cambio de apodo): la ficha se guarda para cuando haga falta
     const token = this._joined ? null : this.resume.get();
     if (token) this._resuming = true;
-    this.socket.emit(C2S.JOIN_LOBBY, token ? { name, resume: token } : { name });
+    const account = accountToken();
+    this.socket.emit(C2S.JOIN_LOBBY, { name, ...(token && { resume: token }), ...(account && { account }) });
   }
 
-  /** Lo privado del propio jugador (SELF_STATE), en su fila de una lista completa de jugadores. */
+  /** Migración de la cuenta: lo guardado en este navegador, una sola vez (cuando ACCOUNT trae needsImport). */
+  sendAccountImport(data) {
+    this.socket.emit(C2S.ACCOUNT_IMPORT, data);
+  }
+
+  /** Pide un código de recuperación nuevo para la cuenta (llega en onAccountRecovery). */
+  sendRecoveryNew() {
+    if (this.selfId) this.socket.emit(C2S.ACCOUNT_RECOVERY_NEW);
+  }
+
+  /** Usar en este navegador la cuenta de ese código (si vale, llega onAccount con recovered). */
+  sendRecover(code) {
+    if (this.selfId) this.socket.emit(C2S.ACCOUNT_RECOVER, { code });
+  }
+
+  /** El jugador ya vio las novedades hasta esta entrada. */
+  sendNewsSeen(id) {
+    if (this.selfId) this.socket.emit(C2S.ACCOUNT_NEWS_SEEN, { id });
+  }
+
+  /**
+   * Lo privado del propio jugador (SELF_STATE) en su fila de una lista completa de jugadores, y la vida y el cargador
+   * de quien se ve de cerca (NEAR_STATE) en la de cada uno.
+   */
   mergeSelf(players) {
     const me = players?.[this.selfId];
     if (me && this.tickDecoder.self) Object.assign(me, this.tickDecoder.self);
+    for (const id in players) this.tickDecoder.applyNear(id, players[id]);
   }
 
   /** Faltan datos para reconstruir el world_tick (reconexión): se pide completo, como mucho una vez por segundo. */
@@ -1215,6 +1264,16 @@ export class NetworkManager {
   /** Suelta el arma en la mano (queda en el suelo para que la recoja otro). */
   dropWeapon() {
     this.socket.emit(C2S.PLAYER_DROP_WEAPON);
+  }
+
+  /** Arma blanca guardada (puños) o en la mano; el servidor comprueba que haya qué sacar. */
+  setMeleeHands(hands) {
+    this.socket.emit(C2S.PLAYER_MELEE_HANDS, { hands: hands === true });
+  }
+
+  /** Lanza el arma blanca de la mano hacia `dir` (la mira). */
+  throwMelee(dir) {
+    this.socket.emit(C2S.PLAYER_THROW_MELEE, { dir });
   }
 
   requestSwitchWeapon(weapon) {

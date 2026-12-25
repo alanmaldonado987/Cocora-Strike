@@ -118,6 +118,14 @@ export function buildProps(ctx) {
     plantains: []
   };
 
+  // Entradas de los puentes: 20 m de camino sin árboles ni rocas a cada lado, para que pasen los carros
+  for (const br of bridges) {
+    for (let d = br.totalHalf + 5; d <= br.totalHalf + 20; d += 2.5) {
+      exclusion.register(br.x - d, br.z, 2.6);
+      exclusion.register(br.x + d, br.z, 2.6);
+    }
+  }
+
   // Rocas alrededor del cráter de explosión (trinchera natural) y cantos rodados / peñascos erosionados en río y laguna
   const craterColors = ['#57534e', '#65605b', '#4d5359'];
   for (let i = 0; i < 10; i++) {

@@ -4,6 +4,7 @@
 
 import { PLAYER_STATE, MOVE_MODE, SWIM_CONFIG } from '../../../shared/config.js';
 import { VAULT_DURATION } from '../../../shared/physics/vault.js';
+import { LOCO8_CLIPS } from './loco8.data.js';
 import { PARKOUR_CLIPS, PARKOUR_CLIP_DURATION, LANDING_CLIP, LANDING_TRIM, COVER_WALL_MIRROR_CLIP } from './parkourClips.js';
 import { airBlend, isTakeoff, FALL_GRACE_S, LAND_CLIP_MAX_SPEED } from './jumpPhases.js';
 
@@ -19,6 +20,8 @@ export const SOLDIER_CLIPS = Object.freeze({
   slide: 'slide_light',
   punchLeft: 'Left_Jab_from_Guard',
   punchRight: 'Right_Jab_from_Guard',
+  // Derechazo con preparación: el remate de la cadena a puños (shared/melee.js)
+  punchHeavy: 'Boxing_Guard_Prep_Straight_Punch',
   aim: 'Rifle_Aim_Turn_Right',
   // Armas (soldier_weapons.anim.glb, generados con Meshy: tools/build_weapon_anims.mjs)
   macheteSlash: 'machete_slash',
@@ -47,11 +50,25 @@ export const SOLDIER_CLIPS = Object.freeze({
   coverWall: PARKOUR_CLIPS.coverWall,
   coverWallMirror: COVER_WALL_MIRROR_CLIP,
   // Aterrizaje tras una caída (final del salto de Meshy: rodillas que amortiguan)
-  land: LANDING_CLIP
+  land: LANDING_CLIP,
+  // Caminar, trotar y esprintar de la Universal Animation Library (soldier_loco.anim.glb, tools/build_ual_anims.mjs
+  // --loco). Opcionales: con los tres, el árbol de locomoción usa estos en vez de walk, run y sprint (LOCO_GAITS.ual)
+  locoWalk: 'ual_walk',
+  locoJog: 'ual_jog',
+  locoSprint: 'ual_sprint',
+  // Muertes según de dónde viene el tiro (soldier_loco8.anim.glb, paquete de Mixamo; deathNodeFor). Opcionales: sin
+  // ellas, el clip dead de siempre. deathLeft no viene en el paquete: es el espejo de deathRight (DERIVED_CLIPS)
+  deathFront: 'mx_death_front',
+  deathBack: 'mx_death_back',
+  deathRight: 'mx_death_right',
+  deathLeft: 'mx_death_left',
+  deathHeadFront: 'mx_death_head_front',
+  deathHeadBack: 'mx_death_head_back',
+  deathCrouchHead: 'mx_death_crouch_head'
 });
 
 /** Clips que no vienen en ningún .glb: se hacen al cargar a partir de otros (parkourClips.js). */
-export const DERIVED_CLIPS = Object.freeze(new Set([SOLDIER_CLIPS.land, SOLDIER_CLIPS.coverWallMirror]));
+export const DERIVED_CLIPS = Object.freeze(new Set([SOLDIER_CLIPS.land, SOLDIER_CLIPS.coverWallMirror, SOLDIER_CLIPS.deathLeft]));
 
 /** Velocidades (m/s) a las que los clips de caminar/correr/agachado se ven a ritmo 1:1. */
 const WALK_CLIP_SPEED = 1.6;
@@ -86,8 +103,48 @@ export const SOLDIER_NODES = Object.freeze({
   coverWallMirror: 'coverWallMirror',
   land: 'land',
   // En el aire tras el despegue: poses del salto de Meshy mezcladas por la velocidad vertical (jumpPhases.js)
-  air: 'air'
+  air: 'air',
+  // Muertes según de dónde viene el tiro (opcionales; sin su clip, dead). El clip elegido sigue siendo SOLDIER_CLIPS.dead
+  // para el resto del avatar: solo cambia el nodo
+  deadFront: 'deadFront',
+  deadBack: 'deadBack',
+  deadRight: 'deadRight',
+  deadLeft: 'deadLeft',
+  deadHeadFront: 'deadHeadFront',
+  deadHeadBack: 'deadHeadBack',
+  deadCrouchHead: 'deadCrouchHead'
 });
+
+/** Clip de cada nodo de muerte. */
+export const DEATH_NODE_CLIP = Object.freeze({
+  deadFront: SOLDIER_CLIPS.deathFront,
+  deadBack: SOLDIER_CLIPS.deathBack,
+  deadRight: SOLDIER_CLIPS.deathRight,
+  deadLeft: SOLDIER_CLIPS.deathLeft,
+  deadHeadFront: SOLDIER_CLIPS.deathHeadFront,
+  deadHeadBack: SOLDIER_CLIPS.deathHeadBack,
+  deadCrouchHead: SOLDIER_CLIPS.deathCrouchHead
+});
+
+/**
+ * Muerte que toca según de dónde vino el golpe: `rel` es el ángulo (rad) hacia el que quedaba el origen del daño respecto
+ * de la vista del que muere (0 = delante, positivo = a su izquierda). De frente cae hacia atrás, por la espalda hacia
+ * delante y de lado hacia el otro lado; un tiro a la cabeza por delante o por detrás tiene la suya, y agachado y a la
+ * cabeza por delante, otra.
+ * @param {number} rel @param {boolean} head @param {boolean} crouched
+ * @returns {keyof typeof DEATH_NODE_CLIP}
+ */
+export function deathNodeFor(rel, head, crouched) {
+  const a = Math.abs(Math.atan2(Math.sin(rel), Math.cos(rel)));
+  const left = Math.sin(rel) > 0;
+  if (a <= DEATH_FRONT_RAD) return head ? (crouched ? 'deadCrouchHead' : 'deadHeadFront') : 'deadFront';
+  if (a >= Math.PI - DEATH_FRONT_RAD) return head ? 'deadHeadBack' : 'deadBack';
+  return left ? 'deadLeft' : 'deadRight';
+}
+/** Medio ángulo (rad) del sector que cuenta como de frente o por la espalda: 50°. */
+export const DEATH_FRONT_RAD = (50 * Math.PI) / 180;
+/** Un golpe más viejo que esto (ms) ya no decide la muerte (caída, tormenta o ahogo después de un tiro). */
+export const DEATH_HIT_MAX_AGE_MS = 1500;
 /**
  * Nadar avanzando: brazada (un ciclo de 1,33 s) a ritmo 1 a la velocidad normal de nado y más rápida al apurar; por
  * debajo de SWIM_FWD_MIN_SPEED (o con SWIM_IDLE) flota de pie con Swim_Idle.
@@ -116,6 +173,103 @@ export const CROUCH_HOLD_AT_S = 0.35;
 export const LOCO_ANCHORS = Object.freeze({ idle: 0, walk: WALK_CLIP_SPEED, run: RUN_CLIP_SPEED, sprint: SPRINT_CLIP_SPEED });
 export const CROUCH_ANCHORS = Object.freeze({ hold: 0, walk: CROUCH_CLIP_SPEED });
 
+/**
+ * Zancada de cada juego de clips de locomoción: la velocidad (m/s) a la que cada clip pisa sin patinar y lo que dura su
+ * ciclo (s). El grafo (soldierAnimGraph.js) elige el juego según los clips que cargaron y saca de él las anclas y el ritmo.
+ * - legacy: caminar y correr de Meshy y su sprint. Sus zancadas son de trote: a 5,5 m/s el pie apoyado patina un 62 %.
+ * - ual: caminar, trotar y esprintar de la Universal Animation Library. Velocidades medidas con tools/medir_patinaje.mjs
+ *   --pisada en el cuerpo del juego (en la librería: 0,97, 5,36 y 8,25 m/s).
+ */
+export const LOCO_GAITS = Object.freeze({
+  legacy: Object.freeze({
+    walk: Object.freeze({ speed: WALK_CLIP_SPEED, cycle: WALK_CLIP_CYCLE }),
+    run: Object.freeze({ speed: RUN_CLIP_SPEED, cycle: RUN_CLIP_CYCLE }),
+    sprint: Object.freeze({ speed: SPRINT_CLIP_SPEED, cycle: SPRINT_CLIP_CYCLE })
+  }),
+  ual: Object.freeze({
+    walk: Object.freeze({ speed: 0.97, cycle: 1.333 }),
+    run: Object.freeze({ speed: 5.36, cycle: 0.933 }),
+    sprint: Object.freeze({ speed: 8.25, cycle: 0.667 })
+  })
+});
+
+/**
+ * Locomoción en 8 direcciones (soldier_loco8.anim.glb, paquete «Rifle 8-Way Locomotion Pack» de Mixamo; velocidades en
+ * loco8.data.js, generado por tools/build_mixamo_loco.mjs): caminar, correr y esprintar con fusil al frente, atrás, a los
+ * lados y en diagonal. Con los 24 clips el grafo mezcla por dirección y velocidad (PolarBlendTree) y las piernas ya no
+ * se giran hacia el avance. LOCO8_DIRS: [clave, grados hacia la izquierda desde el frente].
+ */
+export const LOCO8_DIRS = Object.freeze([['f', 0], ['fl', 45], ['l', 90], ['bl', 135], ['b', 180], ['br', -135], ['r', -90], ['fr', -45]]);
+export const LOCO8_GAIT_KEYS = Object.freeze(['walk', 'run', 'sprint']);
+export const loco8ClipName = (gait, dir) => `mx_${gait}_${dir}`;
+export const hasLoco8 = (clips) => LOCO8_GAIT_KEYS.every((g) => LOCO8_DIRS.every(([d]) => clips.has(loco8ClipName(g, d))));
+/**
+ * Talla del cuerpo del juego respecto al personaje del paquete: sus clips avanzan esa parte de lo medido en el archivo
+ * (clipRetarget.js escala la cadera con la altura de cada cuerpo). Ajustada con tools/medir_patinaje.mjs.
+ */
+export const LOCO8_SCALE = 0.86;
+const loco8Ring = (g) => Object.freeze({ speed: LOCO8_CLIPS[g].f.speed * LOCO8_SCALE, cycle: LOCO8_CLIPS[g].f.cycle });
+/**
+ * Agachado en 8 direcciones (mismo paquete): un clip de caminar agachado por dirección. El centro de la mezcla es el
+ * reposo agachado de siempre (CROUCH_HOLD_CLIP): el del paquete es una rodilla en tierra, 20 cm más bajo, y cambiaría la
+ * altura de la cabeza al parar. LOCO8_CROUCH_SPEED: velocidad (m/s) a la que esos clips pisan sin patinar.
+ */
+export const hasCrouch8 = (clips) => LOCO8_DIRS.every(([d]) => LOCO8_CROUCH_SKIP.has(d) || clips.has(loco8ClipName('crouch', d)));
+/** Talla para los clips de agachado (como LOCO8_SCALE; agachado la zancada escala distinto). */
+export const LOCO8_CROUCH_SCALE = 0.86;
+export const LOCO8_CROUCH_SPEED = (LOCO8_CLIPS.crouch?.f.speed ?? 2.05) * LOCO8_CROUCH_SCALE;
+/**
+ * Peso del caminar agachado frente al reposo agachado (0..1). Entra del todo en cuanto se anda (0,6 m/s) y la
+ * velocidad la da el ritmo (crouch8Rate): mezclados a media velocidad los pies se arrastraban.
+ */
+export const crouch8Radius = (speed) => Math.max(0, Math.min(1, speed / 0.6));
+
+/**
+ * Costuras del paquete (rad): entre frente-izquierda e izquierda, y entre atrás-derecha y derecha, los clips pasan de
+ * pisar hacia delante a pisar hacia atrás. Mezclados entre sí los pasos se anulan (medido: el pie patina un 80 %), así
+ * que dentro de una costura la dirección se lleva al clip más cercano.
+ */
+export const LOCO8_SEAMS = Object.freeze([[Math.PI / 4, Math.PI / 2], [(-3 * Math.PI) / 4, -Math.PI / 2]]);
+/** Margen (rad) alrededor del centro de una costura en el que se conserva el lado anterior (que no parpadee). */
+const SEAM_HOLD = 0.07;
+
+/**
+ * Dirección de avance (rad, de -π a π) llevada fuera de las costuras. `prev`: la que devolvió la vez anterior.
+ * @param {number} az @param {number} [prev]
+ */
+export function loco8SnapAzimuth(az, prev = NaN) {
+  for (const [a, b] of LOCO8_SEAMS) {
+    if (!(az > a && az < b)) continue;
+    const mid = (a + b) / 2;
+    if (Math.abs(az - mid) < SEAM_HOLD && (prev === a || prev === b)) return prev;
+    return az < mid ? a : b;
+  }
+  return az;
+}
+
+/**
+ * Clips de agachado que no entran en la mezcla: el de frente-derecha patina un 20 % y la mezcla de frente y derecha, un
+ * 5 % (el de frente-izquierda patina más, pero cae junto a una costura y no tiene sustituto).
+ */
+export const LOCO8_CROUCH_SKIP = Object.freeze(new Set(['fr']));
+
+/** Zancada del paquete (como LOCO_GAITS): las 8 direcciones de cada marcha van a la misma velocidad. */
+export const LOCO8_GAIT = Object.freeze({ walk: loco8Ring('walk'), run: loco8Ring('run'), sprint: loco8Ring('sprint') });
+
+/**
+ * Anillo de la mezcla polar para una velocidad: 0 quieto, 1 caminar, 2 correr y 3 esprintar; entre medias, la parte que
+ * toca de cada uno. Por encima del esprint se queda en 3 (el ritmo hace el resto, gaitRate).
+ */
+export function loco8Radius(speed, gait = LOCO8_GAIT) {
+  if (!(speed > 0)) return 0;
+  const rings = [0, gait.walk.speed, gait.run.speed, gait.sprint.speed];
+  for (let i = 1; i < rings.length; i++) if (speed <= rings[i]) return i - 1 + (speed - rings[i - 1]) / (rings[i] - rings[i - 1]);
+  return 3;
+}
+
+/** ¿Están los tres clips de locomoción de la librería? (con ellos el grafo usa LOCO_GAITS.ual). */
+export const hasUalLoco = (clips) => clips.has(SOLDIER_CLIPS.locoWalk) && clips.has(SOLDIER_CLIPS.locoJog) && clips.has(SOLDIER_CLIPS.locoSprint);
+
 const NODE_OF_CLIP = Object.freeze({
   [SOLDIER_CLIPS.idle]: SOLDIER_NODES.loco,
   [SOLDIER_CLIPS.walk]: SOLDIER_NODES.loco,
@@ -134,19 +288,27 @@ const BLEND_OF_CLIP = Object.freeze({ [SOLDIER_CLIPS.walk]: WALK_CLIP_SPEED, [SO
  * (SyncGroup) con un ciclo y una zancada que son la mezcla de ambos; el ritmo es velocidad / (zancada / ciclo).
  */
 export function locomotionRate(speed, walkCycle = WALK_CLIP_CYCLE, runCycle = RUN_CLIP_CYCLE, sprintCycle = SPRINT_CLIP_CYCLE) {
+  return gaitRate(
+    { walk: { speed: WALK_CLIP_SPEED, cycle: walkCycle }, run: { speed: RUN_CLIP_SPEED, cycle: runCycle }, sprint: { speed: SPRINT_CLIP_SPEED, cycle: sprintCycle } },
+    speed
+  );
+}
+
+/**
+ * Lo mismo para un juego de clips (LOCO_GAITS): ritmo del árbol a esa velocidad.
+ * @param {{ walk: { speed: number, cycle: number }, run: { speed: number, cycle: number }, sprint: { speed: number, cycle: number } }} gait
+ * @param {number} speed
+ */
+export function gaitRate(gait, speed) {
+  const { walk, run, sprint } = gait;
   if (!(speed > 0.05)) return 1;
-  if (speed <= WALK_CLIP_SPEED) return clampRate(speed / WALK_CLIP_SPEED);
-  // Entre correr y el sprint de Meshy, igual que entre caminar y correr
-  if (speed >= SPRINT_CLIP_SPEED) return clampRate(speed / SPRINT_CLIP_SPEED);
-  if (speed >= RUN_CLIP_SPEED) {
-    const t = (speed - RUN_CLIP_SPEED) / (SPRINT_CLIP_SPEED - RUN_CLIP_SPEED);
-    const cycle = (1 - t) * runCycle + t * sprintCycle;
-    const stride = (1 - t) * RUN_CLIP_SPEED * runCycle + t * SPRINT_CLIP_SPEED * sprintCycle;
-    return clampRate((speed * cycle) / stride);
-  }
-  const t = (speed - WALK_CLIP_SPEED) / (RUN_CLIP_SPEED - WALK_CLIP_SPEED);
-  const cycle = (1 - t) * walkCycle + t * runCycle;
-  const stride = (1 - t) * WALK_CLIP_SPEED * walkCycle + t * RUN_CLIP_SPEED * runCycle;
+  if (speed <= walk.speed) return clampRate(speed / walk.speed);
+  // Entre correr y esprintar, igual que entre caminar y correr
+  if (speed >= sprint.speed) return clampRate(speed / sprint.speed);
+  const [a, b] = speed >= run.speed ? [run, sprint] : [walk, run];
+  const t = (speed - a.speed) / (b.speed - a.speed);
+  const cycle = (1 - t) * a.cycle + t * b.cycle;
+  const stride = (1 - t) * a.speed * a.cycle + t * b.speed * b.cycle;
   return clampRate((speed * cycle) / stride);
 }
 
@@ -156,13 +318,21 @@ export function locomotionRate(speed, walkCycle = WALK_CLIP_CYCLE, runCycle = RU
  * ciclo, no los 4,1 m de correr).
  */
 export function gaitStride(speed, walkCycle = WALK_CLIP_CYCLE, runCycle = RUN_CLIP_CYCLE, sprintCycle = SPRINT_CLIP_CYCLE) {
-  const walk = WALK_CLIP_SPEED * walkCycle;
-  const run = RUN_CLIP_SPEED * runCycle;
-  const sprint = SPRINT_CLIP_SPEED * sprintCycle;
-  if (!(speed > WALK_CLIP_SPEED)) return walk;
-  if (speed >= SPRINT_CLIP_SPEED) return sprint;
-  if (speed >= RUN_CLIP_SPEED) return run + ((speed - RUN_CLIP_SPEED) / (SPRINT_CLIP_SPEED - RUN_CLIP_SPEED)) * (sprint - run);
-  return walk + ((speed - WALK_CLIP_SPEED) / (RUN_CLIP_SPEED - WALK_CLIP_SPEED)) * (run - walk);
+  return gaitStrideOf(
+    { walk: { speed: WALK_CLIP_SPEED, cycle: walkCycle }, run: { speed: RUN_CLIP_SPEED, cycle: runCycle }, sprint: { speed: SPRINT_CLIP_SPEED, cycle: sprintCycle } },
+    speed
+  );
+}
+
+/** Lo mismo para un juego de clips (LOCO_GAITS). */
+export function gaitStrideOf(gait, speed) {
+  const walk = gait.walk.speed * gait.walk.cycle;
+  const run = gait.run.speed * gait.run.cycle;
+  const sprint = gait.sprint.speed * gait.sprint.cycle;
+  if (!(speed > gait.walk.speed)) return walk;
+  if (speed >= gait.sprint.speed) return sprint;
+  if (speed >= gait.run.speed) return run + ((speed - gait.run.speed) / (gait.sprint.speed - gait.run.speed)) * (sprint - run);
+  return walk + ((speed - gait.walk.speed) / (gait.run.speed - gait.walk.speed)) * (run - walk);
 }
 
 /** Lo que dura el aterrizaje en el juego (s) si no se dice otra cosa (jumpPhases.js lo alarga en las caídas fuertes). */
@@ -203,6 +373,8 @@ const VAULT_NODE = Object.freeze({
  */
 export const CROUCH_RATE_MAX = 2.6;
 const clampCrouchRate = (v) => Math.max(0.55, Math.min(CROUCH_RATE_MAX, v));
+/** Ritmo del agachado en 8 direcciones a esa velocidad (el juego va agachado a 3,4 m/s: casi el doble que los clips). */
+export const crouch8Rate = (speed) => (speed > 0.05 ? clampCrouchRate(speed / LOCO8_CROUCH_SPEED) : 1);
 
 /** Locomoción en suelo: un solo nodo (idle-caminar-correr) mezclado por la velocidad real, no por el modo. */
 function loco(out, clip, timeScale, speed, aim) {
@@ -222,11 +394,16 @@ function loco(out, clip, timeScale, speed, aim) {
  * - deployed: arrodillado junto a un arma emplazada (mortero, tatuco).
  * Salto (jumpPhases.js): airT = s en el aire, vy = velocidad vertical (m/s), landSeconds = lo que dura el clip de amortiguar.
  */
-export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCrouching = false, horizSpeed = null, armed = false, idleLook = false, coverLow = false, coverWall = false, coverWallMirror = false, landing = false, airT = 0, vy = 0, landSeconds = 0 } = {}) {
+export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCrouching = false, horizSpeed = null, armed = false, idleLook = false, coverLow = false, coverWall = false, coverWallMirror = false, landing = false, airT = 0, vy = 0, landSeconds = 0, deathNode = null } = {}) {
   const speed = horizSpeed ?? 0;
   const aim = armed ? 1 : 0;
 
-  if (state === PLAYER_STATE.DEAD) return set(out, SOLDIER_CLIPS.dead, 1, false);
+  if (state === PLAYER_STATE.DEAD) {
+    set(out, SOLDIER_CLIPS.dead, 1, false);
+    // (muerte según el tiro: mismo clip para el resto del avatar, otro nodo del grafo)
+    if (deathNode) out.node = deathNode;
+    return out;
+  }
   if (state === PLAYER_STATE.PLANE) {
     if (moveMode === MOVE_MODE.WALK_CABIN) return set(out, SOLDIER_CLIPS.walk, 1.1);
     if (moveMode === MOVE_MODE.RAMP_JUMP) {

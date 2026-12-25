@@ -158,7 +158,8 @@ async function startServer() {
   }
   log(`Iniciando en el puerto ${s.port} (${s.access === 'local' ? 'solo este equipo' : 'red local e Internet'})…`);
   const proc = utilityProcess.fork(path.join(ROOT, 'server', 'index.js'), [], {
-    env: { ...process.env, ...serverEnv(s) },
+    // DATA_DIR: las cuentas (server/accounts.js) van junto a los ajustes; la carpeta del programa no se puede escribir
+    env: { DATA_DIR: userData, ...process.env, ...serverEnv(s) },
     stdio: 'pipe',
     serviceName: 'Cocora Strike - servidor'
   });

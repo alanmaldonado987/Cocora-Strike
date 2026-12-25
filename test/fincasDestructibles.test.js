@@ -140,6 +140,15 @@ test('las balas no dañan la estructura de una casa (solo agujeros); las explosi
   // Lo que estaba en la casa se rompe con ella
   for (const id of h.windowIds) assert.ok(room.windowsById.get(id).broken, `${id} sigue entero en una casa derrumbada`);
   for (const id of h.doorIds) assert.ok(room.doorsById.get(id).destroyed, `${id} sigue en pie en una casa derrumbada`);
+  // La base (piso y zócalo) no se destruye: queda con colisión, a la altura del piso, y nada más sigue en pie
+  const own = map.colliders.allColliders.filter((c) => c.tag === 'house_chunk' && c.meta?.house === h.id);
+  const left = own.filter((c) => c.enabled !== false);
+  assert.ok(left.length > 0 && left.every((c) => c.meta.base), 'solo queda la base');
+  const floorTop = Math.max(...left.map((c) => c.maxY));
+  const t = DH_TYPES[h.key];
+  assert.ok(floorTop >= h.y + t.floorY && floorTop < h.y + t.floorY + 0.16, `piso a ${(floorTop - h.y).toFixed(2)} m`);
+  const area = left.filter((c) => c.maxY === floorTop).reduce((s, c) => s + (c.maxX - c.minX) * (c.maxZ - c.minZ), 0);
+  assert.ok(area > t.dims[0] * t.dims[2] * 0.4, `piso de ${area.toFixed(0)} m²`);
 });
 
 test('ventanas de las casas: vidrio y contraventanas por vano, se abren con E y se rompen cada una por su lado', () => {

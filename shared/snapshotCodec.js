@@ -45,15 +45,27 @@ export const WILDLIFE_INTEREST_RADIUS = 140;
 
 /** Campos que cambian casi en cada tick. */
 export const PLAYER_HOT_FIELDS = Object.freeze([
-  'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'state', 'moveMode', 'alive', 'hp', 'onGround', 'animWalk',
-  'isSliding', 'isCrouching', 'isSwimming', 'equipped', 'mag', 'lastSeq', 'cabinProgress', 'reloading',
+  'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'state', 'moveMode', 'alive', 'onGround', 'animWalk',
+  'isSliding', 'isCrouching', 'isSwimming', 'equipped', 'lastSeq', 'cabinProgress', 'reloading',
   'isHealing', 'breath', 'kills', 'ads', 'cover'
 ]);
+/**
+ * Lo que cada jugador recibe solo de quien tiene cerca: vida, cargador, chaleco y escudo. No va en el world_tick (igual para toda la
+ * sala) sino en S2C.NEAR_STATE, a cada uno lo suyo: él mismo, su bando, los rivales a menos de NEAR_STATE_RADIUS y,
+ * si está muerto u observa, todos. Así el navegador no conoce la vida de un rival que no puede ver de cerca.
+ */
+export const PLAYER_NEAR_FIELDS = Object.freeze(['hp', 'mag', 'armor', 'shield']);
+/**
+ * Radio (m) dentro del que se recibe la vida y el cargador de un rival. Mayor que la distancia a la que se ve su
+ * placa (OVERHEAD_PLATE_MAX_DISTANCE, 25 m desde la cámara), con margen para la cámara en tercera persona.
+ */
+export const NEAR_STATE_RADIUS = 40;
 /** Campos que cambian rara vez (se envían al cambiar o en fotograma clave). */
 export const PLAYER_COLD_FIELDS = Object.freeze([
   'name', 'isBot', 'colorIdx', 'seatIndex', 'maxHp', 'jumpAltitude', 'reserveAmmo', 'medkits', 'bandages',
   'healingItem', 'unlockedWeapons', 'weaponSkins', 'throwables', 'character', 'team', 'parachute', 'reviving',
-  'vehicleId', 'seat', 'armor', 'shield', 'emote', 'drone', 'healEnd', 'downed'
+  // (shield, para toda la sala, solo dice si lleva escudo: SHIELD_MAX o 0; lo que le queda va en PLAYER_NEAR_FIELDS)
+  'vehicleId', 'seat', 'shield', 'emote', 'drone', 'healEnd', 'downed'
 ]);
 /** Campos fríos que son objetos: se comparan por su JSON y, si no cambian, el cliente conserva el mismo objeto. */
 const COLD_ALL = 2 ** PLAYER_COLD_FIELDS.length - 1;
@@ -383,6 +395,8 @@ export class WorldTickDecoder {
     this.self = null;
     /** @type {string | null} */
     this.selfId = null;
+    /** @type {Record<string, any[]> | null} vida y cargador de quien se ve de cerca (S2C.NEAR_STATE) */
+    this.near = null;
   }
 
   /**
@@ -393,6 +407,23 @@ export class WorldTickDecoder {
   setSelf(selfId, state) {
     this.selfId = selfId;
     this.self = state;
+  }
+
+  /**
+   * Vida y cargador de quien este jugador puede ver de cerca (S2C.NEAR_STATE): { id: [hp, mag] }. La lista llega
+   * entera cada vez que cambia; quien no está en ella queda sin esos campos.
+   * @param {Record<string, any[]> | null} near
+   */
+  setNear(near) {
+    this.near = near || null;
+  }
+
+  /** Pone la vida y el cargador conocidos en la fila de un jugador (o en cada una de una lista completa). */
+  applyNear(id, p) {
+    const n = this.near?.[id];
+    if (!n || !p) return p;
+    for (let i = 0; i < PLAYER_NEAR_FIELDS.length; i++) p[PLAYER_NEAR_FIELDS[i]] = n[i];
+    return p;
   }
 
   /** Siembra la caché con la lista completa de jugadores de game_started / joined_midgame. */
@@ -428,7 +459,7 @@ export class WorldTickDecoder {
       }
       const p = Object.assign({ id }, c);
       if (id === this.selfId && this.self) Object.assign(p, this.self);
-      players[id] = unpackFields(msg.p[id], PLAYER_HOT_FIELDS, p);
+      players[id] = this.applyNear(id, unpackFields(msg.p[id], PLAYER_HOT_FIELDS, p));
     }
 
     if (msg.plc !== undefined) this.planeCold = msg.plc;

@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { destroyContainers, resetContainers } from '/shared/map/containers.js';
+import { computeContainersHdBounds, createContainersHd, placeContainerHd, updateContainersHd } from './containersHd.js';
 
 /** Aceleración de la caída (m/s²): la de los jugadores, para que quien va encima baje a la par. */
 const FALL_G = 22;
@@ -29,8 +30,9 @@ const brandOf = (model) => model.split('_')[1];
  * @param {THREE.Group} group
  * @param {any} map
  * @param {Map<string, { geometry: THREE.BufferGeometry, material: THREE.Material, matrix: THREE.Matrix4 }[]>} meshes por modelo
+ * @param {number} [hdDistance] > 0: con el modelo detallado hasta esa distancia (containersHd.js)
  */
-export function buildContainerMeshes(group, map, meshes) {
+export function buildContainerMeshes(group, map, meshes, hdDistance = 0) {
   const byModel = new Map();
   for (const c of map.containers) {
     if (!byModel.has(c.model)) byModel.set(c.model, []);
@@ -38,9 +40,12 @@ export function buildContainerMeshes(group, map, meshes) {
   }
   /** @type {{ mesh: THREE.InstancedMesh, index: number, local: THREE.Matrix4 }[][]} por id */
   const slots = map.containers.map(() => []);
-  const all = [];
-  for (const [model, list] of byModel) {
+  const hd = hdDistance > 0 ? createContainersHd(group, byModel, meshes, hdDistance) : null;
+  const all = hd ? hd.all : [];
+  for (const [model, list] of hd ? [] : byModel) {
     for (const part of meshes.get(model) || []) {
+      // Los cerrados se pintan por una cara; la sombra sigue con las dos (con una queda una línea de luz al pie)
+      part.material.shadowSide = THREE.DoubleSide;
       const mesh = new THREE.InstancedMesh(part.geometry, part.material, list.length);
       mesh.name = model;
       mesh.renderOrder = -2; // lo más cercano casi siempre: primero, para no pintar dos veces lo de atrás
@@ -53,9 +58,13 @@ export function buildContainerMeshes(group, map, meshes) {
       group.add(mesh);
     }
   }
-  const view = { slots, meshes: all, falling: [], proxies: buildCameraProxies(group, map) };
+  const view = { slots, meshes: all, hd, falling: [], proxies: buildCameraProxies(group, map) };
   for (const c of map.containers) setInstance(view, c, c.y);
   for (const list of slots) for (const { mesh } of list) mesh.computeBoundingSphere();
+  if (hd) {
+    computeContainersHdBounds(hd);
+    updateContainersHd(hd, null);
+  }
   return view;
 }
 
@@ -82,6 +91,10 @@ function placeProxy(mesh, col) {
 
 /** Dibuja el contenedor con su base a la altura y (o lo esconde si está destruido). */
 function setInstance(view, c, y) {
+  if (view.hd) {
+    placeContainerHd(view.hd, c.id, c.destroyed ? null : _m.compose(_p.set(c.x, y, c.z), _q.setFromAxisAngle(_up, c.yaw), _one));
+    return;
+  }
   for (const { mesh, index, local } of view.slots[c.id]) {
     if (c.destroyed) _m.copy(HIDDEN);
     else _m.compose(_p.set(c.x, y, c.z), _q.setFromAxisAngle(_up, c.yaw), _one).multiply(local);
@@ -135,7 +148,7 @@ export const containersMethods = {
   },
 
   /** Cada fotograma: los que caen y las láminas sueltas. */
-  updateContainers(dt) {
+  updateContainers(dt, viewerPos = null) {
     const view = this.containersView;
     if (view?.falling.length) {
       view.falling = view.falling.filter((f) => {
@@ -148,6 +161,7 @@ export const containersMethods = {
         return !landed;
       });
     }
+    if (view?.hd) updateContainersHd(view.hd, viewerPos);
     const sheets = this.containerSheets;
     if (!sheets?.length) return;
     this.containerSheets = sheets.filter((s) => {

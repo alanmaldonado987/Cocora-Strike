@@ -89,7 +89,8 @@ function intersectRayCylinder3D(ox, oy, oz, dx, dy, dz, cyl, maxDist) {
     if (ty1 > ty2) { const tmp = ty1; ty1 = ty2; ty2 = tmp; }
     if (ty1 > tEnter) tEnter = ty1;
     if (ty2 < tExit) tExit = ty2;
-    if (tEnter > tExit) return -1;
+    // tExit < 0: el cilindro quedó atrás (rayo que sube desde encima de su tapa)
+    if (tEnter > tExit || tExit < 0.001) return -1;
   }
 
   const hitT = Math.max(0.001, tEnter);

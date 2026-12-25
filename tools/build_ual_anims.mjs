@@ -9,6 +9,10 @@
 // clipRetarget.js a partir de ese reposo. La cadera va en metros (el reposo también), sin deriva por el suelo.
 //
 // Uso: node tools/build_ual_anims.mjs <AnimationLibrary_Godot_Standard.glb> [salida]
+//      node tools/build_ual_anims.mjs --loco <UAL1_Standard.glb> [salida]
+//   --loco: caminar, trotar y esprintar (UAL_LOCO_CLIPS) -> soldier_loco.anim.glb. Es la versión 3 de la librería (junio de
+//   2026), con los huesos renombrados (pelvis, spine_01...): el mapa de huesos se elige solo por los nombres del archivo.
+//   Se usa el archivo sin «_RM» (en el sitio); el otro trae el avance en el hueso root y sirve para medir la velocidad.
 //   (el GLB está en «Animation Library[Standard]/Godot» del zip de https://quaternius.com/packs/universalanimationlibrary.html)
 import path from 'node:path';
 import * as THREE from 'three';
@@ -53,6 +57,42 @@ export const UAL_CLIPS = Object.freeze([
   { src: 'Hit_Chest', name: 'ual_hit_chest', loop: false },
   { src: 'Hit_Head', name: 'ual_hit_head', loop: false },
   { src: 'Swim_Fwd_Loop', name: 'ual_swim_fwd', loop: true, hipsY: 1.36 }
+]);
+
+/** Los mismos huesos con los nombres de la versión 3 de la librería (junio de 2026). */
+export const UAL_BONE_MAP_V3 = Object.freeze([
+  ['Hips', 'pelvis', null],
+  ['Spine02', 'spine_01', 'Hips'],
+  ['Spine01', 'spine_02', 'Spine02'],
+  ['Spine', 'spine_03', 'Spine01'],
+  ['neck', 'neck_01', 'Spine'],
+  ['Head', 'Head', 'neck'],
+  ['LeftShoulder', 'clavicle_l', 'Spine'],
+  ['LeftArm', 'upperarm_l', 'LeftShoulder'],
+  ['LeftForeArm', 'lowerarm_l', 'LeftArm'],
+  ['LeftHand', 'hand_l', 'LeftForeArm'],
+  ['RightShoulder', 'clavicle_r', 'Spine'],
+  ['RightArm', 'upperarm_r', 'RightShoulder'],
+  ['RightForeArm', 'lowerarm_r', 'RightArm'],
+  ['RightHand', 'hand_r', 'RightForeArm'],
+  ['LeftUpLeg', 'thigh_l', 'Hips'],
+  ['LeftLeg', 'calf_l', 'LeftUpLeg'],
+  ['LeftFoot', 'foot_l', 'LeftLeg'],
+  ['LeftToeBase', 'ball_l', 'LeftFoot'],
+  ['RightUpLeg', 'thigh_r', 'Hips'],
+  ['RightLeg', 'calf_r', 'RightUpLeg'],
+  ['RightFoot', 'foot_r', 'RightLeg'],
+  ['RightToeBase', 'ball_r', 'RightFoot']
+]);
+
+/**
+ * Locomoción de frente (--loco). Velocidad real de cada clip, medida en el hueso root del archivo «_RM»: caminar 0,97 m/s,
+ * trotar 5,36 y esprintar 8,25 (el juego camina a 5,5 y esprinta a 8,2).
+ */
+export const UAL_LOCO_CLIPS = Object.freeze([
+  { src: 'Walk_Loop', name: 'ual_walk', loop: true },
+  { src: 'Jog_Fwd_Loop', name: 'ual_jog', loop: true },
+  { src: 'Sprint_Loop', name: 'ual_sprint', loop: true }
 ]);
 
 const SAMPLE_FPS = 30;
@@ -110,47 +150,48 @@ function worldPose(roots, channels, t) {
  * Pose de Meshy desde una pose del rig de origen: rotación local de cada hueso (respecto a su padre de Meshy) y
  * posición de la cadera (en el espacio de la armadura, en metros).
  */
-export function meshyPoseFromWorld(world) {
+export function meshyPoseFromWorld(world, map = UAL_BONE_MAP) {
   const rot = new Map();
   const worldQ = new Map();
   const p = new THREE.Vector3();
   const s = new THREE.Vector3();
-  for (const [bone, src] of UAL_BONE_MAP) {
+  for (const [bone, src] of map) {
     const q = new THREE.Quaternion();
     world.get(src).decompose(p, q, s);
     worldQ.set(bone, q);
   }
-  for (const [bone, , parent] of UAL_BONE_MAP) {
+  for (const [bone, , parent] of map) {
     const q = worldQ.get(bone).clone();
     if (parent) q.premultiply(worldQ.get(parent).clone().invert());
     rot.set(bone, q);
   }
-  const hips = new THREE.Vector3().setFromMatrixPosition(world.get('DEF-hips'));
+  const hips = new THREE.Vector3().setFromMatrixPosition(world.get(map[0][1]));
   return { rot, hips };
 }
 
 /** Posición de cada hueso respecto a su padre de Meshy en la pose de reposo (longitudes del esqueleto guardado). */
-function restOffsets(world) {
+function restOffsets(world, map) {
   const out = new Map();
-  for (const [bone, src, parent] of UAL_BONE_MAP) {
+  for (const [bone, src, parent] of map) {
     const pos = new THREE.Vector3().setFromMatrixPosition(world.get(src));
     if (!parent) {
       out.set(bone, pos);
       continue;
     }
-    const parentSrc = UAL_BONE_MAP.find((b) => b[0] === parent)[1];
+    const parentSrc = map.find((b) => b[0] === parent)[1];
     out.set(bone, pos.applyMatrix4(world.get(parentSrc).clone().invert()));
   }
   return out;
 }
 
 async function main() {
-  const [srcPath, outArg] = process.argv.slice(2);
+  const loco = process.argv.includes('--loco');
+  const [srcPath, outArg] = process.argv.slice(2).filter((a) => a !== '--loco');
   if (!srcPath) {
     console.error('Uso: node tools/build_ual_anims.mjs <AnimationLibrary_Godot_Standard.glb> [salida]');
     process.exit(1);
   }
-  const outPath = outArg || path.resolve('client/assets/models/characters/soldier_ual.anim.glb');
+  const outPath = outArg || path.resolve(`client/assets/models/characters/${loco ? 'soldier_loco' : 'soldier_ual'}.anim.glb`);
   const src = await io.read(srcPath);
   const srcRoot = src.getRoot();
   const roots = srcRoot.listScenes()[0].listChildren();
@@ -163,10 +204,11 @@ async function main() {
 
   // Esqueleto en el reposo de la librería (nodos sin piel, como emotes.anim.glb)
   const restWorld = worldPose(roots, new Map(), null);
-  const restPose = meshyPoseFromWorld(restWorld);
-  const offsets = restOffsets(restWorld);
+  const map = restWorld.has('pelvis') ? UAL_BONE_MAP_V3 : UAL_BONE_MAP;
+  const restPose = meshyPoseFromWorld(restWorld, map);
+  const offsets = restOffsets(restWorld, map);
   const nodes = new Map();
-  for (const [bone, , parent] of UAL_BONE_MAP) {
+  for (const [bone, , parent] of map) {
     const n = out.createNode(bone)
       .setTranslation(offsets.get(bone).toArray())
       .setRotation(restPose.rot.get(bone).toArray());
@@ -174,7 +216,7 @@ async function main() {
     nodes.set(bone, n);
   }
 
-  for (const spec of UAL_CLIPS) {
+  for (const spec of loco ? UAL_LOCO_CLIPS : UAL_CLIPS) {
     const anim = srcRoot.listAnimations().find((a) => a.getName() === spec.src);
     if (!anim) throw new Error(`la librería no trae ${spec.src}`);
     const channels = new Map();
@@ -189,13 +231,13 @@ async function main() {
     }
     const n = Math.max(2, Math.round(duration * SAMPLE_FPS) + 1);
     const T = new Float32Array(n);
-    const rotV = new Map(UAL_BONE_MAP.map(([b]) => [b, new Float32Array(n * 4)]));
+    const rotV = new Map(map.map(([b]) => [b, new Float32Array(n * 4)]));
     const hipsV = new Float32Array(n * 3);
     const prev = new Map();
     for (let i = 0; i < n; i++) {
       const t = (duration * i) / (n - 1);
       T[i] = t;
-      const pose = meshyPoseFromWorld(worldPose(roots, channels, t));
+      const pose = meshyPoseFromWorld(worldPose(roots, channels, t), map);
       for (const [bone, q] of pose.rot) {
         // Mismo hemisferio que el fotograma anterior (la interpolación lineal de glTF no da la vuelta larga)
         const p = prev.get(bone);
@@ -225,7 +267,7 @@ async function main() {
         .setInterpolation('LINEAR');
       dst.addSampler(s).addChannel(out.createAnimationChannel().setTargetNode(node).setTargetPath(pathName).setSampler(s));
     };
-    for (const [bone] of UAL_BONE_MAP) add(nodes.get(bone), 'rotation', 'VEC4', rotV.get(bone));
+    for (const [bone] of map) add(nodes.get(bone), 'rotation', 'VEC4', rotV.get(bone));
     add(nodes.get('Hips'), 'translation', 'VEC3', hipsV);
     console.log(spec.name, `${duration.toFixed(2)} s`, spec.loop ? '(bucle)' : '(una vez)');
   }

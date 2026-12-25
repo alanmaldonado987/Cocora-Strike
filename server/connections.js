@@ -11,11 +11,15 @@
 //   RESUME_GRACE_MS; quien vuelve con la ficha recupera su jugador. Vale también si el servidor todavía no notó el corte: el
 //   socket viejo se cierra. Un cierre a propósito (cerrar la pestaña, expulsado) no reanuda.
 // - Los mensajes de la sala (room.io.emit) van solo a quien entró (PLAYERS_ROOM), no a cualquier conexión abierta.
+// - Cuentas (server/accounts.js): quien entra con su código de cuenta recibe sus datos (ACCOUNT) y, la primera vez, sube los
+//   del navegador. El equipamiento, las apariencias y el apodo se guardan al cambiarlos, y las estadísticas al terminar cada
+//   partida. Sin almacén de cuentas (opts.accounts) nada de esto ocurre.
 
 import { randomBytes } from 'node:crypto';
 import { RateLimiter, sanitizers, guardedHandler } from './validation.js';
 import { C2S, S2C } from '../shared/protocol.js';
 import { GAME_PHASE } from '../shared/config.js';
+import { accountKey, wonMatch } from './accounts.js';
 
 /** Sala de Socket.IO con los jugadores que entraron. */
 const PLAYERS_ROOM = 'jugadores';
@@ -26,7 +30,7 @@ export const BLOCKED_WHILE_DOWNED = new Set([
   C2S.PLAYER_JUMP, C2S.PLAYER_SLIDE, C2S.PLAYER_HEAL, C2S.PLAYER_PICKUP, C2S.CRATE_TAKE, C2S.PLAYER_DROP_WEAPON,
   C2S.PLAYER_INTERACT_DOOR, C2S.PLAYER_BREAK_WINDOW, C2S.PLAYER_EMOTE, C2S.TEAM_REVIVE, C2S.VEHICLE_ENTER,
   C2S.VEHICLE_EXIT, C2S.VEHICLE_SEAT, C2S.VEHICLE_FLIP, C2S.DRONE_USE, C2S.DRONE_INPUT, C2S.DRONE_FIRE,
-  C2S.PLAYER_INTERACT_ATTRACTION, C2S.PICK_FRUIT
+  C2S.PLAYER_INTERACT_ATTRACTION, C2S.PICK_FRUIT, C2S.PLAYER_MELEE_HANDS, C2S.PLAYER_THROW_MELEE
 ]);
 
 export const RESUME_GRACE_MS = 60_000;
@@ -37,6 +41,10 @@ export const TOKEN_OVERLAP_MS = 10_000;
 export const DEFAULT_MAX_HUMANS = 24;
 /** Conexiones abiertas de más sobre los jugadores (páginas cargando, reconexiones que aún no soltaron el socket viejo). */
 const SPARE_CONNECTIONS = 16;
+
+/** Códigos de recuperación fallados que se le aceptan a una IP antes de hacerla esperar, y cuánto. */
+export const RECOVER_MAX_FAILS = 8;
+export const RECOVER_LOCK_MS = 10 * 60_000;
 
 /** Motivos de desconexión que son un corte de la red (y no un cierre a propósito). */
 const NETWORK_DROPS = new Set(['transport close', 'transport error', 'ping timeout']);
@@ -110,6 +118,7 @@ export class ResumeTokens {
  * @param {import('socket.io').Server} io
  * @param {import('./gameRoom.js').GameRoom} room
  * @param {{ networkInfo?: () => any, maxHumans?: number, graceMs?: number, graceLobbyMs?: number, tokenOverlapMs?: number,
+ *   accounts?: import('./accounts.js').AccountStore | null, ipOf?: (socket: import('socket.io').Socket) => string,
  *   onJoin?: (socket: import('socket.io').Socket, playerId: string, resumed: boolean) => void,
  *   onLeave?: (socket: import('socket.io').Socket, playerId: string, reason: string, waiting: boolean) => void }} [opts]
  *   onJoin/onLeave: avisos para el registro de entradas y salidas (server/index.js); waiting = corte de red, se le espera
@@ -121,7 +130,9 @@ export function attachConnections(io, room, {
   maxHumans = DEFAULT_MAX_HUMANS,
   graceMs = RESUME_GRACE_MS,
   graceLobbyMs = RESUME_GRACE_LOBBY_MS,
-  tokenOverlapMs = TOKEN_OVERLAP_MS
+  tokenOverlapMs = TOKEN_OVERLAP_MS,
+  accounts = null,
+  ipOf = () => ''
 } = {}) {
   const tokens = new ResumeTokens({ overlapMs: tokenOverlapMs });
   /** @type {Map<string, import('socket.io').Socket>} id de jugador → su socket de ahora */
@@ -129,9 +140,62 @@ export function attachConnections(io, room, {
   /** @type {Map<string, ReturnType<typeof setTimeout>>} jugadores sin conexión, esperando a que vuelvan */
   const away = new Map();
 
+  /** @type {Map<string, string>} id de jugador → llave de su cuenta */
+  const accountOf = new Map();
+  /** @type {Map<string, string>} id de jugador → llave propia de su navegador (la que se enlaza al recuperar otra cuenta) */
+  const browserKeyOf = new Map();
+  /** @type {Map<string, { n: number, until: number }>} IP → códigos de recuperación fallados */
+  const recoverFails = new Map();
+
+  /** Un fallo de la base de datos no saca a nadie de la partida: se anota y se sigue. */
+  const withAccount = (playerId, fn) => {
+    const key = accounts ? accountOf.get(playerId) : undefined;
+    if (!key) return;
+    try {
+      fn(key);
+    } catch (err) {
+      console.error('[cuentas] error con la cuenta de', playerId, err);
+    }
+  };
+  /** Sus datos, solo para él (su sala de Socket.IO es su id). */
+  const sendAccount = (playerId, acc, extra = {}) => {
+    if (!acc) return;
+    const { nombre, stats, loadout, skins, novedades } = acc.data;
+    io.to(playerId).emit(S2C.ACCOUNT, { needsImport: !acc.migrated, data: { nombre, stats, loadout, skins, novedades }, ...extra });
+  };
+  /** El jugador se presenta con su código: se le asocia la cuenta (se crea si no existe) y recibe sus datos. */
+  const openAccount = (socket, playerId, token, name) => {
+    if (!accounts || !token) return;
+    const own = accountKey(token);
+    browserKeyOf.set(playerId, own);
+    try {
+      accountOf.set(playerId, accounts.resolve(own)); // la suya, o la que recuperó con un código
+    } catch (err) {
+      console.error('[cuentas] error abriendo la cuenta de', playerId, err);
+      return;
+    }
+    withAccount(playerId, (key) => sendAccount(playerId, accounts.touch(key, { ip: ipOf(socket), name })));
+  };
+  if (accounts) {
+    // Fin de partida: cada humano del ranking suma su partida (una vez por cuenta, aunque tenga dos pestañas)
+    room.onGameOver = (over) => {
+      const done = new Set();
+      for (const row of over.ranking || []) {
+        if (row.isBot) continue;
+        withAccount(row.id, (key) => {
+          if (done.has(key)) return;
+          done.add(key);
+          sendAccount(row.id, accounts.addMatch(key, { kills: row.kills, won: wonMatch(over, row) }));
+        });
+      }
+    };
+  }
+
   const removePlayer = (playerId) => {
     clearTimeout(away.get(playerId));
     away.delete(playerId);
+    accountOf.delete(playerId);
+    browserKeyOf.delete(playerId);
     socketOf.delete(playerId);
     tokens.revoke(playerId);
     room.removePlayer(playerId);
@@ -207,13 +271,20 @@ export function attachConnections(io, room, {
       if (room.isHost(id)) handler(data);
     });
 
-    on(C2S.JOIN_LOBBY, ({ name, resume: token }) => {
+    on(C2S.JOIN_LOBBY, ({ name, resume: token, account }) => {
       const id = socket.data.playerId;
       if (id && room.players.has(id)) {
         room.addHumanPlayer(socket, name, { playerId: id }); // apodo nuevo: mismo jugador
+        if (accountOf.has(id)) withAccount(id, (key) => accounts.patch(key, { nombre: room.players.get(id).name }));
+        else openAccount(socket, id, account, room.players.get(id).name);
         return;
       }
-      if (token && resume(socket, token)) return;
+      if (token && resume(socket, token)) {
+        // Mismo jugador con otro socket: su cuenta sigue asociada; si el servidor no la tenía, la abre
+        const back = socket.data.playerId;
+        if (!accountOf.has(back)) openAccount(socket, back, account, room.players.get(back)?.name);
+        return;
+      }
       let humans = 0;
       for (const p of room.players.values()) if (!p.isBot) humans++;
       if (humans >= maxHumans) {
@@ -225,7 +296,17 @@ export function attachConnections(io, room, {
       bind(socket, socket.id);
       room.addHumanPlayer(socket, name, { resumeToken: tokens.issue(socket.id) });
       onJoin(socket, socket.id, false);
+      openAccount(socket, socket.id, account, room.players.get(socket.id)?.name);
     });
+    // Cuenta: la migración desde el navegador (solo vale la primera vez) y la última novedad vista
+    play(C2S.ACCOUNT_IMPORT, (id, payload) => withAccount(id, (key) => {
+      accounts.importOnce(key, payload);
+      sendAccount(id, accounts.get(key));
+    }));
+    play(C2S.ACCOUNT_NEWS_SEEN, (id, { id: newsId }) => withAccount(id, (key) => {
+      const acc = accounts.get(key);
+      if (acc && newsId > acc.data.novedades) accounts.patch(key, { novedades: newsId });
+    }));
     // ¿Sigue viva la conexión? (el teléfono al volver de la pantalla bloqueada): solo responde
     socket.on(C2S.ALIVE, (ack) => {
       if (typeof ack === 'function' && limiter.allow(C2S.ALIVE)) ack();
@@ -242,8 +323,40 @@ export function attachConnections(io, room, {
     host(C2S.SET_TEAM_CONFIG, ({ config }) => room.setTeamConfig(config));
     host(C2S.SET_RESURGENCE_CONFIG, ({ config }) => room.setResurgenceConfig(config));
     host(C2S.SET_GUN_GAME_CONFIG, ({ config }) => room.setGunGameConfig(config));
-    play(C2S.SET_WEAPON_SKINS, (id, { skins }) => room.setWeaponSkins(id, skins));
-    play(C2S.SET_LOADOUT, (id, { loadout, level }) => room.setLoadout(id, loadout, level));
+    // Código de recuperación: generar uno (anula el anterior) y canjear uno en este navegador
+    play(C2S.ACCOUNT_RECOVERY_NEW, (id) => withAccount(id, (key) => {
+      const code = accounts.newRecoveryCode(key);
+      if (code) socket.emit(S2C.ACCOUNT_RECOVERY, { code });
+    }));
+    play(C2S.ACCOUNT_RECOVER, (id, { code }) => withAccount(id, () => {
+      const ip = ipOf(socket);
+      const now = Date.now();
+      const fails = recoverFails.get(ip);
+      if (fails && fails.n >= RECOVER_MAX_FAILS && now < fails.until) {
+        socket.emit(S2C.ACCOUNT_RECOVERY, { error: 'wait' });
+        return;
+      }
+      const target = code ? accounts.recover(code, browserKeyOf.get(id)) : null;
+      if (!target) {
+        // Probar códigos al azar no lleva a ninguna parte (16 caracteres), pero tampoco se deja insistir sin freno
+        recoverFails.set(ip, { n: fails && now < fails.until ? fails.n + 1 : 1, until: now + RECOVER_LOCK_MS });
+        socket.emit(S2C.ACCOUNT_RECOVERY, { error: 'invalid' });
+        return;
+      }
+      recoverFails.delete(ip);
+      accountOf.set(id, target);
+      sendAccount(id, accounts.touch(target, { ip }), { recovered: true });
+    }));
+    play(C2S.SET_WEAPON_SKINS, (id, { skins }) => {
+      room.setWeaponSkins(id, skins);
+      // A la cuenta va la elección de la armería (en la práctica se cambian modelos para probarlos: eso no se guarda)
+      const kept = room.players.get(id)?.preferredSkins;
+      if (kept) withAccount(id, (key) => accounts.patch(key, { skins: kept }));
+    });
+    play(C2S.SET_LOADOUT, (id, { loadout, level }) => {
+      room.setLoadout(id, loadout, level);
+      if (loadout) withAccount(id, (key) => accounts.patch(key, { loadout }));
+    });
     play(C2S.PLAYER_SELECT_THROWABLE, (id, { type }) => room.handleSelectThrowable(id, type));
     play(C2S.PLAYER_DETONATE, (id) => room.handleDetonate(id));
     play(C2S.PLAYER_JUMP, (id) => room.handlePlayerJump(id));
@@ -252,6 +365,8 @@ export function attachConnections(io, room, {
     play(C2S.PLAYER_SHOOT, (id, data) => room.handleShoot(id, data));
     play(C2S.PLAYER_RELOAD, (id) => room.handleReload(id));
     play(C2S.PLAYER_SWITCH_WEAPON, (id, { weapon }) => room.handleSwitchWeapon(id, weapon));
+    play(C2S.PLAYER_MELEE_HANDS, (id, { hands }) => room.handleMeleeHands(id, hands));
+    play(C2S.PLAYER_THROW_MELEE, (id, data) => room.handleThrowMelee(id, data));
     play(C2S.PLAYER_HEAL, (id, { itemType }) => room.handleHeal(id, itemType));
     play(C2S.PLAYER_CANCEL_HEAL, (id) => room.handleCancelHeal(id));
     play(C2S.PLAYER_PICKUP, (id, { lootId }) => room.handlePickup(id, lootId));
@@ -324,6 +439,8 @@ export function attachConnections(io, room, {
     awayCount: () => away.size,
     /** Socket de ahora de un jugador (null si está sin conexión): IP y hora de entrada para el panel de administración. */
     socketOf: (playerId) => socketOf.get(playerId) || null,
+    /** ¿Tiene cuenta asociada este jugador? (pruebas y panel) */
+    hasAccount: (playerId) => accountOf.has(playerId),
     dispose() {
       for (const t of away.values()) clearTimeout(t);
       away.clear();

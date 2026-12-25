@@ -113,7 +113,11 @@ export const inputMethods = {
       if (code === 'KeyB' && !e.repeat && this.state !== PLAYER_STATE.VEHICLE) this.toggleShoulder(); // hombro de la cámara de tercera persona
       if (code === 'KeyZ' && !e.repeat) this.toggleScopeZoom(); // X es cuerpo a tierra
       // Ranuras del personaje (shared/weaponGroups.js): 1 cuerpo a cuerpo, 2 secundaria, 3 y 4 las dos principales, 5 bombas
-      if (code === 'Digit1' || code === 'Backquote' || code === 'Digit0') this.trySwitchWeapon('fists');
+      // (con el arma blanca ya en la mano, la tecla la guarda o la saca: puños; shared/melee.js)
+      if (code === 'Digit1' || code === 'Backquote' || code === 'Digit0') {
+        if (this.equipped === 'fists' && !e.repeat) this.toggleMeleeHands();
+        else this.trySwitchWeapon('fists');
+      }
       if (code === 'Digit2') this.cycleWeaponGroup('oneHand');
       if (code === 'Digit3') this.selectPrimarySlot(0);
       if (code === 'Digit4') this.selectPrimarySlot(1);
@@ -293,6 +297,7 @@ export const inputMethods = {
     this.pendingShotPress = false;
     this.pendingAltShot = false;
     this.aimingZoom = false;
+    this.meleeAimStart = null; // (sin lanzar el arma blanca que se estaba apuntando)
     this.queuedButtonsMask = 0;
     this.fireCadenceState.burstActive = false;
   }

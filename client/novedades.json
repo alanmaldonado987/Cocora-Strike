@@ -1,0 +1,52 @@
+[
+  {
+    "id": 3,
+    "fecha": "2026-12-25",
+    "titulo": "La fauna reacciona",
+    "cambios": [
+      "Tu progreso (partidas, bajas, victorias y nivel) ahora se guarda en el servidor, además de en tu navegador.",
+      "Botón Cuenta en el menú: genera un código de recuperación para llevar tu progreso a otro navegador o equipo.",
+      "En el celular, tu primera partida trae una guía: el nombre de cada botón y dónde mover y mirar. Puedes dejar los nombres siempre a la vista en Ajustes, pestaña Táctil.",
+      "En el celular, el Halcón tiene botón para fijar el blanco, y los avisos del avión y el paracaídas ya nombran el botón que hay que tocar.",
+      "En el celular, el panel Cuenta cabe entero en la pantalla y el botón Copiar funciona jugando por la red local.",
+      "En el celular, los botones son más pequeños y translúcidos y van pegados a la esquina: ya no tapan al personaje. Al disparar, los que no usas se atenúan.",
+      "En el celular, cada botón tiene forma según lo que hace: círculo para disparar y apuntar, flecha para saltar y agacharse.",
+      "En el celular, Recargar solo aparece cuando faltan balas, y un solo botón Curarse usa venda o botiquín según la vida que te falte. Machete, Tumbarse, Venda y Botiquín se pueden volver a poner en Ajustes, pestaña Táctil.",
+      "El oso y el jaguar te notan al acercarte: primero se detienen a mirarte y, si sigues ahí o te acercas más, embisten.",
+      "Los animales oyen los disparos sin silenciador y las explosiones. El chigüiro huye; el oso y el jaguar van por quien disparó.",
+      "Animal nuevo: la danta de páramo. Huye del ruido, pero embiste si te le acercas mucho o la hieres.",
+      "Agachado puedes acercarte a los animales el doble.",
+      "Jaguar, oso, danta y chigüiro tienen modelo nuevo y caminan, corren, pastan y atacan con animación.",
+      "La imagen se ve más nítida a lo lejos en calidad alta y media.",
+      "El Gran Malecón y el Carguero pesan menos al dibujarse.",
+      "Al volar una casa, su piso queda entero y limpio: los trozos se deshacen al caer y solo quedan cascotes pequeños.",
+      "Al morir, el personaje cae según de dónde vino el golpe: de frente, por la espalda, de lado o a la cabeza.",
+      "Agachado también caminas con una animación por dirección: de lado ya no se arrastran los pies.",
+      "Las zonas de impacto siguen al cuerpo al correr y al caminar agachado en cada dirección: un tiro a la cabeza de quien corre de frente entra donde se ve.",
+      "Nadando en primera persona, las brazadas van al ritmo del cuerpo que ven los demás (más pausadas) y la vista queda más cerca del agua.",
+      "Cuerpo a cuerpo con cadena de tres golpes: si das los golpes seguidos, el tercero es un remate que pega mucho más y empuja al rival hacia atrás. Si te demoras, la cadena vuelve a empezar.",
+      "Puños: con el machete o el cuchillo en la mano, pulsa 1 otra vez para guardarlo. Los puños pegan menos pero más rápido, y su remate es un derechazo.",
+      "Lanza tu machete o tu cuchillo: mantén el clic derecho para prepararlo y suéltalo. Hace mucho daño, sobre todo a la cabeza, y queda en el suelo para recogerlo."
+    ]
+  },
+  {
+    "id": 2,
+    "fecha": "2026-12-25",
+    "titulo": "Movimiento en ocho direcciones",
+    "cambios": [
+      "Los personajes caminan, corren y esprintan con una animación por dirección: los pies ya casi no patinan.",
+      "Los puentes del Valle del Cocora son más anchos y con la entrada despejada: los cruzan todos los vehículos de tierra.",
+      "Los árboles lejanos conservan su copa.",
+      "Helecho nuevo en el Valle del Cocora."
+    ]
+  },
+  {
+    "id": 1,
+    "fecha": "2026-12-25",
+    "titulo": "Portada nueva",
+    "cambios": [
+      "La portada trae otras vistas de los cuatro mapas y otras poses.",
+      "Al cargar un mapa se ve su foto desde el comienzo, sin la portada delante."
+    ]
+  }
+]

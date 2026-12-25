@@ -57,7 +57,13 @@ test('códec: ida y vuelta reconstruye exactamente el snapshot completo', () => 
   const dec = new WorldTickDecoder();
   const players = { a: fullPlayer('a'), b: fullPlayer('b', { isBot: true, state: 'plane', alive: false }) };
   const wildlife = [{ id: 'w1', species: 'cow', x: 1, y: 2, z: 3, yaw: 0.5, hp: 50, maxHp: 50, aiState: 'idle', pose: 'graze', animPhase: 0.3 }];
-  const snap = dec.decode(enc.encode({ t: 1000, players, wildlife, plane, storm, aliveCount: 2 }));
+  const msg = enc.encode({ t: 1000, players, wildlife, plane, storm, aliveCount: 2 });
+  // La vida y el cargador no van en el tick: llegan aparte, solo de quien se ve de cerca (NEAR_STATE)
+  const bare = new WorldTickDecoder().decode(msg);
+  assert.equal(bare.players.a.hp, undefined);
+  assert.equal(bare.players.a.mag, undefined);
+  dec.setNear({ a: [80, 7, 40, 180], b: [80, 7, 40, 180] });
+  const snap = dec.decode(msg);
   assert.deepEqual(snap.players, players);
   assert.deepEqual(snap.wildlife, wildlife);
   assert.deepEqual(snap.plane, plane);
@@ -207,18 +213,18 @@ test('códec binario: solo viajan los campos que cambian y un tick perdido nunca
   assert.ok(still.pb.byteLength < k.pb.byteLength / 4, `sin cambios: ${still.pb.byteLength} B vs ${k.pb.byteLength} B`);
   const s2 = dec.decode(still);
   assert.equal(s2.players.a.x, 1.5, 'lo que no cambió sale de la base');
-  assert.equal(s2.players.b.hp, 80);
+  assert.equal(s2.players.b.kills, 1);
   // Se pierde un tick con cambios
   p.a.x = 99.125;
   frame();
-  p.b.hp = 10;
+  p.b.kills = 10;
   const after = dec.decode(frame());
   assert.equal(after.players.a, undefined, 'tras el salto no hay base: espera al fotograma clave');
   assert.equal(after.players.b, undefined);
   let snap = null;
   for (let i = 0; i < KEYFRAME_TICKS; i++) snap = dec.decode(frame());
   assert.equal(snap.players.a.x, 99.125);
-  assert.equal(snap.players.b.hp, 10);
+  assert.equal(snap.players.b.kills, 10);
 });
 
 // ---------------- Vehículos ----------------
@@ -305,11 +311,11 @@ test('códec: un cambio frío manda solo ese campo y conserva los objetos que no
   const p = fullPlayer('a');
   const frame = () => dec.decode(enc.encode({ t: 0, players: { a: p }, wildlife: [], plane: null, storm, aliveCount: 1 }));
   const skins = frame().players.a.weaponSkins;
-  p.armor = 12;
+  p.seat = 2;
   const raw = enc.encode({ t: 0, players: { a: p }, wildlife: [], plane: null, storm, aliveCount: 1 });
   assert.equal(raw.pc.a.length, 2, 'máscara y el valor nuevo');
   const s = dec.decode(raw);
-  assert.equal(s.players.a.armor, 12);
+  assert.equal(s.players.a.seat, 2);
   assert.equal(s.players.a.name, 'N-a');
   for (let i = 0; i < KEYFRAME_TICKS; i++) assert.equal(frame().players.a.weaponSkins, skins, 'el mismo objeto, también tras la clave');
   p.weaponSkins = { pistol: 'otra' };
@@ -322,6 +328,7 @@ test('códec: el fotograma clave a pedido pone al día a un cliente sin tocar lo
   const late = new WorldTickDecoder();
   const players = { a: fullPlayer('a'), b: fullPlayer('b') };
   const parked = vehicle('veh_7', { x: 400 });
+  for (const d of [old, late]) d.setNear({ a: [80, 7, 40, 180], b: [80, 7, 40, 180] }); // la vida y el cargador llegan aparte (NEAR_STATE)
   const full = () => ({ t: 0, players, wildlife: [], plane, storm, aliveCount: 2, vehicles: [parked], interest: [{ x: 0, z: 0 }] });
   for (let i = 0; i < 5; i++) old.decode(enc.encode(full()));
   // Llega tarde: el diferencial no le sirve y lo sabe
@@ -335,7 +342,7 @@ test('códec: el fotograma clave a pedido pone al día a un cliente sin tocar lo
   assert.deepEqual(s.players, players);
   assert.deepEqual(s.vehicles, [parked], 'los vehículos de todo el mapa: ya no se repiten cada segundo');
   players.a.x = 7.5;
-  players.b.armor = 3;
+  players.b.seat = 3;
   const next = enc.encode(full());
   for (const d of [old, late]) {
     const r = d.decode(next);

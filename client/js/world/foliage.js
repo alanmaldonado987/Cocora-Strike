@@ -21,6 +21,8 @@ import {
 } from './common.js';
 import { perturbGeometry, mergeOrganicParts, createTexturedWindFoliageMaterial, createTexturedStaticMaterial } from './materials.js';
 import { buildUnityNaturePrototypes, relativeTint } from './unityNature.js';
+import { createFernGeo, tintFerns } from './fern.js';
+import { farTree } from './treeCrown.js';
 import { drapeRoots, groundTexture } from './treeRoots.js';
 import {
   buildElementosInstancedPrototypes,
@@ -72,23 +74,7 @@ export function createAllInstancedPrototypes() {
   const coffeeBushGeo = createExternalCoffeeBushPrototypeGeo({ leafW: 4, leafH: 3, berry: 'octa', branchSeg: 4, trunkSeg: 6 });
   const coffeeBushLodGeo = createExternalCoffeeBushPrototypeGeo({ leafW: 3, leafH: 2, berry: 'tetra', branchSeg: 3, trunkSeg: 5 });
 
-  // 5. Helecho Gigante
-  const fernParts = [];
-  for (let i = 0; i < 9; i++) {
-    const ang = (i / 9) * Math.PI * 2;
-    fernParts.push({
-      geo: new THREE.ConeGeometry(0.18, 1.15, 4),
-      x: Math.sin(ang) * 0.48,
-      y: 0.44 + (i % 2) * 0.06,
-      z: Math.cos(ang) * 0.48,
-      rx: Math.PI / 2 - 0.42,
-      ry: ang,
-      sx: 1.1,
-      sy: 1.0,
-      sz: 0.22,
-      color: i % 2 === 0 ? '#2b9348' : '#65a30d'
-    });
-  }
+  // 5. Helecho gigante: fern.js
 
   // 6. Hierba Alta
   const grassParts = [];
@@ -201,7 +187,8 @@ export function createAllInstancedPrototypes() {
     stealthBushes: mergeOrganicParts(stealthBushParts),
     coffeeBushes: coffeeBushGeo,
     coffeeBushesLod: coffeeBushLodGeo,
-    ferns: mergeOrganicParts(fernParts),
+    ferns: createFernGeo(),
+    fernsLod: createFernGeo({ simple: true }),
     tallGrass: mergeOrganicParts(grassParts),
     boulders: rockGeo,
     riverCobbles: riverCobbleGeo,
@@ -381,7 +368,9 @@ export const foliageMethods = {
     // Teléfonos: versión lejana de las que no la traen (palma, árbol de niebla, arbusto); la vegetación era la mitad de los
     // triángulos de la vista
     const phone = usesCheapMaterials();
-    if (phone) for (const [b, ratio] of /** @type {[any, number][]} */ ([[palm, 0.4], [tree, 0.4], [bush, 0.55]])) b.lod = thinGeometry(b.geo, ratio) ?? b.lod;
+    if (phone) for (const [b, ratio] of /** @type {[any, number][]} */ ([[palm, 0.4], [tree, 0.4], [bush, 0.55]])) {
+      b.lod = (b === tree ? farTree(b.geo, { wood: 0.4, every: 3 }) : null) ?? thinGeometry(b.geo, ratio) ?? b.lod;
+    }
 
     // Franja delgada de transición (1–2 filas de árboles 3D justo en el borde interior de 640x640 m, 0 colisionadores extra
     // y 0 mutación de map.props) para fundir sin corte el terreno real con los impostors exteriores y el anillo panorámico
@@ -430,10 +419,11 @@ export const foliageMethods = {
       ['guadua', 'forest', true],
       ['plantains', 'shrub', false]
     ];
-    // Las versiones lejanas del repositorio (*_lod.glb) perdieron la copa (ceiba), las cañas (guadua) o el color (palma, entera
-    // de corteza). En los teléfonos, donde se ven desde 20-40 m, se sacan del modelo entero; en el escritorio, solo la palma
-    const FAR = { jungleTrees: [0.5, 'uv'], junglePalms: [0.3, true], guadua: [0.4, true], plantains: [0.3, true] };
+    // El árbol de selva saca la suya de treeCrown.js (con su copa). Las del repositorio (*_lod.glb) perdieron las cañas
+    // (guadua) o el color (palma, entera de corteza). En los teléfonos, donde se ven desde 20-40 m, se sacan del modelo entero; en el escritorio, solo la palma
+    const FAR = { junglePalms: [0.3, true], guadua: [0.4, true], plantains: [0.3, true] };
     const farOf = (key) => {
+      if (key === 'jungleTrees') return farTree(U[key].geo, { wood: 0.4, every: 2 });
       const [ratio, seams] = /** @type {[number, any]} */ (FAR[key]);
       return (phone || key === 'junglePalms' ? thinGeometry(U[key].geo, ratio, seams) : null) ?? U[key].lod;
     };
@@ -467,7 +457,7 @@ export const foliageMethods = {
     }
 
     addBatch(coffeeList, coffee.geo, coffee.mat, false, true, -0.03, 'shrub', coffee.lod);
-    addBatch(map.props.ferns, P.ferns, this.windMatLow, false, true, -0.03, 'shrub');
+    addBatch(tintFerns(map.props.ferns), P.ferns, this.windMatLeaf, false, true, -0.03, 'shrub', P.fernsLod);
     addBatch(map.props.tallGrass, grass.geo, grass.mat, false, false, -0.03, 'ground');
     // Rocas angulosas de montaña (165) y cantos rodados de río/laguna con textura 512x512 de erosión/musgo y hundimiento -0.2m en Y
     const rock = use('boulders', this.rockInstancedMat);

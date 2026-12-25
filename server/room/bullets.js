@@ -391,7 +391,12 @@ export const bulletsMethods = {
       target.lastAlertedById = e.shooter.id;
       target.alertedUntil = now + 6000;
     }
+    // Remate cuerpo a cuerpo: si el golpe llegó (no entre rondas, ni a un aliado sin fuego amigo...), además lo empuja
+    // (server/room/melee.js)
+    const knock = e.weaponId === 'fists' && this._meleeKnock?.shooter === e.shooter ? this._meleeKnock : null;
+    const before = target.hitSeq || 0;
     this.damagePlayer(target, Math.max(1, Math.round(e.dmg)), e.shooter, e.weaponId, e.zone === 'head', e.hitPoint, null, e.zone);
+    if (knock && (target.hitSeq || 0) !== before) this.knockBack(target, e.shooter, knock.speed);
   },
 
   /** Aplica los daños anotados (al final del disparo o del tick). */

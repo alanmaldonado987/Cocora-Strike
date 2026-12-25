@@ -13,6 +13,8 @@ import { PLAYER_STATE } from '../../../shared/config.js';
 /** Altura de referencia (px CSS) de las medidas de la disposición: un móvil apaisado de 390 px de alto. */
 export const DESIGN_HEIGHT = 390;
 export const LAYOUT_STORAGE_KEY = 'cocora.touchLayout.v1';
+/** 2: disposición compacta (Curarse en vez de Venda y Botiquín; Tumbarse y Machete fuera de fábrica). */
+export const LAYOUT_VERSION = 2;
 
 // ------------------------------------------------------------------ joystick
 
@@ -222,55 +224,62 @@ export const NEED = Object.freeze({
   boost: 128,
   seats: 256,
   emote: 2048,
-  thirdPerson: 4096 // a pie en tercera persona (botón de cambiar de hombro)
+  thirdPerson: 4096, // a pie en tercera persona (botón de cambiar de hombro)
+  reload: 8192, // al cargador le faltan balas
+  heal: 16384 // herido y con venda o botiquín
 });
 
 /**
  * Botones: id, icono, rótulo, tipo de pulsación, modos en los que van, lo que necesitan para verse y la acción.
  * Acciones: { key: idDeAccion } (la tecla asignada en Ajustes), { code } (tecla fija), { fire: 0|1 } (clic izquierdo o
  * derecho), { ads: true }, { ui: 'pause'|'emote'|'specNext'… } (lo resuelve touchControls).
+ * Forma: `pill` (placa ancha con su rótulo: Usar) o `plate` (placa baja de la fila de arriba); si no, cuadrada (buttonSize).
  * Posición por defecto [h, v, x, y, d]: esquina ('l'/'r', 't'/'b'), distancia del centro a esa esquina y diámetro, en
  * px de diseño (DESIGN_HEIGHT).
  */
 export const TOUCH_BUTTONS = Object.freeze([
   // ---- a pie ----
-  { id: 'fire', icon: 'bullet', label: 'Disparar', kind: 'hold', modes: ['foot', 'deployed', 'passengerArmed', 'droneHalcon'], act: { fire: 0 }, pos: ['r', 'b', 112, 118, 84], look: true },
+  { id: 'fire', icon: 'bullet', label: 'Disparar', kind: 'hold', modes: ['foot', 'deployed', 'passengerArmed', 'droneHalcon'], act: { fire: 0 }, pos: ['r', 'b', 92, 84, 70], look: true },
   { id: 'fireL', icon: 'bullet', label: 'Disparo izq.', kind: 'hold', modes: ['foot', 'passengerArmed'], act: { fire: 0 }, pos: ['l', 'b', 74, 236, 62], optional: true },
-  { id: 'ads', icon: 'focus', label: 'Apuntar', kind: 'toggle', modes: ['foot', 'deployed', 'passengerArmed'], act: { ads: true }, pos: ['r', 'b', 200, 196, 56] },
-  { id: 'reload', icon: 'refresh-cw', label: 'Recargar', kind: 'tap', modes: ['foot', 'deployed', 'passengerArmed'], act: { key: 'reload' }, pos: ['r', 'b', 214, 92, 50] },
-  { id: 'jump', icon: 'chevrons-up', label: 'Saltar', kind: 'hold', modes: ['foot'], act: { key: 'jump' }, pos: ['r', 'b', 42, 196, 58] },
-  { id: 'crouch', icon: 'chevron-down', label: 'Agacharse', kind: 'crouch', modes: ['foot'], act: { key: 'crouch' }, pos: ['r', 'b', 42, 116, 54] },
-  { id: 'prone', icon: 'chevrons-down', label: 'Tumbarse', kind: 'tap', modes: ['foot'], act: { key: 'prone' }, pos: ['r', 'b', 112, 36, 46], optional: true },
-  { id: 'grenade', icon: 'bomb', label: 'Granada', kind: 'hold', modes: ['foot'], act: { key: 'grenade' }, pos: ['r', 'b', 190, 36, 46], need: NEED.throwable, optional: true },
-  { id: 'melee', icon: 'sword', label: 'Machete', kind: 'tap', modes: ['foot'], act: { code: 'Digit1' }, pos: ['r', 'b', 42, 270, 46], optional: true },
-  { id: 'sight', icon: 'zoom-in', label: 'Zoom', kind: 'tap', modes: ['foot', 'deployed'], act: { key: 'zoom' }, pos: ['r', 'b', 112, 196, 46], need: NEED.aiming, optional: true },
-  { id: 'interact', icon: 'hand', label: 'Usar', kind: 'hold', modes: ['foot'], act: { key: 'interact' }, pos: ['r', 'b', 300, 196, 58], need: NEED.interact, pill: true },
+  { id: 'ads', icon: 'focus', label: 'Apuntar', kind: 'toggle', modes: ['foot', 'deployed', 'passengerArmed'], act: { ads: true }, pos: ['r', 'b', 166, 50, 46] },
+  { id: 'reload', icon: 'refresh-cw', label: 'Recargar', kind: 'tap', modes: ['foot', 'deployed', 'passengerArmed'], act: { key: 'reload' }, pos: ['r', 'b', 110, 150, 40], need: NEED.reload },
+  { id: 'jump', icon: 'chevrons-up', label: 'Saltar', kind: 'hold', modes: ['foot'], act: { key: 'jump' }, pos: ['r', 'b', 34, 150, 44] },
+  { id: 'crouch', icon: 'chevron-down', label: 'Agacharse', kind: 'crouch', modes: ['foot'], act: { key: 'crouch' }, pos: ['r', 'b', 34, 98, 42] },
+  { id: 'prone', icon: 'chevrons-down', label: 'Tumbarse', kind: 'tap', modes: ['foot'], act: { key: 'prone' }, pos: ['r', 'b', 224, 50, 40], optional: true },
+  { id: 'grenade', icon: 'bomb', label: 'Granada', kind: 'hold', modes: ['foot'], act: { key: 'grenade' }, pos: ['r', 'b', 34, 40, 40], need: NEED.throwable, optional: true },
+  { id: 'melee', icon: 'sword', label: 'Machete', kind: 'tap', modes: ['foot'], act: { code: 'Digit1' }, pos: ['r', 'b', 34, 258, 40], optional: true },
+  { id: 'sight', icon: 'zoom-in', label: 'Zoom', kind: 'tap', modes: ['foot', 'deployed'], act: { key: 'zoom' }, pos: ['r', 'b', 34, 204, 40], need: NEED.aiming, optional: true },
+  { id: 'interact', icon: 'hand', label: 'Usar', kind: 'hold', modes: ['foot'], act: { key: 'interact' }, pos: ['r', 'b', 196, 116, 46], need: NEED.interact, pill: true },
   { id: 'bandage', icon: 'bandage', label: 'Venda', kind: 'tap', modes: ['foot'], act: { key: 'bandage' }, pos: ['l', 't', 142, 32, 46], need: NEED.bandage, optional: true },
   { id: 'medkit', icon: 'briefcase-medical', label: 'Botiquín', kind: 'tap', modes: ['foot'], act: { key: 'medkit' }, pos: ['l', 't', 194, 32, 46], need: NEED.medkit, optional: true },
+  // Un solo botón para curarse (venda o botiquín según la vida que falte: healChoice); sale herido y con algo que usar
+  { id: 'heal', icon: 'briefcase-medical', label: 'Curarse', kind: 'tap', modes: ['foot'], act: { ui: 'heal' }, pos: ['l', 'b', 30, 170, 40], need: NEED.heal, optional: true },
   { id: 'atlas', icon: 'drone', label: 'Dron Atlas', kind: 'tap', modes: ['foot'], act: { key: 'droneAtlas' }, pos: ['l', 't', 142, 84, 46], need: NEED.atlas, optional: true },
   { id: 'halcon', icon: 'plane', label: 'Halcón', kind: 'tap', modes: ['foot'], act: { key: 'droneHalcon' }, pos: ['l', 't', 194, 84, 46], need: NEED.halcon, optional: true },
   // ---- arriba a la derecha (casi todos los modos) ----
-  { id: 'pause', icon: 'menu', label: 'Menú', kind: 'tap', modes: ['foot', 'deployed', 'air', 'plane', 'drive', 'heli', 'passengerArmed', 'passenger', 'droneAtlas', 'droneHalcon', 'spectator', 'spectatorFree'], act: { ui: 'pause' }, pos: ['r', 't', 36, 32, 46] },
-  { id: 'camera', icon: 'switch-camera', label: '1ª / 3ª', kind: 'tap', modes: ['foot', 'deployed', 'air', 'plane', 'drive', 'heli', 'passengerArmed', 'passenger'], act: { key: 'camera' }, pos: ['r', 't', 136, 32, 46], optional: true },
-  { id: 'shoulder', icon: 'arrow-left-right', label: 'Hombro', kind: 'tap', modes: ['foot'], act: { key: 'shoulder' }, pos: ['r', 't', 136, 84, 46], need: NEED.thirdPerson, optional: true },
-  { id: 'emote', icon: 'party-popper', label: 'Bailes', kind: 'tap', modes: ['foot'], act: { ui: 'emote' }, pos: ['r', 't', 236, 32, 46], need: NEED.emote, optional: true },
-  { id: 'ping', icon: 'map-pin', label: 'Marcar', kind: 'tap', modes: ['foot', 'deployed', 'passengerArmed'], act: { key: 'ping' }, pos: ['r', 't', 186, 32, 46], optional: true },
-  { id: 'chat', icon: 'message-square', label: 'Chat', kind: 'tap', modes: ['foot', 'deployed', 'air', 'drive', 'heli', 'passengerArmed', 'passenger', 'spectator', 'spectatorFree'], act: { ui: 'chat' }, pos: ['r', 't', 86, 32, 46], optional: true },
+  { id: 'pause', icon: 'menu', label: 'Menú', kind: 'tap', modes: ['foot', 'deployed', 'air', 'plane', 'drive', 'heli', 'passengerArmed', 'passenger', 'droneAtlas', 'droneHalcon', 'spectator', 'spectatorFree'], act: { ui: 'pause' }, pos: ['r', 't', 30, 26, 40], plate: true },
+  { id: 'camera', icon: 'switch-camera', label: '1ª / 3ª', kind: 'tap', modes: ['foot', 'deployed', 'air', 'plane', 'drive', 'heli', 'passengerArmed', 'passenger'], act: { key: 'camera' }, pos: ['r', 't', 230, 26, 40], optional: true, plate: true },
+  { id: 'shoulder', icon: 'arrow-left-right', label: 'Hombro', kind: 'tap', modes: ['foot'], act: { key: 'shoulder' }, pos: ['r', 't', 280, 26, 40], need: NEED.thirdPerson, optional: true, plate: true },
+  { id: 'emote', icon: 'party-popper', label: 'Bailes', kind: 'tap', modes: ['foot'], act: { ui: 'emote' }, pos: ['r', 't', 180, 26, 40], need: NEED.emote, optional: true, plate: true },
+  { id: 'ping', icon: 'map-pin', label: 'Marcar', kind: 'tap', modes: ['foot', 'deployed', 'passengerArmed'], act: { key: 'ping' }, pos: ['r', 't', 130, 26, 40], optional: true, plate: true },
+  { id: 'chat', icon: 'message-square', label: 'Chat', kind: 'tap', modes: ['foot', 'deployed', 'air', 'drive', 'heli', 'passengerArmed', 'passenger', 'spectator', 'spectatorFree'], act: { ui: 'chat' }, pos: ['r', 't', 80, 26, 40], optional: true, plate: true },
   // ---- avión y caída ----
   { id: 'jumpPlane', icon: 'arrow-down-to-line', label: 'Saltar', kind: 'tap', modes: ['plane'], act: { key: 'jump' }, pos: ['r', 'b', 112, 118, 84] },
   { id: 'parachute', icon: 'umbrella', label: 'Paracaídas', kind: 'tap', modes: ['air'], act: { key: 'parachute' }, pos: ['r', 'b', 112, 118, 76] },
   // ---- vehículos ----
   { id: 'vBrake', icon: 'octagon-x', label: 'Freno', kind: 'hold', modes: ['drive'], act: { key: 'jump' }, pos: ['r', 'b', 112, 118, 80] },
-  { id: 'vBoost', icon: 'zap', label: 'Turbo', kind: 'hold', modes: ['drive', 'heli'], act: { key: 'sprint' }, pos: ['r', 'b', 42, 196, 56], need: NEED.boost },
+  { id: 'vBoost', icon: 'zap', label: 'Turbo', kind: 'hold', modes: ['drive', 'heli'], act: { key: 'sprint' }, pos: ['r', 'b', 42, 206, 56], need: NEED.boost },
   { id: 'hUp', icon: 'arrow-big-up', label: 'Subir', kind: 'hold', modes: ['heli'], act: { key: 'jump' }, pos: ['r', 'b', 112, 150, 66] },
   { id: 'hDown', icon: 'arrow-big-down', label: 'Bajar', kind: 'hold', modes: ['heli'], act: { key: 'crouch' }, pos: ['r', 'b', 112, 56, 56] },
   { id: 'vExit', icon: 'log-out', label: 'Bajar', kind: 'tap', modes: ['drive', 'heli', 'passengerArmed', 'passenger'], act: { key: 'interact' }, pos: ['r', 'b', 42, 270, 48] },
-  { id: 'vSeat', icon: 'arrow-left-right', label: 'Asiento', kind: 'tap', modes: ['drive', 'heli', 'passengerArmed', 'passenger'], act: { key: 'seat' }, pos: ['r', 'b', 42, 116, 48], need: NEED.seats },
+  { id: 'vSeat', icon: 'arrow-left-right', label: 'Asiento', kind: 'tap', modes: ['drive', 'heli', 'passengerArmed', 'passenger'], act: { key: 'seat' }, pos: ['r', 'b', 34, 150, 44], need: NEED.seats },
   // ---- drones ----
   { id: 'dUp', icon: 'arrow-big-up', label: 'Subir', kind: 'hold', modes: ['droneAtlas'], act: { key: 'jump' }, pos: ['r', 'b', 42, 196, 56] },
   { id: 'dDown', icon: 'arrow-big-down', label: 'Bajar', kind: 'hold', modes: ['droneAtlas'], act: { key: 'crouch' }, pos: ['r', 'b', 42, 116, 54] },
-  { id: 'dWeapon', icon: 'rocket', label: 'Arma', kind: 'tap', modes: ['droneHalcon'], act: { ui: 'droneWeapon' }, pos: ['r', 'b', 214, 92, 50] },
-  { id: 'dZoom', icon: 'zoom-in', label: 'Zoom', kind: 'tap', modes: ['droneHalcon'], act: { ui: 'droneZoom' }, pos: ['r', 'b', 42, 196, 50] },
+  { id: 'dWeapon', icon: 'rocket', label: 'Arma', kind: 'tap', modes: ['droneHalcon'], act: { ui: 'droneWeapon' }, pos: ['r', 'b', 110, 150, 40] },
+  { id: 'dZoom', icon: 'zoom-in', label: 'Zoom', kind: 'tap', modes: ['droneHalcon'], act: { ui: 'droneZoom' }, pos: ['r', 'b', 34, 150, 44] },
+  // Fijar el blanco: el clic derecho del ratón (droneControl.js, toggleLock); con un punto fijado, Disparar hace la ráfaga
+  { id: 'dLock', icon: 'lock', label: 'Fijar', kind: 'tap', modes: ['droneHalcon'], act: { fire: 2 }, pos: ['r', 'b', 166, 50, 46] },
   { id: 'dExit', icon: 'log-out', label: 'Salir', kind: 'tap', modes: ['droneAtlas', 'droneHalcon'], act: { ui: 'droneExit' }, pos: ['r', 'b', 214, 210, 50] },
   // ---- espectador ----
   { id: 'specPrev', icon: 'chevron-left', label: 'Anterior', kind: 'tap', modes: ['spectator'], act: { code: 'ArrowLeft' }, pos: ['r', 'b', 192, 60, 54] },
@@ -293,6 +302,36 @@ export const QUICK_CHAT = Object.freeze([
   '¡Vehículo!',
   'Esperen'
 ]);
+
+/**
+ * Guía de la primera partida (nombre de cada botón y qué hace cada mitad de la pantalla): dura al menos `minMs`, se va
+ * cuando el jugador ya se movió y miró, y en todo caso a los `maxMs`.
+ */
+export const GUIDE = Object.freeze({ minMs: 12000, maxMs: 40000 });
+/** @param {{ elapsedMs: number, moved: boolean, looked: boolean }} g */
+export function guideFinished(g) {
+  return g.elapsedMs >= GUIDE.maxMs || (g.elapsedMs >= GUIDE.minMs && g.moved && g.looked);
+}
+
+/** Ancho y alto en pantalla de un botón de diámetro `d` según su forma. Escribe en `out`. */
+export function buttonSize(def, d, out = { w: 0, h: 0 }) {
+  out.w = def.pill ? d * 2.5 : def.plate ? d * 1.2 : d; // (la placa se dibuja más baja que su zona de toque: mobile.css)
+  out.h = def.pill ? d * 0.82 : d;
+  return out;
+}
+
+/** Vida que tiene que faltar para gastar un botiquín (+50) habiendo vendas (+20). */
+export const HEAL_MEDKIT_FROM = 30;
+/**
+ * Con qué se cura el botón Curarse: el botiquín si falta mucha vida (o no hay vendas), la venda si falta poca.
+ * @returns {'medkit' | 'bandage' | null}
+ */
+export function healChoice({ hp, maxHp = 100, medkits = 0, bandages = 0 }) {
+  if (!(medkits > 0) && !(bandages > 0)) return null;
+  if (!(bandages > 0)) return 'medkit';
+  if (!(medkits > 0)) return 'bandage';
+  return maxHp - hp > HEAL_MEDKIT_FROM ? 'medkit' : 'bandage';
+}
 
 export const BUTTON_BY_ID = Object.freeze(Object.fromEntries(TOUCH_BUTTONS.map((b) => [b.id, b])));
 
@@ -352,6 +391,7 @@ export const DEFAULT_PREFS = Object.freeze({
   gyroSens: 1,
   gyroTilt: 1, // girar la vista inclinando el móvil a los lados, como un volante (0 = no)
   sprintLock: true, // candado de carrera sobre el joystick
+  labels: false, // el nombre bajo cada botón, siempre (la guía de la primera partida los muestra un rato)
   deadzone: 0.11, // zona muerta del joystick (fracción del radio)
   ratioY: 1, // vertical frente a horizontal al mirar
   invertY: false, // invertir el eje vertical (aparte del ratón)
@@ -383,14 +423,20 @@ export function resetSensitivity(layout) {
  * - dosPulgares: disparo también a la izquierda (sobre el joystick) para mover, mirar y disparar a la vez.
  * - compacto: botones más pequeños y transparentes, para ver más pantalla (tabletas o pulgares precisos).
  */
+/**
+ * Fuera de la pantalla de fábrica (se vuelven a poner en el editor): tumbarse ya es mantener Agacharse, el machete
+ * está en la primera ranura de armas, y venda y botiquín van en el botón Curarse.
+ */
+const OFF_BY_DEFAULT = Object.freeze({ prone: { hidden: true }, melee: { hidden: true }, bandage: { hidden: true }, medkit: { hidden: true } });
+
 export const PRESETS = Object.freeze({
-  clasico: { label: 'Clásico', prefs: {}, buttons: { fireL: { hidden: true } } },
+  clasico: { label: 'Clásico', prefs: {}, buttons: { fireL: { hidden: true }, ...OFF_BY_DEFAULT } },
   dosPulgares: {
     label: 'Dos pulgares con disparo izquierdo',
     prefs: {},
-    buttons: { fireL: { hidden: false }, fire: { s: 0.9 }, melee: { hidden: true } }
+    buttons: { fireL: { hidden: false }, fire: { s: 0.9 }, ...OFF_BY_DEFAULT }
   },
-  compacto: { label: 'Compacto', prefs: { scale: 0.85, opacity: 0.48 }, buttons: { fireL: { hidden: true }, ping: { hidden: true } } }
+  compacto: { label: 'Compacto', prefs: { scale: 0.85, opacity: 0.48 }, buttons: { fireL: { hidden: true }, ping: { hidden: true }, ...OFF_BY_DEFAULT } }
 });
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -439,6 +485,7 @@ export function sanitizeLayout(raw) {
   prefs.gyroSens = clamp(num(src.gyroSens, DEFAULT_PREFS.gyroSens), 0.2, 3);
   prefs.gyroTilt = clamp(num(src.gyroTilt, DEFAULT_PREFS.gyroTilt), 0, 3);
   prefs.sprintLock = src.sprintLock !== false;
+  prefs.labels = src.labels === true;
   prefs.deadzone = clamp(num(src.deadzone, DEFAULT_PREFS.deadzone), 0.04, 0.3);
   prefs.ratioY = clamp(num(src.ratioY, DEFAULT_PREFS.ratioY), 0.5, 1.5);
   prefs.invertY = src.invertY === true;
@@ -454,7 +501,7 @@ export function sanitizeLayout(raw) {
       if (b) buttons[id] = b;
     }
   }
-  return { v: 1, ...prefs, buttons };
+  return { v: LAYOUT_VERSION, ...prefs, buttons };
 }
 
 /** Disposición de fábrica de un preset (con sus preferencias). */
@@ -476,7 +523,15 @@ export function loadLayout(storage) {
   try {
     const txt = storage?.getItem(LAYOUT_STORAGE_KEY);
     if (!txt) return presetLayout('clasico');
-    return sanitizeLayout(JSON.parse(txt));
+    const raw = JSON.parse(txt);
+    // Guardada antes de la disposición compacta (v1): lo que ahora va fuera de fábrica se oculta, salvo lo que el
+    // jugador ya había tocado; así no le salen a la vez Curarse, Venda y Botiquín
+    if (raw && typeof raw === 'object' && !(raw.v >= LAYOUT_VERSION)) {
+      const buttons = raw.buttons && typeof raw.buttons === 'object' ? raw.buttons : {};
+      for (const id of Object.keys(OFF_BY_DEFAULT)) if (!buttons[id]) buttons[id] = { ...OFF_BY_DEFAULT[id] };
+      raw.buttons = buttons;
+    }
+    return sanitizeLayout(raw);
   } catch {
     return presetLayout('clasico');
   }

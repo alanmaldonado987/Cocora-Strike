@@ -10,15 +10,21 @@
 // entra en la vista). Sin asignaciones por fotograma.
 
 import * as THREE from 'three';
-import { MOVE_MODE } from '../../../shared/config.js';
+import { MOVE_MODE, SWIM_CONFIG } from '../../../shared/config.js';
 import { solveTwoBoneIK, swingElbowToPole, extendReach } from './boneIK.js';
 import { seatPackArms } from './fpDrive.js';
 
-/** Ciclo de una brazada completa (s) a la velocidad normal de nado; apurando (SWIM_FAST) va SWIM_FAST_RATE más rápido. */
-export const SWIM_STROKE_S = 1.25;
-export const SWIM_FAST_RATE = 1.45;
-/** Flotando quieto: ritmo (Hz) del bracear de las manos. */
-const SCULL_HZ = 0.75;
+/**
+ * Ciclo de una brazada completa (s) a la velocidad normal de nado: el del crol de tercera persona (2 brazadas en los 4,5 s
+ * de anim_nado_superficie_corriente), para que los brazos que ve quien nada vayan al ritmo del cuerpo que ven los demás
+ * (antes iban a 1,25 s, casi el doble de rápido). Apurando (SWIM_FAST) va SWIM_FAST_RATE más rápido, como ese clip: la
+ * velocidad de nado rápido entre la normal.
+ */
+export const SWIM_STROKE_S = 2.25;
+export const SWIM_FAST_RATE = SWIM_CONFIG.swimSprintSpeed / SWIM_CONFIG.swimSpeed;
+/** Flotando quieto: lo que dura un bracear de las manos (s), el ciclo del clip de flotar de tercera persona (antes 1,33 s). */
+export const SWIM_SCULL_S = 3;
+const SCULL_HZ = 1 / SWIM_SCULL_S;
 /** Al empezar o dejar de nadar, los brazos entran o salen de la vista en este tiempo (s). */
 const SWIM_BLEND_S = 0.3;
 /** Trepada para salir del agua (s): lo que dura en la vista (el vault de la física dura ~0,6-0,9 s). */

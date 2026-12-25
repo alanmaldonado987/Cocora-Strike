@@ -718,6 +718,8 @@ export const lootMethods = {
       if (!item.variant) return false;
       if (p.weaponSkins?.fists === item.variant) return false;
       p.weaponSkins = { ...p.weaponSkins, fists: item.variant };
+      p.sheathed = null; // (si iba a puños con otra guardada, esta la reemplaza: server/room/melee.js)
+      p.comboStep = null;
     } else if (item.type === THROWABLE_WEAPON_ID) {
       const type = item.variant;
       const cfg = EXPLOSIVES[type];

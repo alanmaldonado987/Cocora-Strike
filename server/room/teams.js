@@ -520,6 +520,7 @@ export const teamsMethods = {
     // Las bajas cuentan para toda la partida (no se reinician entre rondas)
     if (this.teamMatch.round === 1) p.kills = 0;
     if (!p.isBot && p.preferredSkins) p.weaponSkins = { ...p.preferredSkins };
+    this.restoreMeleeBlade(p); // quien guardó o lanzó su arma blanca vuelve a tenerla
     this.applyTeamLoadout(p);
     this.resetSilence(p);
     if (p.isBot && p.ai) {

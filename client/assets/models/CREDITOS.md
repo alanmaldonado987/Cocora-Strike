@@ -87,6 +87,8 @@ glTF y en formato original (FBX + texturas) son la misma obra con la misma licen
 | Archivo | Fuente | Autor | Licencia | Cambios |
 |---|---|---|---|---|
 | `soldier_ual.anim.glb` (brazada de crol, reacción a impacto en el pecho y en la cabeza) | Universal Animation Library [Standard] ([quaternius.com](https://quaternius.com/packs/universalanimationlibrary.html), [OpenGameArt](https://opengameart.org/content/universal-animation-library)) | [Quaternius](https://quaternius.com) | **CC0 1.0** | Clips `Swim_Fwd_Loop`, `Hit_Chest` y `Hit_Head` del GLB de Godot pasados del rig de Rigify al esqueleto de 24 huesos de Meshy (`tools/build_ual_anims.mjs`); la brazada con la cadera subida hasta la superficie del agua |
+| `soldier_loco.anim.glb` (caminar, trotar y esprintar) | Universal Animation Library [Standard] versión 3.0, junio de 2026 ([itch.io](https://quaternius.itch.io/universal-animation-library)) | [Quaternius](https://quaternius.com) | **CC0 1.0** | Clips `Walk_Loop`, `Jog_Fwd_Loop` y `Sprint_Loop` de `UAL1_Standard.glb` pasados al esqueleto de 24 huesos de Meshy (`tools/build_ual_anims.mjs --loco`) |
+| `soldier_loco8.anim.glb` (caminar, correr y esprintar con fusil en 8 direcciones, caminar agachado y seis muertes según el tiro) | «Rifle 8-Way Locomotion Pack» ([mixamo.com](https://www.mixamo.com)), bajado con cuenta propia | Adobe Mixamo | Licencia de Mixamo: uso libre en juegos, también comerciales; los archivos originales no se redistribuyen | 38 clips pasados del esqueleto de Mixamo al de 24 huesos de Meshy; los de locomoción, dejados en el sitio (`tools/build_mixamo_loco.mjs`) |
 
 ## Escenario «Pueblo atómico» (`scenarios/pueblo_atomico/`)
 

@@ -1,6 +1,7 @@
 // client/js/ui/playerStats.js
 // Perfil local del jugador (se guarda en el navegador): partidas, victorias y bajas, y un nivel que sube con la
-// experiencia que dan. Solo es cosmético: el servidor no lo usa.
+// experiencia que dan. Con cuenta en el servidor (server/accounts.js) esto es una copia: el servidor suma cada partida y
+// manda el total (ACCOUNT), que pisa lo de aquí.
 
 const STORAGE_KEY = 'cocora.stats.v1';
 const NICK_KEY = 'cocora.nickname';
@@ -26,7 +27,8 @@ export function loadStats() {
   }
 }
 
-function saveStats(stats) {
+/** Guarda las estadísticas: las del servidor cuando hay cuenta (main.js, onAccount) o las sumadas aquí. */
+export function saveStats(stats) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(stats));
   } catch {

@@ -42,7 +42,7 @@ function cluster() {
 
 const sprite = await sharp(cluster()).png().toBuffer();
 
-// (la versión lejana, jungle_tree_lod.glb, no trae UV ni copa: no se toca)
+// (la versión lejana la arma el cliente, client/js/world/treeCrown.js: cuenta con tarjetas de 12 índices en la mitad de abajo del atlas)
 // green: parte mínima de triángulos verdes para ser hoja · maxR: radio máximo de un racimo (unidades del modelo; una
 // placa grande se rellena con varios) · brillo: del racimo (el árbol de niebla se aclara mucho al dibujarlo)
 const MODELS = { jungle_tree: { green: 0, maxR: 10, brillo: 1 }, cloud_tree: { green: 0.7, maxR: 0.2, brillo: 0.62 } };

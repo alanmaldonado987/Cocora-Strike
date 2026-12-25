@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { PUEBLO_GROUND_Y } from '/shared/map/scenarios/puebloAtomico.js';
 import { usesCheapMaterials } from '../core/textureBudget.js';
 import { thinGeometry } from '../player/avatarLod.js';
+import { farTree } from './treeCrown.js';
 import { puebloTextures } from './puebloTextures.js';
 import { groundGeometries, groundMarks, drawCurbs, drawRocks } from './puebloGround.js';
 import { Builder, drawProp, newSoups, repaintKitPiece } from './puebloModels.js';
@@ -128,7 +129,7 @@ function addPlants(group, world, map, leaves) {
   if (tree) {
     const k = TREE_H['tree-large'] / size(tree.geo).y;
     const list = trees('tree-large').map((p) => ({ x: p.x, y: PUEBLO_GROUND_Y, z: p.z, yaw: rnd() * 6, sx: k * 0.58, sy: k }));
-    group.add(instanced('arbolesGrandes', thinGeometry(tree.geo, 0.6, 'uv', 0.06) ?? tree.geo, tree.mat, list, true));
+    group.add(instanced('arbolesGrandes', farTree(tree.geo, { wood: 0.6, every: 2, error: 0.06 }) ?? tree.geo, tree.mat, list, true));
   }
   if (bush) {
     const s = size(bush.geo);

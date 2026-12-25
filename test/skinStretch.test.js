@@ -17,7 +17,9 @@ const LIMITS = {
   base: [7, 5],
   oficial: [12, 50],
   montana: [28, 40], // trepar: 26 cm
-  paisa: [20, 65], // 4 mil triángulos: las caras son grandes
+  // 4 mil triángulos: las caras son grandes. 65 -> 70 con la locomoción en 8 direcciones (66 medidas: el borde del poncho,
+  // que va pegado a las piernas, se abre un poco más al caminar)
+  paisa: [20, 70],
   guerrillero: [16, 50], // 4 mil triángulos
   Petro: [16, 65],
   Uribe: [12, 65],

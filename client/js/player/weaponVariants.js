@@ -18,6 +18,7 @@ import { createOpticModel } from './opticModels.js';
 import { applyIronSights, GRENADE_PIN_NAME, AWM_SCOPE } from './ironSights.js';
 import { SIGHTS } from '/shared/sights.js';
 import { CLASSIC_FALLBACK } from './weaponTraits.js';
+import { MELEE_HANDS } from '/shared/melee.js';
 
 const HANDGUNS = new Set(['pistol', 'revolver']);
 const _box = new THREE.Box3();
@@ -55,11 +56,28 @@ function finishWeapon(model, slot) {
  * @returns {THREE.Object3D}
  */
 export function createWeaponVariantMesh(slot, variantId) {
+  if (slot === 'fists' && variantId === MELEE_HANDS) return createBareHands();
   const variant = getWeaponVariant(slot, variantId) || getWeaponVariant(slot, DEFAULT_WEAPON_SKINS[slot]);
   const model = variant ? buildVariant(slot, variant) : null;
   if (model) return model;
   // Respaldo: arma procedural clásica
   return slot === 'fists' ? createCafeteroMachete() : createClassicV1(slot);
+}
+
+/**
+ * A puños (shared/melee.js MELEE_HANDS): nada en la mano. Cumple el contrato de un arma blanca (origen en el puño, +Z
+ * hacia delante y la «punta» en los nudillos) para que la mano y los golpes se coloquen como con el machete.
+ */
+function createBareHands() {
+  const g = new THREE.Group();
+  const tip = new THREE.Object3D();
+  tip.position.set(0, 0, 0.1);
+  g.add(tip);
+  g.userData.muzzleTip = tip;
+  g.userData.isNormalizedModel = true;
+  g.userData.isEraModel = true;
+  g.userData.unarmed = true;
+  return g;
 }
 
 /** Arma clásica v1 con el fogonazo realista en vez de su cono amarillo. */

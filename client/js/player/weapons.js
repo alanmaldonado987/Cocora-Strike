@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { createArmasV1WeaponMesh } from '/Modelos%203D/armasV1.js';
 import { DEFAULT_WEAPON_SKINS, WEAPON_VARIANTS, getWeaponVariant } from '/shared/weaponVariants.js';
 import { createWeaponVariantMesh } from './weaponVariants.js';
+import { MELEE_HANDS, MELEE_THROW, isUnarmed, meleeSwing, noteMeleeSwing } from '/shared/melee.js';
 import {
   WEAPONS,
   WEAPON_SLOTS,
@@ -355,6 +356,71 @@ export const weaponMethods = {
     this.onSwitchWeaponRequest?.(weaponId);
   },
 
+  /** Tecla 1 con el arma blanca ya en la mano: la guarda (puños) o la saca. El servidor lo confirma (shared/melee.js). */
+  toggleMeleeHands() {
+    if (this.downed || !this.alive || this.equipped !== 'fists') return;
+    const hands = !isUnarmed(this.weaponSkins);
+    if (!hands && this.bladeThrown) {
+      this.onDeployHint?.('Lanzaste tu arma: recógela para volver a usarla');
+      return;
+    }
+    this.audio?.playSelect?.();
+    this.meleeClock = {};
+    this.meleeAimStart = null;
+    this.fireCadenceState.cooldownSec = Math.max(this.fireCadenceState.cooldownSec || 0, 0.26);
+    this.onMeleeHandsRequest?.(hands);
+  },
+
+  /**
+   * Lanzar el arma blanca: con ella en la mano, mantener el clic derecho la prepara y soltarlo la lanza hacia la mira (un
+   * toque corto no). Se cancela cambiando de arma. Deja en fpRig.meleeThrowAim (0..1) cuánto va de preparación.
+   */
+  processMeleeThrow(canAct, mapData) {
+    const now = performance.now();
+    const unarmed = isUnarmed(this.weaponSkins);
+    if (!unarmed) this.bladeThrown = false;
+    const armed = canAct && this.equipped === 'fists' && !unarmed && this.state === PLAYER_STATE.GROUND && !this.isHealing;
+    let aim = 0;
+    if (armed && this.aimingZoom) {
+      this.meleeAimStart ??= now;
+      aim = Math.min(1, (now - this.meleeAimStart) / MELEE_THROW.minHoldMs);
+    } else if (this.meleeAimStart != null) {
+      const held = now - this.meleeAimStart;
+      this.meleeAimStart = null;
+      if (armed && held >= MELEE_THROW.minHoldMs) this.throwMelee(mapData);
+    }
+    this.fpRig.meleeThrowAim = aim;
+  },
+
+  /** Sale el arma blanca hacia la mira: el servidor la hace volar y quien la lanza queda a puños hasta recogerla. */
+  throwMelee(mapData) {
+    this.camera.updateMatrixWorld();
+    this.camera.getWorldDirection(_fireCamDir);
+    _fireAimDir.copy(_fireCamDir);
+    if (this.viewMode === 'third') {
+      // Tercera persona: hacia lo que hay bajo la cruz, desde los ojos (de donde sale en el servidor)
+      const eyeH = this.isProne ? PLAYER_PRONE_EYE_HEIGHT : this.isCrouching ? PLAYER_CROUCH_EYE_HEIGHT : PLAYER_EYE_HEIGHT;
+      _fireEye.set(this.x + (this.renderOffsetX || 0), this.y + (this.renderOffsetY || 0) + eyeH, this.z + (this.renderOffsetZ || 0));
+      _fireCamOrigin.copy(this.camera.position);
+      const camHit = raycastVoxels(mapData, _fireCamOrigin, _fireCamDir, 90);
+      const aimed = Math.min(camHit.dist, this.getAimDistance?.(_fireCamOrigin, _fireCamDir, camHit.dist) ?? camHit.dist);
+      _fireTmp.copy(_fireCamDir).multiplyScalar(aimed).add(_fireCamOrigin).sub(_fireEye);
+      if (_fireTmp.dot(_fireCamDir) > 1.5) _fireAimDir.copy(_fireTmp).normalize();
+    }
+    this.interruptEmote?.();
+    this.onThrowMeleeRequest?.({ x: _fireAimDir.x, y: _fireAimDir.y, z: _fireAimDir.z });
+    this.avatar?.triggerThrow?.('blade');
+    this.fpRig.triggerMeleeThrow?.();
+    this.audio?.playShot?.('fists', 0, null, false);
+    this.addCameraTrauma?.(0.1);
+    this.meleeClock = {};
+    this.bladeThrown = true;
+    this.meleeLocalAt = performance.now();
+    this.fireCadenceState.cooldownSec = MELEE_THROW.recoverMs / 1000;
+    // Ya a puños en pantalla, sin esperar a la instantánea (el servidor lo confirma; main.js applyServerSkins)
+    this.setWeaponSkins({ ...this.weaponSkins, fists: MELEE_HANDS });
+  },
+
   tryReload() {
     if (this.downed) return;
     const wSpec = WEAPONS[this.equipped];
@@ -486,6 +552,8 @@ export const weaponMethods = {
       !this.isSwimming &&
       Boolean(mapData) &&
       Boolean(wSpec && wState?.unlocked);
+
+    this.processMeleeThrow(canShootNow, mapData); // arma blanca: clic derecho mantenido y soltar
 
     const pressed = this.pendingShotPress;
     this.pendingShotPress = false;
@@ -706,8 +774,19 @@ export const weaponMethods = {
     }
 
     const suppressed = this.isSuppressorActive();
-    this.avatar?.triggerFireEffect(suppressed);
-    this.fpRig.triggerFire(this.equipped, suppressed);
+    // Cuerpo a cuerpo: el golpe que toca de la cadena (shared/melee.js; el servidor lleva la suya y manda en el daño)
+    let combo;
+    if (this.equipped === 'fists') {
+      const clock = (this.meleeClock ??= {});
+      const swing = meleeSwing(this.weaponSkins?.fists, clock, shotAt);
+      noteMeleeSwing(clock, swing.step, shotAt);
+      combo = swing.step;
+      this.fireCadenceState.cooldownSec = swing.recoverMs / 1000;
+      if (swing.finisher) this.addCameraTrauma?.(0.14);
+      this.onMeleeCombo?.(swing.step, swing.profile.kind);
+    }
+    this.avatar?.triggerFireEffect(suppressed, combo);
+    this.fpRig.triggerFire(this.equipped, suppressed, combo);
     // Sacudida pequeña según el arma (gameFeel.js); emplazada, el trípode ya sacude a su manera
     if (!mounted) this.addFireShake?.(this.equipped, Boolean(this.aimingZoom));
     // Últimas balas del cargador: un clic mecánico sobre el disparo avisa sin mirar el contador

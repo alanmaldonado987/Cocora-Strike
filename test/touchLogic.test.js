@@ -36,7 +36,12 @@ import {
   uiScaleFor,
   shouldAutoFire, createAimFire, AIM_FIRE_LEAVE_MS,
   gyroDelta,
-  gyroProblem
+  gyroProblem,
+  GUIDE,
+  guideFinished,
+  buttonSize,
+  healChoice,
+  LAYOUT_VERSION
 } from '../client/js/core/touchLogic.js';
 
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
@@ -115,7 +120,8 @@ test('modos: a pie, vehículo, dron, espectador, avión, caída y oculto', () =>
 test('botones por modo: lo de cada situación y los contextuales solo cuando hay algo', () => {
   const ids = (mode, need = 0) => TOUCH_BUTTONS.filter((b) => buttonInMode(b, mode, need)).map((b) => b.id);
   const foot = ids('foot');
-  for (const id of ['fire', 'ads', 'reload', 'jump', 'crouch', 'prone', 'pause', 'camera']) assert.ok(foot.includes(id), `a pie: ${id}`);
+  for (const id of ['fire', 'ads', 'jump', 'crouch', 'prone', 'pause', 'camera']) assert.ok(foot.includes(id), `a pie: ${id}`);
+  assert.ok(!foot.includes('reload') && ids('foot', NEED.reload).includes('reload'), 'recargar, solo si faltan balas');
   assert.ok(!foot.includes('interact'), 'sin nada a mano no hay botón de usar');
   assert.ok(ids('foot', NEED.interact).includes('interact'));
   assert.ok(!foot.includes('medkit') && ids('foot', NEED.medkit).includes('medkit'));
@@ -135,12 +141,14 @@ test('botones por modo: lo de cada situación y los contextuales solo cuando hay
   assert.ok(ids('spectatorFree').includes('specUp'));
   assert.ok(ids('foot').includes('chat') && ids('drive').includes('chat'), 'chat rápido a pie y en vehículo');
   assert.ok(ids('droneHalcon').includes('fire') && ids('droneHalcon').includes('dWeapon') && ids('droneHalcon').includes('dExit'));
+  assert.ok(ids('droneHalcon').includes('dLock'), 'Halcón: botón de fijar el blanco');
+  assert.deepEqual(buttonAction('dLock', () => ''), { fire: 2 }, 'fijar es el clic derecho');
   assert.ok(ids('droneAtlas').includes('dUp') && !ids('droneAtlas').includes('fire'));
   assert.deepEqual(ids('plane').sort(), ['camera', 'jumpPlane', 'pause'].sort());
   assert.ok(ids('air').includes('parachute'));
   assert.ok(ids('deployed').includes('fire') && !ids('deployed').includes('jump'));
   assert.ok(ids('passenger').includes('vExit') && !ids('passenger').includes('fire'));
-  assert.ok(ids('passengerArmed').includes('fire') && ids('passengerArmed').includes('reload'));
+  assert.ok(ids('passengerArmed').includes('fire') && ids('passengerArmed', NEED.reload).includes('reload'));
 });
 
 test('botones → acción: la tecla asignada en Ajustes, clic izquierdo/derecho o acción de la interfaz', () => {
@@ -238,10 +246,10 @@ test('presets: hay al menos tres, el clásico oculta el disparo izquierdo y camb
 test('colocación: anclada a la esquina, escala con la pantalla, dentro de ella e inversa al arrastrar', () => {
   const b = resolveButton('fire', presetLayout('clasico'));
   const p = placeButton(b, 844, 390, 1);
-  assert.ok(near(p.cx, 844 - 112) && near(p.cy, 390 - 118), 'a 390 de alto, las medidas de diseño tal cual');
-  assert.ok(near(p.d, 84));
+  assert.ok(near(p.cx, 844 - 92) && near(p.cy, 390 - 84), 'a 390 de alto, las medidas de diseño tal cual');
+  assert.ok(near(p.d, 70));
   const small = placeButton(b, 667, 375, 1);
-  assert.ok(small.d < 84 && small.d >= 0.82 * 84 - 1e-9);
+  assert.ok(small.d < 70 && small.d >= 0.82 * 70 - 1e-9);
   const tablet = placeButton(b, 1024, 768, 1);
   assert.ok(tablet.d > 84 && tablet.d <= 1.4 * 84 + 1e-9, 'en la tableta crece pero con tope');
   assert.ok(near(uiScaleFor(844, 390), 1));
@@ -266,7 +274,7 @@ test('los botones de un mismo modo no se tapan en la disposición de fábrica (m
     const vis = TOUCH_BUTTONS.filter((b) => buttonInMode(b, mode, allNeed) && !resolveButton(b.id, l).hidden);
     const placed = vis.map((b) => {
       const p = placeButton(resolveButton(b.id, l), 667, 375, l.scale);
-      return { id: b.id, ...p, w: b.pill ? p.d * 2.5 : p.d, h: b.pill ? p.d * 0.82 : p.d };
+      return { id: b.id, ...p, ...buttonSize(b, p.d) };
     });
     for (let i = 0; i < placed.length; i++) {
       for (let j = i + 1; j < placed.length; j++) {
@@ -540,4 +548,68 @@ test('escala de la sensibilidad: de muy lenta a muy rápida, la de fábrica en e
   for (const l of SENS_LEVELS) assert.equal(sensLevelName(l.value), l.name);
   assert.equal(SENS_LEVELS[2].value, 1);
   assert.equal(sensLevelName(1), 'Equilibrada');
+});
+
+test('guía de la primera partida: dura un mínimo, se va al moverse y mirar, y en todo caso al tope', () => {
+  assert.equal(guideFinished({ elapsedMs: GUIDE.minMs - 1, moved: true, looked: true }), false);
+  assert.equal(guideFinished({ elapsedMs: GUIDE.minMs, moved: true, looked: true }), true);
+  assert.equal(guideFinished({ elapsedMs: GUIDE.minMs, moved: true, looked: false }), false);
+  assert.equal(guideFinished({ elapsedMs: GUIDE.maxMs, moved: false, looked: false }), true);
+  // El nombre de los botones siempre a la vista: apagado de fábrica y se guarda
+  assert.equal(sanitizeLayout({}).labels, false);
+  assert.equal(sanitizeLayout({ labels: true }).labels, true);
+});
+
+test('disposición compacta: lo de combate, en la esquina de abajo a la derecha y sin llegar al centro', () => {
+  const l = presetLayout('clasico');
+  const allNeed = Object.values(NEED).reduce((a, b) => a | b, 0);
+  const foot = TOUCH_BUTTONS.filter((b) => buttonInMode(b, 'foot', allNeed) && !resolveButton(b.id, l).hidden);
+  const ids = foot.map((b) => b.id);
+  for (const id of ['prone', 'melee', 'bandage', 'medkit', 'fireL']) assert.ok(!ids.includes(id), `fuera de fábrica: ${id}`);
+  for (const id of ['fire', 'ads', 'jump', 'crouch', 'reload', 'interact', 'heal', 'pause', 'chat', 'ping', 'emote', 'camera']) assert.ok(ids.includes(id), `a la vista: ${id}`);
+  // Abajo a la derecha: nada pasa del 40 % del ancho ni de la mitad del alto (667 × 375)
+  let area = 0;
+  for (const b of foot) {
+    const r = resolveButton(b.id, l);
+    const p = placeButton(r, 667, 375, l.scale);
+    const { w, h } = buttonSize(b, p.d);
+    area += w * h;
+    if (r.h !== 'r' || r.v !== 'b') continue;
+    assert.ok(p.cx - w / 2 >= 667 * 0.6, `${b.id} no llega al centro`);
+    assert.ok(p.cy - h / 2 >= 375 * 0.4, `${b.id} no sube al 40 % de arriba`);
+  }
+  // Lo que hay siempre a la vista (sin los contextuales) tapa menos de la décima parte de la pantalla
+  let fixed = 0;
+  for (const b of TOUCH_BUTTONS.filter((x) => buttonInMode(x, 'foot', NEED.emote) && !resolveButton(x.id, l).hidden)) {
+    const s = buttonSize(b, placeButton(resolveButton(b.id, l), 667, 375, l.scale).d);
+    fixed += s.w * s.h;
+  }
+  assert.ok(fixed / (667 * 375) < 0.1, `fijos: ${((fixed / (667 * 375)) * 100).toFixed(1)} %`);
+  assert.ok(area / (667 * 375) < 0.16, `con todos los contextuales: ${((area / (667 * 375)) * 100).toFixed(1)} %`);
+  // Recargar y Curarse solo salen cuando hacen falta
+  const base = TOUCH_BUTTONS.filter((b) => buttonInMode(b, 'foot', 0)).map((b) => b.id);
+  assert.ok(!base.includes('reload') && !base.includes('heal') && !base.includes('interact'));
+  assert.ok(TOUCH_BUTTONS.filter((b) => buttonInMode(b, 'foot', NEED.reload)).some((b) => b.id === 'reload'));
+});
+
+test('Curarse: botiquín si falta mucha vida o no hay vendas; venda si falta poca', () => {
+  assert.equal(healChoice({ hp: 40, medkits: 1, bandages: 2 }), 'medkit');
+  assert.equal(healChoice({ hp: 85, medkits: 1, bandages: 2 }), 'bandage');
+  assert.equal(healChoice({ hp: 85, medkits: 1, bandages: 0 }), 'medkit');
+  assert.equal(healChoice({ hp: 20, medkits: 0, bandages: 1 }), 'bandage');
+  assert.equal(healChoice({ hp: 20, medkits: 0, bandages: 0 }), null);
+  assert.deepEqual(buttonAction('heal', () => ''), { ui: 'heal' });
+});
+
+test('disposición guardada antes de la compacta: se ocultan Venda, Botiquín, Tumbarse y Machete, salvo lo que el jugador tocó', () => {
+  const store = (obj) => ({ getItem: () => JSON.stringify(obj) });
+  const old = loadLayout(store({ v: 1, preset: 'clasico', buttons: { fireL: { hidden: true }, melee: { hidden: false } } }));
+  assert.equal(old.v, LAYOUT_VERSION);
+  assert.equal(resolveButton('bandage', old).hidden, true);
+  assert.equal(resolveButton('prone', old).hidden, true);
+  assert.equal(resolveButton('melee', old).hidden, false, 'lo que ya había decidido se respeta');
+  // Una ya guardada con la compacta no se vuelve a tocar
+  const now = loadLayout(store({ v: LAYOUT_VERSION, preset: 'clasico', buttons: { bandage: { hidden: false } } }));
+  assert.equal(resolveButton('bandage', now).hidden, false);
+  assert.equal(resolveButton('prone', now).hidden, false);
 });

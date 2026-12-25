@@ -484,7 +484,7 @@ export class VoxelWorld {
 
     // Escombros de las casas destructibles y animación del Gran Malecón del Río (río UV + atracciones)
     this.updateDestructibleHouses(dt);
-    this.updateContainers(dt);
+    this.updateContainers(dt, viewerPos);
     this.updateShip(dt, atmosphereViewer || viewerPos);
     this.sea?.userData.sail?.(dt, timeSec);
     this.updateMalecon(dt, viewerPos);

@@ -7,9 +7,9 @@ No toca la física del agua, la corriente ni el daño del río (`shared/physics/
 
 | Situación | `moveMode` | Tercera persona | Primera persona |
 |---|---|---|---|
-| Flotar quieto | `SWIM_IDLE` | Cuerpo vertical, clip `Swim_Idle`, se mece arriba/abajo (±3,5 cm a 1,7 rad/s) | Manos al frente "remando" en círculos suaves (sculling, 0,75 Hz) |
-| Nadar | `SWIM` | Crol con clip `ual_swim_fwd`, cuerpo hundido 17 cm e inclinado (horizontal), cabeza fuera | Brazada alternada de crol, ciclo de 1,25 s |
-| Nadar rápido | `SWIM_FAST` | Crol más rápido | Brazada ×1,45 más rápida |
+| Flotar quieto | `SWIM_IDLE` | Cuerpo vertical, clip `Swim_Idle`, se mece arriba/abajo (±3,5 cm a 1,7 rad/s) | Manos al frente "remando" en círculos suaves (sculling, un ciclo cada 3 s, como el clip de tercera persona) |
+| Nadar | `SWIM` | Crol con clip `ual_swim_fwd`, cuerpo hundido 17 cm e inclinado (horizontal), cabeza fuera | Brazada alternada de crol, ciclo de 2,25 s (el del clip de tercera persona) |
+| Nadar rápido | `SWIM_FAST` | Crol más rápido | Brazada ×1,41 más rápida (velocidad de nado rápido entre la normal) |
 | Salir del agua | `VAULT` justo después de nadar | Manos fijas en el borde de la orilla/baranda, el torso se inclina y sube (0,8 s) | Las dos manos suben al borde, empujan y salen de la vista (0,85 s) |
 
 - El **arma va guardada** mientras se nada y mientras se trepa, en ambas vistas.

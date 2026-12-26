@@ -60,6 +60,7 @@ import { createFramePacer, createCappedClock } from './core/framePacer.js';
 import { SceneUpscaler, readScaleOverride } from './core/upscaler.js';
 import { applyNearPlane, nearPlaneFor } from './core/nearPlane.js';
 import { createPostFx, postFxConfig } from './core/postFx.js';
+import { cineLut } from './core/cineLook.js';
 import { createFrameLoop, MAX_SIM_FRAME_DT } from './core/loop.js';
 import { NetworkManager } from './net/network.js';
 import { reviveTargetIdOf, syncReviveTarget } from './player/reviveTarget.js';
@@ -234,13 +235,28 @@ let postFxBypassed = false;
 let lobbySelfEmote = '';
 function applyPostFx() {
   const cfg = upscaler ? postFxConfig(quality.id, getSettings()) : null;
-  const key = cfg ? `${cfg.bloom}|${cfg.grade}` : '';
+  const key = cfg ? `${cfg.bloom}|${cfg.look}` : '';
   if (key === postFxKey) return;
   postFxKey = key;
   upscaler?.setPostFx(null);
   postFx?.dispose();
   postFx = cfg ? createPostFx(renderer, cfg) : null;
   upscaler?.setPostFx(postFxBypassed ? null : postFx);
+  cineOn = cfg?.look === 'cine';
+  cineMap = null;
+}
+/** Filtro de cine encendido, y para qué mapa y momento del día está puesta su paleta (null: hay que ponerla). */
+let cineOn = false;
+let cineMap = null;
+/** Pone la paleta del mapa que se ve (core/cineLook.js). Se llama en cada fotograma: solo hace algo si cambió. */
+function syncCineLook() {
+  const night = world.timeOfDay === 'night';
+  const key = cineOn ? `${world.mapData?.mapId}|${night}` : '';
+  if (key === cineMap) return;
+  cineMap = key;
+  const lut = cineOn ? cineLut(world.mapData?.mapId, night) : null;
+  postFx?.setLut(lut);
+  upscaler?.setLut(lut);
 }
 applyPostFx();
 onSettingsChange(applyPostFx);
@@ -4315,6 +4331,7 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
       scene.fog = null;
     }
   }
+  syncCineLook();
   if (upscaler && !debugCenital72) upscaler.render(scene, activeRenderCam, () => perfOverlay?.afterMainRender());
   else {
     renderer.render(scene, activeRenderCam);

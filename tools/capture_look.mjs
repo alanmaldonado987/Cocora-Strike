@@ -1,0 +1,64 @@
+/* eslint-disable no-undef -- el código de page.evaluate corre en el navegador */
+// tools/capture_look.mjs
+// Compara los colores de la imagen de Ajustes (core/postFx.js: suave, cine, no) en los mapas del juego: una imagen por vista
+// con las dos mitades del mismo cuadro, una al lado de la otra. Mismo mundo y encuadres que tools/capture_cargas.mjs.
+// Uso: node tools/capture_look.mjs <carpeta> [--mapas cocora,carguero] [--vistas 1,6] [--looks suave,cine] [--noche]
+import { chromium } from 'playwright';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import sharp from 'sharp';
+import { takeChromeLock, freeChromeLock } from './lib/chromeLock.mjs';
+import { VISTAS } from './cargas_vistas.mjs';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const args = process.argv.slice(2);
+const opt = (name, def) => {
+  const i = args.indexOf(name);
+  return i < 0 ? def : args[i + 1];
+};
+const out = path.resolve(args[0] && !args[0].startsWith('--') ? args[0] : 'capturas/look');
+const maps = opt('--mapas', Object.keys(VISTAS).join(',')).split(',');
+const picks = opt('--vistas', '1,6').split(',').map(Number);
+const looks = opt('--looks', 'suave,cine').split(',');
+const night = args.includes('--noche');
+const PORT = Number(process.env.PORT || 3106);
+const SEED = 20261224;
+const SIZE = { width: 1280, height: 720, quality: 0.9 };
+
+fs.mkdirSync(out, { recursive: true });
+const server = spawn(process.execPath, ['tools/capture_splash.mjs'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT) }, stdio: 'ignore' });
+const up = async () => {
+  try { return (await fetch(`http://localhost:${PORT}/`)).ok; } catch { return false; }
+};
+for (let i = 0; i < 80 && !(await up()); i++) await new Promise((r) => setTimeout(r, 250));
+
+await takeChromeLock('capture_look');
+let browser;
+try {
+  browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'] });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
+  page.on('console', (m) => { if (m.type() === 'error' && !/api\/|404/.test(m.text())) console.log('CONSOLE', m.text().slice(0, 400)); });
+  await page.goto(`http://localhost:${PORT}/?debug&calidad=alta`);
+  await page.waitForFunction(() => window.__cocoro && window.__loading.get() >= 100, null, { timeout: 420000 });
+  await page.evaluate(() => import('/__carga-scene.js').then((m) => { window.__carga = m; }));
+  for (const mapId of maps) {
+    await page.evaluate(([id, seed]) => window.__carga.buildMap(id, seed), [mapId, SEED]);
+    if (night) await page.evaluate(() => window.__cocoro.world.applyTimeOfDay('night'));
+    for (const n of picks) {
+      const urls = await page.evaluate(([v, l, s]) => window.__carga.shotLooks(v, l, s), [VISTAS[mapId].fotos[n - 1], looks, SIZE]);
+      const imgs = urls.map((u) => Buffer.from(u.slice(u.indexOf(',') + 1), 'base64'));
+      const file = path.join(out, `${mapId}${night ? '_noche' : ''}_${n}.jpg`);
+      await sharp({ create: { width: SIZE.width * imgs.length, height: SIZE.height, channels: 3, background: '#000' } })
+        .composite(imgs.map((input, i) => ({ input, left: i * SIZE.width, top: 0 })))
+        .jpeg({ quality: 88 })
+        .toFile(file);
+      console.log(`${path.relative(ROOT, file)} (${looks.join(' | ')})`);
+    }
+  }
+} finally {
+  await browser?.close();
+  freeChromeLock('capture_look');
+  server.kill();
+}

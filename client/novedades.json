@@ -1,5 +1,14 @@
 [
   {
+    "id": 6,
+    "fecha": "2026-12-26",
+    "titulo": "Color de cine",
+    "cambios": [
+      "Cada mapa tiene su propio color de cine: el Cocora frío y con neblina, el Malecón con tarde caliente, el Carguero gris acero y el Pueblo atómico polvoriento.",
+      "En Ajustes, «Color de la imagen» deja elegir entre Cine, Suave (los colores vivos de antes) y Sin retoque. Se ve en calidad media y alta."
+    ]
+  },
+  {
     "id": 5,
     "fecha": "2026-12-26",
     "titulo": "La danta da la cara",

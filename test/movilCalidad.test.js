@@ -216,7 +216,7 @@ test('postproceso: nunca en «movil», «baja» ni «minima»; el gobernador lo 
   const { postFxConfig } = await import('../client/js/core/postFx.js').catch(() => ({ postFxConfig: null }));
   if (postFxConfig) {
     for (const id of ['movil', 'baja', 'minima']) assert.equal(postFxConfig(id, {}), null, id);
-    assert.deepEqual(postFxConfig('alta', {}), { bloom: true, grade: true });
+    assert.deepEqual(postFxConfig('alta', {}), { bloom: true, look: 'cine' });
   }
   const fs = await import('node:fs');
   const src = fs.readFileSync(new URL('../client/js/main.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');

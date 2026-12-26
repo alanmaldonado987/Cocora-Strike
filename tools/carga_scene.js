@@ -28,7 +28,7 @@ function point(map, [x, h, z], base) {
  * @param {{ p: number[], t: number[], fov?: number, base?: number, rotated?: boolean, cloud?: string }} view
  *   rotated: coordenadas del Malecón (cx a lo largo del río, cz hacia la ciudad)
  */
-async function render(view, width, height) {
+async function render(view, width, height, draw = null) {
   const { THREE, renderer, scene, world, localPlayer } = window.__cocoro;
   const map = world.mapData;
   const R = Math.SQRT1_2;
@@ -68,10 +68,14 @@ async function render(view, width, height) {
   renderer.render(scene, cam);
   renderer.shadowMap.needsUpdate = true;
   renderer.render(scene, cam);
-  const out = document.createElement('canvas');
-  out.width = width;
-  out.height = height;
-  out.getContext('2d').drawImage(renderer.domElement, 0, 0, width, height);
+  const copy = () => {
+    const c = document.createElement('canvas');
+    c.width = width;
+    c.height = height;
+    c.getContext('2d').drawImage(renderer.domElement, 0, 0, width, height);
+    return c;
+  };
+  const out = draw ? draw(scene, cam, copy) : copy();
   renderer.setPixelRatio(prevRatio);
   renderer.setSize(prevSize.x, prevSize.y, false);
   for (const o of hidden) o.visible = true;
@@ -94,6 +98,28 @@ export async function shot(view, { width, height, quality, filter }) {
   // Se dibuja al 125 % y se reduce: bordes sin dientes
   const big = await render(view, Math.round(width * 1.25), Math.round(height * 1.25));
   return retouch(big, width, height, filter).toDataURL('image/webp', quality);
+}
+
+/**
+ * La misma vista con cada color de la imagen (`look` de core/postFx.js), con el reescalado y el posproceso del juego.
+ * @param {string[]} looks
+ * @returns {Promise<string[]>} una imagen por color
+ */
+export async function shotLooks(view, looks, { width, height, quality }) {
+  const { renderer, world } = window.__cocoro;
+  const [{ SceneUpscaler }, { createPostFx }, { cineLut }] = await Promise.all(['upscaler', 'postFx', 'cineLook'].map((m) => import(`/js/core/${m}.js`)));
+  const up = new SceneUpscaler(renderer, { scale: 1, samples: 4 });
+  const canvases = await render(view, width, height, (scene, cam, copy) => looks.map((look) => {
+    const fx = createPostFx(renderer, { look });
+    fx.setLut(cineLut(world.mapData.mapId, world.timeOfDay === 'night'));
+    up.setPostFx(fx);
+    up.render(scene, cam);
+    const c = copy();
+    fx.dispose();
+    return c;
+  }));
+  up.dispose();
+  return canvases.map((c) => c.toDataURL('image/webp', quality));
 }
 
 export async function keepColumns(mapId, wide, tall, filter) {

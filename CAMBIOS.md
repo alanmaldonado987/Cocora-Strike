@@ -1772,6 +1772,15 @@ Por probar en el juego a FPS normales:
 - La torreta .50 del Halcón (sección 32): daño y dispersión en una partida con gente, sonido a 10 balas por segundo y el clic sostenido con ratón de verdad y en el celular.
 - Los regalos con drones en el Gran Malecón y en una partida de Resurgimiento (sección 32): con prueba en el Pueblo y el Carguero, sin jugar.
 
+## 72. Filtro de cine: una paleta por mapa
+
+- **Qué se ve:** cada mapa tiene su color, con menos saturación, pasto oliva en vez de verde vivo, grano leve y viñeta. Solo en calidad media y alta con WebGL, como el resto del posproceso.
+- **Ajustes:** «Color de la imagen» (Cine, Suave o Sin retoque) reemplaza la casilla anterior. Quien la tenía apagada queda en Sin retoque.
+- **Cómo:** `client/js/core/cineLook.js` calcula una tabla 3D por mapa, de día y de noche. La GPU la lee una vez por píxel en `postFx.js`, o en `upscaler.js` si el gobernador apaga el posproceso. No toca el servidor ni las colisiones.
+- **Visibilidad:** `test/cineLook.test.js` exige que las sombras no se oscurezcan más de un 15 % y que el rojo del contorno enemigo conserve su color.
+- **Costo** (RTX 3050, 1280×720, Carguero, calidad alta): 10,28 ms por fotograma contra 10,29 ms del color de antes. Falta medir en un portátil sin tarjeta dedicada.
+- **Capturas:** `node tools/capture_look.mjs capturas/cine`, el antes a la izquierda y el filtro a la derecha.
+
 ## Qué incluir en el commit
 
 - **Sí:** `client/`, `rust/`, `panel/`, `desktop/`, `shared/`, `test/`, `tools/`, `CAMBIOS.md`, `CLAUDE.md` y los `.md` de `docs/`. El juego necesita los `.glb` nuevos de `client/assets/` (el mapa pesa unos 21 MB).

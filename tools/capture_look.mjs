@@ -2,7 +2,8 @@
 // tools/capture_look.mjs
 // Compara los colores de la imagen de Ajustes (core/postFx.js: suave, cine, no) en los mapas del juego: una imagen por vista
 // con las dos mitades del mismo cuadro, una al lado de la otra. Mismo mundo y encuadres que tools/capture_cargas.mjs.
-// Uso: node tools/capture_look.mjs <carpeta> [--mapas cocora,carguero] [--vistas 1,6] [--looks suave,cine] [--noche]
+// Uso: node tools/capture_look.mjs <carpeta> [--mapas cocora,carguero] [--vistas 1,6] [--looks suave,cine] [--noche] [--suelo]
+// `--looks cine-,cine` compara los materiales realistas del Cocora: a la izquierda sin ellos.
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -12,6 +13,17 @@ import { takeChromeLock, freeChromeLock } from './lib/chromeLock.mjs';
 import { VISTAS } from './cargas_vistas.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
+/** Vistas a la altura de los ojos (--suelo): ahí se juzgan los materiales. */
+const SUELO = {
+  cocora: [
+    { p: [-50, 1.7, -88], t: [-57, 0.8, -97], fov: 60 }, // rocas junto al río
+    { p: [-1, 1.7, 105], t: [-7, 0.8, 116], fov: 60 }, // rocas del sur
+    { p: [14, 1.7, 13], t: [8, 0.6, 4], fov: 60 }, // plaza y peñascos
+    { p: [50, 1.7, -186], t: [56, 0.8, -193], fov: 60 }, // muro de piedra
+    { p: [-28, 1.7, -40], t: [-52, 0.5, -60], fov: 65 }, // sendero y orilla del puente colgante
+    { p: [186, 1.7, -120], t: [178, 2, -148], fov: 65 } // pasto y finca
+  ]
+};
 const args = process.argv.slice(2);
 const opt = (name, def) => {
   const i = args.indexOf(name);
@@ -19,7 +31,8 @@ const opt = (name, def) => {
 };
 const out = path.resolve(args[0] && !args[0].startsWith('--') ? args[0] : 'capturas/look');
 const maps = opt('--mapas', Object.keys(VISTAS).join(',')).split(',');
-const picks = opt('--vistas', '1,6').split(',').map(Number);
+const ground = args.includes('--suelo');
+const picks = opt('--vistas', ground ? '1,2,3,4,5,6' : '1,6').split(',').map(Number);
 const looks = opt('--looks', 'suave,cine').split(',');
 const night = args.includes('--noche');
 const PORT = Number(process.env.PORT || 3106);
@@ -47,9 +60,9 @@ try {
     await page.evaluate(([id, seed]) => window.__carga.buildMap(id, seed), [mapId, SEED]);
     if (night) await page.evaluate(() => window.__cocoro.world.applyTimeOfDay('night'));
     for (const n of picks) {
-      const urls = await page.evaluate(([v, l, s]) => window.__carga.shotLooks(v, l, s), [VISTAS[mapId].fotos[n - 1], looks, SIZE]);
+      const urls = await page.evaluate(([v, l, s]) => window.__carga.shotLooks(v, l, s), [ground ? SUELO[mapId][n - 1] : VISTAS[mapId].fotos[n - 1], looks, SIZE]);
       const imgs = urls.map((u) => Buffer.from(u.slice(u.indexOf(',') + 1), 'base64'));
-      const file = path.join(out, `${mapId}${night ? '_noche' : ''}_${n}.jpg`);
+      const file = path.join(out, `${mapId}${ground ? '_suelo' : ''}${night ? '_noche' : ''}_${n}.jpg`);
       await sharp({ create: { width: SIZE.width * imgs.length, height: SIZE.height, channels: 3, background: '#000' } })
         .composite(imgs.map((input, i) => ({ input, left: i * SIZE.width, top: 0 })))
         .jpeg({ quality: 88 })

@@ -1781,6 +1781,16 @@ Por probar en el juego a FPS normales:
 - **Costo** (RTX 3050, 1280×720, Carguero, calidad alta): 10,28 ms por fotograma contra 10,29 ms del color de antes. Falta medir en un portátil sin tarjeta dedicada.
 - **Capturas:** `node tools/capture_look.mjs capturas/cine`, el antes a la izquierda y el filtro a la derecha.
 
+## 73. Materiales realistas en el Valle del Cocora
+
+- **Qué se ve:** roca con grietas y musgo en peñascos y muros, orilla mojada, bordes de pasto irregulares, luz suave en pasto y flores, y montañas con monte y neblina. Solo en el Cocora, en calidad media y alta.
+- **Cómo:** `client/js/world/realMaterials.js` guarda un interruptor (`REAL`) que leen los materiales del mapa: cambia en vivo, sin recompilar. Usa las texturas del terreno que ya estaban en memoria; no se descarga nada nuevo. No toca el servidor ni las colisiones. `?sinmateriales` lo apaga.
+- **Pasto oscuro:** la mitad de las matas recibía la luz al revés por su cara de atrás. El arreglo solo está en el Cocora; en los demás mapas sigue igual.
+- **Nubes de bolas:** al empezar cada partida, en todos los mapas, `testEnvironment.reset()` encendía las nubes viejas encima de las del cielo. Corregido, y ahora la orden `nubes` del campo de pruebas apaga las que se ven.
+- **Costo** (RTX 3050, 1920×1080, Práctica): entre 0,4 y 0,9 ms más por fotograma en alta, y entre 0,1 y 0,4 ms en media. Falta medir en un portátil sin tarjeta dedicada.
+- **Capturas:** `node tools/capture_look.mjs capturas/materiales --mapas cocora --suelo --looks cine-,cine`, el antes a la izquierda.
+- **Pendiente:** el agua y su espuma, los árboles, los costales y la plaza de las ruinas siguen con aspecto de caricatura; y los demás mapas.
+
 ## Qué incluir en el commit
 
 - **Sí:** `client/`, `rust/`, `panel/`, `desktop/`, `shared/`, `test/`, `tools/`, `CAMBIOS.md`, `CLAUDE.md` y los `.md` de `docs/`. El juego necesita los `.glb` nuevos de `client/assets/` (el mapa pesa unos 21 MB).

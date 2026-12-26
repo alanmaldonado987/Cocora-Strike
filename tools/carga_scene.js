@@ -107,9 +107,12 @@ export async function shot(view, { width, height, quality, filter }) {
  */
 export async function shotLooks(view, looks, { width, height, quality }) {
   const { renderer, world } = window.__cocoro;
-  const [{ SceneUpscaler }, { createPostFx }, { cineLut }] = await Promise.all(['upscaler', 'postFx', 'cineLook'].map((m) => import(`/js/core/${m}.js`)));
+  const [{ SceneUpscaler }, { createPostFx }, { cineLut }, { REAL }] = await Promise.all(['core/upscaler', 'core/postFx', 'core/cineLook', 'world/realMaterials'].map((m) => import(`/js/${m}.js`)));
   const up = new SceneUpscaler(renderer, { scale: 1, samples: 4 });
-  const canvases = await render(view, width, height, (scene, cam, copy) => looks.map((look) => {
+  const canvases = await render(view, width, height, (scene, cam, copy) => looks.map((name) => {
+    // `cine-` es el filtro de cine sin los materiales realistas (world/realMaterials.js)
+    const look = name.replace('-', '');
+    REAL.value = name === look && world.mapData.mapId === 'cocora' ? 1 : 0;
     const fx = createPostFx(renderer, { look });
     fx.setLut(cineLut(world.mapData.mapId, world.timeOfDay === 'night'));
     up.setPostFx(fx);

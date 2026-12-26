@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { WATER_LEVEL, WORLD_HALF, createRNG, fbm2D, isScenarioMapId } from '/shared/mapData.js';
 import { usesCheapMaterials } from '../core/textureBudget.js';
+import { injectRealHillside, injectRealPanorama } from './realMaterials.js';
 import {
   IMPOSTOR_CELLS,
   getCocoraForestImpostorTexture,
@@ -275,7 +276,10 @@ export const horizonLandscapeMethods = {
     const hillside = soft ? getCocoraHillsideTexture() : null;
     // Niebla más suave que la del mapa (misma densidad y color de la escena, multiplicada por FAR_FOG)
     mat.onBeforeCompile = (shader) => {
-      if (hillside) injectHillside(shader, hillside);
+      if (hillside) {
+        injectHillside(shader, hillside);
+        injectRealHillside(shader);
+      }
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <fog_fragment>',
         `#ifdef USE_FOG
@@ -352,6 +356,12 @@ export const horizonLandscapeMethods = {
         fog: true
       });
       applySoftFarFog(panoMat, 0.56);
+      const panoFog = panoMat.onBeforeCompile;
+      panoMat.onBeforeCompile = (shader, r) => {
+        panoFog.call(panoMat, shader, r);
+        injectRealPanorama(shader);
+      };
+      panoMat.customProgramCacheKey = () => 'cocora-panorama';
       const panoMesh = new THREE.Mesh(panoGeo, panoMat);
       panoMesh.name = 'cocoraPanoramaRing';
       panoMesh.castShadow = false;

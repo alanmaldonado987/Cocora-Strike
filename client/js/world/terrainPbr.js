@@ -14,6 +14,8 @@
 
 import { assetUrl } from '../core/assetUrl.js';
 import * as THREE from 'three';
+import { REAL } from './realMaterials.js';
+import { WATER_LEVEL } from '../../../shared/mapData.js';
 import { injectSplatVertex, SPLAT_FRAGMENT_COMMON, terrainPlotGlsl } from './terrainSplat.js';
 
 const BASE = assetUrl('/assets/textures/terrain_pbr/');
@@ -198,6 +200,9 @@ export async function preloadTerrainPbr(renderer, qualityId = '') {
   return _arrays;
 }
 
+/** Los tres arreglos ya cargados ({ albedo, normal, orm }) o null: también los usa la roca (realMaterials.js). */
+export const terrainPbrTextures = () => _arrays;
+
 /** Ya cargado (para que terrain.js elija el material sin esperar). */
 export function terrainPbrReady() {
   return Boolean(_arrays);
@@ -212,6 +217,8 @@ uniform float uPbrNormalScale;
 uniform float uPbrAoStrength;
 uniform float uPbrBrightness;
 uniform vec2 uPbrNormalFade;
+uniform float uReal;
+varying float vTerrainY;
 ${SPLAT_FRAGMENT_COMMON}
 // Suma ponderada de una capa (color, normal en espacio tangente y ORM). Derivadas explícitas: saltar capas sin peso
 // no rompe el mipmap.
@@ -244,11 +251,15 @@ export function applyTerrainPbr(material) {
     // Sin la rampa toon el suelo quedaba ~10 % más oscuro que el resto del mundo (medido en 7 vistas)
     uPbrBrightness: { value: 1.12 },
     // Relieve pleno hasta 12 m y 25 % desde 70 m: de lejos el mapa de normales solo parpadeaba (puntos blancos en el pasto)
-    uPbrNormalFade: { value: new THREE.Vector2(12, 70) }
+    uPbrNormalFade: { value: new THREE.Vector2(12, 70) },
+    uReal: REAL
   };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     injectSplatVertex(shader);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vTerrainY;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvTerrainY = (modelMatrix * vec4(transformed, 1.0)).y;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${FRAG_COMMON}\n${terrainPlotGlsl()}`)
       .replace(
@@ -270,10 +281,24 @@ export function applyTerrainPbr(material) {
   float pbrW = vSplatA.x + vSplatA.y + vSplatA.z + vSplatA.w + vSplatB.x + vSplatB.y;
   if (pbrW > 0.002) diffuseColor.rgb = mix(diffuseColor.rgb, splatSoilTint(diffuseColor.rgb, pbrCol / pbrW, pbrW), clamp(pbrW, 0.0, 1.0) * 0.95);
   // Pasto: su textura sobre el tono del mapa (splatGrassTint, el mismo que el terreno toon)
-  if (vSplatB.z > PBR_MIN) {
+  float grassW = vSplatB.z;
+  if (uReal > 0.5 && grassW > PBR_MIN) {
+    // El pasto entra por las grietas del suelo y a manchones: el borde deja de ser un degradado parejo
+    float low = pbrW > 0.05 ? 0.8 - pbrOrm.x / pbrW : 0.0;
+    float edge = 4.0 * grassW * (1.0 - min(grassW, 1.0));
+    grassW = clamp(grassW + edge * ((splatNoise(vSplatXZ * 1.7) - 0.5) * 0.7 + low * 0.8), 0.0, 1.0);
+  }
+  if (grassW > PBR_MIN) {
     vec3 gCol = vec3(0.0);
-    pbrLayer(6, vSplatB.z, pbrDx, pbrDy, gCol, pbrN, pbrOrm);
-    diffuseColor.rgb = mix(diffuseColor.rgb, splatGrassTint(diffuseColor.rgb, gCol / vSplatB.z), vSplatB.z);
+    pbrLayer(6, grassW, pbrDx, pbrDy, gCol, pbrN, pbrOrm);
+    gCol /= grassW;
+    if (uReal > 0.5) {
+      // La misma textura, cuatro veces más grande y corrida: de lejos no se ve la cuadrícula
+      float far = mix(0.35, 0.8, smoothstep(10.0, 60.0, length(vViewPosition)));
+      float t4 = uPbrTile[6] * 0.23;
+      gCol = mix(gCol, textureGrad(tPbrAlbedo, vec3(vSplatXZ.yx * t4 + 0.37, 6.0), pbrDx.yx * t4, pbrDy.yx * t4).rgb, far);
+    }
+    diffuseColor.rgb = mix(diffuseColor.rgb, splatGrassTint(diffuseColor.rgb, gCol), grassW);
   }
   // Parcelas de café: surcos labrados pintados sobre el pasto (sin geometría)
   float cofW = 0.0;
@@ -289,7 +314,7 @@ export function applyTerrainPbr(material) {
     }
   }
   // Pesos que suman más de 1: se normalizan. Menos de 1 (poca capa): el resto es suelo plano, rugoso y sin oclusión
-  float pbrTot = pbrW + vSplatB.z + cofW;
+  float pbrTot = pbrW + grassW + cofW;
   if (pbrTot > 1.0) {
     pbrN /= pbrTot;
     pbrOrm /= pbrTot;
@@ -298,10 +323,13 @@ export function applyTerrainPbr(material) {
     pbrOrm += vec2(1.0, 0.95) * (1.0 - pbrTot);
   }
   // Un poco de la oclusión en el color: las grietas se leen también al sol
-  diffuseColor.rgb *= mix(1.0, pbrOrm.x, 0.45 * uPbrAoStrength) * uPbrBrightness;`
+  diffuseColor.rgb *= mix(1.0, pbrOrm.x, 0.45 * uPbrAoStrength) * uPbrBrightness;
+  // Orilla mojada: más oscura y con algo de brillo, con borde irregular
+  float terrainWet = uReal * (1.0 - smoothstep(0.1, 0.55, vTerrainY - ${WATER_LEVEL.toFixed(2)} + (splatNoise(vSplatXZ * 0.9) - 0.5) * 0.35));
+  diffuseColor.rgb *= mix(1.0, 0.55, terrainWet);`
       )
       // Suelo: nunca brillante (los JPEG de rugosidad bajan a ~0,3 en algunas piedras y daban destellos)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(roughness * pbrOrm.y, 0.6, 1.0);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(clamp(roughness * pbrOrm.y, 0.6, 1.0), 0.5, terrainWet);')
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
@@ -312,7 +340,7 @@ export function applyTerrainPbr(material) {
     vec3 T = normalize(tv - normal * dot(normal, tv));
     vec3 B = normalize(bv - normal * dot(normal, bv));
     float pbrFade = mix(1.0, 0.25, smoothstep(uPbrNormalFade.x, uPbrNormalFade.y, length(vViewPosition)));
-    vec3 nTs = normalize(vec3(pbrN.xy * uPbrNormalScale * pbrFade, max(pbrN.z, 0.05)));
+    vec3 nTs = normalize(vec3(pbrN.xy * uPbrNormalScale * mix(1.0, 1.55, uReal) * pbrFade, max(pbrN.z, 0.05)));
     normal = normalize(T * nTs.x + B * nTs.y + normal * nTs.z);
   }`
       )
@@ -326,7 +354,7 @@ export function applyTerrainPbr(material) {
   }`
       );
   };
-  material.customProgramCacheKey = () => 'terrain-pbr-v4';
+  material.customProgramCacheKey = () => 'terrain-pbr-v5';
   material.needsUpdate = true;
   return true;
 }

@@ -61,6 +61,7 @@ import { SceneUpscaler, readScaleOverride } from './core/upscaler.js';
 import { applyNearPlane, nearPlaneFor } from './core/nearPlane.js';
 import { createPostFx, postFxConfig } from './core/postFx.js';
 import { cineLut } from './core/cineLook.js';
+import { syncRealMaterials } from './world/realMaterials.js';
 import { createFrameLoop, MAX_SIM_FRAME_DT } from './core/loop.js';
 import { NetworkManager } from './net/network.js';
 import { reviveTargetIdOf, syncReviveTarget } from './player/reviveTarget.js';
@@ -4332,6 +4333,7 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
     }
   }
   syncCineLook();
+  syncRealMaterials(world.mapData?.mapId, quality.id);
   if (upscaler && !debugCenital72) upscaler.render(scene, activeRenderCam, () => perfOverlay?.afterMainRender());
   else {
     renderer.render(scene, activeRenderCam);

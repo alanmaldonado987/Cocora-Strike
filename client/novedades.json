@@ -1,5 +1,16 @@
 [
   {
+    "id": 7,
+    "fecha": "2026-12-26",
+    "titulo": "El Cocora más real",
+    "cambios": [
+      "En el Valle del Cocora las rocas y los muros tienen piedra de verdad, con grietas y musgo, y se ven mojados junto al río.",
+      "El pasto y las flores ya no tienen matas casi negras: la luz les llega pareja.",
+      "Las montañas del fondo muestran monte y neblina en vez de manchas. Todo esto se ve en calidad media y alta.",
+      "En todos los mapas desaparecen las nubes de bolas que salían encima de las demás al empezar la partida."
+    ]
+  },
+  {
     "id": 6,
     "fecha": "2026-12-26",
     "titulo": "Color de cine",

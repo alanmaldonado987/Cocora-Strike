@@ -7,6 +7,7 @@
 // @ts-check
 
 import { GRID_SIZE, SURFACE } from '../config.js';
+import { dcos, dsin } from '../detMath.js';
 import { SpatialCollisionIndex, SpatialExclusionGrid } from '../spatial.js';
 import { ERA_STRUCTURE_MODELS, eraStructureSize, placeEraStructures } from './eraStructures.js';
 import { placeDestructibleHouses } from './destructibleHouses.js';
@@ -352,8 +353,8 @@ export function testFieldLayout() {
 
   // ---- Consolas: mueble con colisión y pantalla de adorno ----
   for (const t of TEST_FIELD_TERMINALS) {
-    const fx = Math.round(Math.sin(t.yaw)); // hacia dónde mira la pantalla (hacia dentro de la sala)
-    const fz = Math.round(Math.cos(t.yaw));
+    const fx = Math.round(dsin(t.yaw)); // hacia dónde mira la pantalla (hacia dentro de la sala)
+    const fz = Math.round(dcos(t.yaw));
     const wide = fz !== 0; // pantalla hacia ±z: el mueble es ancho en x
     const w = wide ? 1.1 : 0.6;
     const d = wide ? 0.6 : 1.1;

@@ -6,8 +6,8 @@
 import * as THREE from 'three';
 import { isSharedCocoraResource } from './cocoraAssets.js';
 import { syncAvatarLod, soldierPixels } from '../player/avatarLod.js';
-import { isSharedArmasV1Geometry, isSharedArmasV1Material } from '/Modelos%203D/armasV1.js';
-import { isSharedAircraftGeometry, isSharedAircraftMaterial } from '/Modelos%203D/avionesShared.js';
+import { isSharedArmasV1Geometry, isSharedArmasV1Material } from '../models/armasV1.js';
+import { isSharedAircraftGeometry, isSharedAircraftMaterial } from '../models/avionesShared.js';
 import { generateMapSteps, mapKey, isScenarioMapId, sanitizeMapId, isMaleconMapId, damp, attachPhysicsWorld, disposePhysicsWorld } from '/shared/mapData.js';
 import { buildScenarioPieces } from './scenarioPieces.js';
 import { buildPuebloGround } from './puebloTown.js';

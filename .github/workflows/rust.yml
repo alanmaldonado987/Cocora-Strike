@@ -1,0 +1,187 @@
+# Migración del servidor a Rust (rust/): formato, lint, pruebas y compilación a WASM en cada cambio.
+name: Rust
+
+on:
+  push:
+    paths: ['rust/**', 'tools/rust/**', 'test/cocoraWasm.test.js', 'shared/math.js', 'shared/detMath.js', 'shared/config.js',
+            'shared/map/terrain.js', 'shared/map/bridges.js', 'shared/map/pois.data.js', 'shared/map/puentes3d.data.js',
+            'shared/spatial.js', 'shared/map/buildings.js', 'shared/map/eraStructures.js', 'shared/map/destructibleHouses.js',
+            'shared/map/orientedBox.js', 'shared/map/footprint.js', 'shared/physics/collisionProxy.js',
+            'shared/map/eraCollisionProxy.data.js', 'shared/map/casas3d.data.js', 'shared/map/eventos3d.data.js',
+            'shared/regalos.data.js', 'client/assets/models/structures/**',
+            'shared/map/props.js', 'shared/map/rockShape.js', 'shared/map/natureColliders.js', 'shared/mapGen.js',
+            'shared/map/mapRegistry.js', 'shared/map/flatMap.js', 'shared/maps.js', 'shared/physics/collision.js', 'shared/sights.js',
+            'shared/suppressor.js', 'shared/physics/**', 'shared/shield.js', 'shared/armor.js', 'shared/downed.js',
+            'shared/weaponGroups.js', 'shared/vehicles.js', 'shared/weapons.js', 'shared/weaponVariants.js', 'shared/fireModes.js',
+            'shared/spread.js', 'shared/ballistics.js', 'shared/bulletSim.js', 'shared/hitbox.js', 'shared/grenade.js',
+            'shared/melee.js', 'shared/hitboxLoco8.data.js', 'shared/map/openingStyles.js', 'test/cuentas.test.js',
+            'shared/heavyFlight.js', 'shared/placedExplosives.js', 'shared/crate.js', 'shared/reloadPlan.js',
+            'shared/teamMode.js', 'shared/resurgenceMode.js', 'shared/revive.js',
+            'shared/map/scenarios/**', 'shared/map/containers.js',
+            'shared/map/malecon*.js', 'shared/map/skatepark*.js', 'shared/map/ferrisRide.js', 'shared/fruitTrees.js',
+            'client/js/net/wasmSim.js', 'shared/physics/reconcile.js', 'test/wasmSim.test.js', 'client/js/net/prediction.js',
+            'tools/perf/loader.mjs',
+            'shared/snapshot*.js', 'client/js/net/wasmProto.js', 'tools/replay/readReports.mjs',
+            'shared/emotes.js', 'shared/pings.js', 'shared/drones.js',
+            'test/wasmProto.test.js', 'test/helpers/*.mjs', 'test/fixtures/**',
+            'client/js/net/network.js', 'shared/protocol.js',
+            'client/js/main.js', 'client/js/net/wasmReport.js',
+            'desktop/common/lanAddresses.js', 'client/js/core/errorLog.js', 'client/js/net/pingMeter.js',
+            'test/readReports.test.js', 'test/wasmReport.test.js', 'test/clientErrors.test.js',
+            'package-lock.json', 'test/rustSocket.test.js', 'test/rustServidor*.test.js',
+            'test/rustCanal.test.js', 'test/channelPackets.test.js', 'test/worldChannel.test.js', 'test/redMalaUdp.test.js',
+            'client/js/net/channelPackets.js', 'client/js/net/worldChannel.js', 'client/js/net/rtcChannel.js',
+            'panel/**',
+            'shared/text.js', 'shared/loadout.js', 'shared/testField.js', 'shared/gunGameMode.js',
+            'desktop/server/**', 'desktop/common/**', 'package.json', 'test/desktopServer.test.js',
+            'test/serverProcess.test.js', 'test/arrancarRust.test.js',
+            '.gitattributes', '.github/workflows/rust.yml']
+  pull_request:
+    paths: ['rust/**', 'tools/rust/**', 'test/cocoraWasm.test.js', 'shared/math.js', 'shared/detMath.js', 'shared/config.js',
+            'shared/map/terrain.js', 'shared/map/bridges.js', 'shared/map/pois.data.js', 'shared/map/puentes3d.data.js',
+            'shared/spatial.js', 'shared/map/buildings.js', 'shared/map/eraStructures.js', 'shared/map/destructibleHouses.js',
+            'shared/map/orientedBox.js', 'shared/map/footprint.js', 'shared/physics/collisionProxy.js',
+            'shared/map/eraCollisionProxy.data.js', 'shared/map/casas3d.data.js', 'shared/map/eventos3d.data.js',
+            'shared/regalos.data.js', 'client/assets/models/structures/**',
+            'shared/map/props.js', 'shared/map/rockShape.js', 'shared/map/natureColliders.js', 'shared/mapGen.js',
+            'shared/map/mapRegistry.js', 'shared/map/flatMap.js', 'shared/maps.js', 'shared/physics/collision.js', 'shared/sights.js',
+            'shared/suppressor.js', 'shared/physics/**', 'shared/shield.js', 'shared/armor.js', 'shared/downed.js',
+            'shared/weaponGroups.js', 'shared/vehicles.js', 'shared/weapons.js', 'shared/weaponVariants.js', 'shared/fireModes.js',
+            'shared/spread.js', 'shared/ballistics.js', 'shared/bulletSim.js', 'shared/hitbox.js', 'shared/grenade.js',
+            'shared/melee.js', 'shared/hitboxLoco8.data.js', 'shared/map/openingStyles.js', 'test/cuentas.test.js',
+            'shared/heavyFlight.js', 'shared/placedExplosives.js', 'shared/crate.js', 'shared/reloadPlan.js',
+            'shared/teamMode.js', 'shared/resurgenceMode.js', 'shared/revive.js',
+            'shared/map/scenarios/**', 'shared/map/containers.js',
+            'shared/map/malecon*.js', 'shared/map/skatepark*.js', 'shared/map/ferrisRide.js', 'shared/fruitTrees.js',
+            'client/js/net/wasmSim.js', 'shared/physics/reconcile.js', 'test/wasmSim.test.js', 'client/js/net/prediction.js',
+            'tools/perf/loader.mjs',
+            'shared/snapshot*.js', 'client/js/net/wasmProto.js', 'tools/replay/readReports.mjs',
+            'shared/emotes.js', 'shared/pings.js', 'shared/drones.js',
+            'test/wasmProto.test.js', 'test/helpers/*.mjs', 'test/fixtures/**',
+            'client/js/net/network.js', 'shared/protocol.js',
+            'client/js/main.js', 'client/js/net/wasmReport.js',
+            'desktop/common/lanAddresses.js', 'client/js/core/errorLog.js', 'client/js/net/pingMeter.js',
+            'test/readReports.test.js', 'test/wasmReport.test.js', 'test/clientErrors.test.js',
+            'package-lock.json', 'test/rustSocket.test.js', 'test/rustServidor*.test.js',
+            'test/rustCanal.test.js', 'test/channelPackets.test.js', 'test/worldChannel.test.js', 'test/redMalaUdp.test.js',
+            'client/js/net/channelPackets.js', 'client/js/net/worldChannel.js', 'client/js/net/rtcChannel.js',
+            'panel/**',
+            'shared/text.js', 'shared/loadout.js', 'shared/testField.js', 'shared/gunGameMode.js',
+            'desktop/server/**', 'desktop/common/**', 'package.json', 'test/desktopServer.test.js',
+            'test/serverProcess.test.js', 'test/arrancarRust.test.js',
+            '.gitattributes', '.github/workflows/rust.yml']
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Los datos del Valle horneados en cocora-map (el .rs y el binario de las estructuras) están al día con shared/
+      - run: node ../tools/rust/hornearValle.mjs --comprobar
+      # Los vectores del Valle se vuelven a sacar del shared/ vivo, en Linux: si alguien cambia el terreno, el cauce, el
+      # nivelado, los índices espaciales, las estructuras, el derrumbe, los props o el armado del mapa en JS sin portarlo, cargo test
+      # falla. Con --traza las pruebas de estructuras y de props señalan la primera mutación distinta
+      - run: node ../tools/rust/vectoresValle.mjs rio terreno nivelar espacial estructuras formas props mapa derrumbe --traza
+      - run: node ../tools/rust/huellaValle.mjs muestras datos
+      # El campo de pruebas (shared/map/flatMap.js), que es el Valle con una semilla reservada
+      - run: node ../tools/rust/vectoresPlano.mjs --detalle
+      # Lo mismo con los escenarios pequeños (Pueblo atómico y Carguero): sus datos horneados y sus vectores, con las
+      # líneas de cada sección para que la prueba diga la primera hoja distinta
+      - run: node ../tools/rust/hornearEscenarios.mjs --comprobar
+      - run: node ../tools/rust/vectoresEscenarios.mjs --detalle
+      # Y con los tres sectores del Gran Malecón: datos horneados, geometría común, trazado y piezas del Sur, y vectores de
+      # cada sector
+      - run: node ../tools/rust/hornearMalecon.mjs --comprobar
+      - run: node ../tools/rust/vectoresMalecon.mjs --detalle
+      # Y con el movimiento (cocora-sim): las constantes y los tipos de vehículo horneados, y los vectores del estado, las
+      # consultas, el recorrido a pie de 10.000 pasos por mapa y el de los vehículos y la Luna del Río, vueltos a sacar de
+      # stepPlayer y stepVehicle en Linux. Si cambian, alguien tocó el movimiento en JS sin volver a generar los vectores
+      # (y cargo test dirá si además falta portarlo a Rust)
+      - run: node ../tools/rust/hornearSim.mjs --comprobar
+      - run: node ../tools/rust/vectoresSim.mjs --traza
+      # Y con las tablas binarias del world_tick (cocora-proto): las columnas horneadas y los vectores, vueltos a sacar de
+      # shared/snapshotBinary.js
+      - run: node ../tools/rust/hornearProto.mjs --comprobar
+      - run: node ../tools/rust/vectoresProto.mjs
+      - run: git diff --exit-code -- cocora-sim/tests/data cocora-proto/tests/data
+      # Y las armas, los explosivos, el botín y los modos horneados en cocora-rules. Sus vectores se comprueban más abajo:
+      # los rayos de Node piden Rapier, que llega con npm ci
+      - run: node ../tools/rust/hornearReglas.mjs --comprobar
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --target wasm32-unknown-unknown -p cocora-math -p cocora-map -p cocora-rules
+      - run: cargo build --target wasm32-unknown-unknown -p cocora-wasm
+      # El núcleo como WASM cargado desde Node da lo mismo que shared/ (test/cocoraWasm.test.js): como compara con el
+      # código vivo de shared/, también avisa si alguien cambió el terreno sin portarlo
+      - run: cargo install wasm-bindgen-cli --version "$(grep -A1 'name = "wasm-bindgen"' Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')" --locked
+      - run: node ../tools/rust/compilarWasm.mjs
+      - run: node --test ../test/cocoraWasm.test.js
+      # La predicción del cliente con ese WASM (client/js/net/wasmSim.js, ?simwasm) da lo mismo que stepPlayer
+      - run: node --test ../test/wasmSim.test.js
+      # Lo que sigue pide las dependencias de npm (sin las de desarrollo)
+      - run: npm ci --omit=dev --ignore-scripts
+        working-directory: .
+      # Las mallas de choque de las edificaciones del Valle y del campo de pruebas (cocora-rayos), sacadas de los .glb con Rapier
+      - run: node ../tools/rust/hornearMallas.mjs --comprobar
+      # Las reglas de combate y los rayos contra el mapa (cocora-rules y cocora-rayos), vueltos a sacar de shared/: si
+      # cambian, alguien tocó una regla en JS sin volver a generar los vectores ni portarla a Rust
+      - run: node ../tools/rust/vectoresReglas.mjs
+      - run: git diff --exit-code -- cocora-rules/tests/data cocora-rayos/tests/data
+      # Los paquetes del canal UDP (cocora-server), vueltos a sacar de client/js/net/channelPackets.js
+      - run: node ../tools/rust/vectoresCanal.mjs
+      - run: git diff --exit-code -- cocora-server/tests/data
+      # El decodificador con ese WASM (?protowasm) lee lo mismo que shared/snapshotBinary.js
+      - run: node --test ../test/wasmProto.test.js
+      # Los informes de la sesión en la LAN: el que arma cada navegador, el registro y quien decide (npm run informes)
+      - run: node --test ../test/readReports.test.js ../test/wasmReport.test.js ../test/clientErrors.test.js
+      # El cliente de Socket.IO del navegador contra el servidor de Rust
+      - run: cargo build --release --locked -p cocora-server -p cocora-sala
+      - run: node --test ../test/rustSocket.test.js
+      # El servidor completo: conexiones, archivos del juego, registro de errores, panel /admin y un minuto de partida con bots,
+      # que se graba y se repite sin diferencias
+      - run: node --test ../test/rustServidor.test.js ../test/rustServidorHttp.test.js ../test/rustServidorRegistro.test.js ../test/rustServidorAdmin.test.js ../test/rustServidorEntorno.test.js
+      # El servidor manejado por el programa de escritorio y por npm start
+      - run: node --test ../test/serverProcess.test.js ../test/desktopServer.test.js ../test/arrancarRust.test.js
+      - run: node --test ../test/rustServidorPartidas.test.js ../test/cuentas.test.js
+      # El canal UDP: los paquetes y el lado del navegador, y partidas por WebRTC con el Chrome de la máquina, que se maneja con
+      # Playwright (dependencia de desarrollo)
+      - run: npm ci --ignore-scripts
+        working-directory: .
+      - run: node --test ../test/channelPackets.test.js ../test/worldChannel.test.js ../test/redMalaUdp.test.js
+      - run: node --test ../test/rustCanal.test.js
+
+  # El ejecutable que se juega es el de Windows: lo que toca el sistema (red, archivos, procesos) se prueba también allí
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --omit=dev --ignore-scripts
+      - run: cargo build --release --locked -p cocora-server -p cocora-sala --manifest-path rust/Cargo.toml
+      - run: cargo test --locked -p cocora-server -p cocora-sala --manifest-path rust/Cargo.toml
+      - run: node --test test/rustServidor.test.js test/rustServidorHttp.test.js test/rustServidorRegistro.test.js test/rustServidorAdmin.test.js test/rustServidorEntorno.test.js
+      - run: node --test test/serverProcess.test.js test/desktopServer.test.js test/arrancarRust.test.js test/vigilarFuentes.test.js test/puertoCanal.test.js
+      - run: node --test test/rustServidorPartidas.test.js test/cuentas.test.js

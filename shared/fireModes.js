@@ -9,6 +9,8 @@
 //   una bala del cargador por cada una.
 // @ts-check
 
+import { dcos, dsin, dtan } from './detMath.js';
+
 /** Margen con el que el servidor acepta un disparo antes de tiempo (latencia y reloj del cliente). */
 export const CADENCE_SLACK = 0.82;
 /** Una bala sigue la ráfaga si llega antes de este múltiplo de `burstIntervalMs`; si no, empieza otra ráfaga. */
@@ -118,11 +120,11 @@ export function triangleDirs(dir, spreadRad, out = [{ x: 0, y: 0, z: 0 }, { x: 0
   const ux = 0 * dir.z - rz * dir.y;
   const uy = rz * dir.x - rx * dir.z;
   const uz = rx * dir.y - 0 * dir.x;
-  const t = Math.tan(spreadRad);
+  const t = dtan(spreadRad);
   for (let i = 0; i < 3; i++) {
     const a = TRIANGLE_ANGLES[i];
-    const c = Math.cos(a) * t;
-    const s = Math.sin(a) * t;
+    const c = dcos(a) * t;
+    const s = dsin(a) * t;
     const x = dir.x + rx * c + ux * s;
     const y = dir.y + uy * s;
     const z = dir.z + rz * c + uz * s;

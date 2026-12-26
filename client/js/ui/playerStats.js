@@ -1,6 +1,6 @@
 // client/js/ui/playerStats.js
 // Perfil local del jugador (se guarda en el navegador): partidas, victorias y bajas, y un nivel que sube con la
-// experiencia que dan. Con cuenta en el servidor (server/accounts.js) esto es una copia: el servidor suma cada partida y
+// experiencia que dan. Con cuenta en el servidor (rust/cocora-server/src/cuentas.rs) esto es una copia: el servidor suma cada partida y
 // manda el total (ACCOUNT), que pisa lo de aquí.
 
 const STORAGE_KEY = 'cocora.stats.v1';

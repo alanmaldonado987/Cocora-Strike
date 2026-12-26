@@ -82,6 +82,8 @@ export function createNewsModal({ audio, url = '/novedades.json', onSeen } = {})
   if (!drawer || !list || !button) return { open() {}, close() {}, seen: () => null, setSeen() {} };
   /** @type {ReturnType<typeof sanitizeNews>} */
   let entries = [];
+  // Se mira ya: la entrada automática a la sala guarda el apodo antes de que lleguen las novedades
+  const returning = hasPlayedBefore();
 
   function render(shown, fresh) {
     list.replaceChildren(
@@ -151,7 +153,7 @@ export function createNewsModal({ audio, url = '/novedades.json', onSeen } = {})
       if (!entries.length) return;
       button.classList.remove('hidden');
       const seen = readSeen();
-      const pending = pendingNews(entries, seen, hasPlayedBefore());
+      const pending = pendingNews(entries, seen, returning);
       if (!pending.length) {
         if (seen === null) writeSeen(entries[0].id); // jugador nuevo: empieza al día
         return;

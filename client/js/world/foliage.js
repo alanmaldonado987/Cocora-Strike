@@ -9,7 +9,7 @@ import {
   createExternalRockPrototypeGeo,
   createRiverCobblePrototypeGeo,
   createExternalFencePrototypeGeo
-} from '/Modelos%203D/cocoraModels.js';
+} from '../models/cocoraModels.js';
 import { SURFACE, WATER_LEVEL, WORLD_HALF, createRNG, getRiverCenterWorldX, getWaterProfileAt, isScenarioMapId } from '/shared/mapData.js';
 import {
   _tmpVecA,

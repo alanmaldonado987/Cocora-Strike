@@ -6,6 +6,7 @@
 // (los perdigones de la escopeta, que los reparte él).
 // @ts-check
 import { MOVEMENT_CONFIG } from './config.js';
+import { dcos, dexp, dsin } from './detMath.js';
 
 /** Lo que se abre (rad) andando a la velocidad normal; corriendo, en proporción. */
 const MOVE_ADD = 0.016;
@@ -67,7 +68,7 @@ const BLOOM_ADS = 0.4;
  */
 export function decayBloom(bloom, dt) {
   if (!(bloom > 1e-6)) return 0;
-  return bloom * Math.exp(-Math.max(0, dt) / BLOOM_DECAY_S);
+  return bloom * dexp(-Math.max(0, dt) / BLOOM_DECAY_S);
 }
 
 /**
@@ -109,7 +110,7 @@ export function pelletOffset(i, count, cone, rot, jA, jR, out) {
   const k = inRing ? i : i - inner;
   const a = rot + (inRing ? Math.PI / 2 : 0) + ((k + 0.25 * jA) / n) * Math.PI * 2;
   const r = cone * (inRing ? PELLET_INNER_R : PELLET_OUTER_R) * (1 + 0.15 * jR);
-  out.u = Math.cos(a) * r;
-  out.v = Math.sin(a) * r;
+  out.u = dcos(a) * r;
+  out.v = dsin(a) * r;
   return out;
 }

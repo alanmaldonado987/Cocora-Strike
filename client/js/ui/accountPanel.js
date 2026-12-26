@@ -1,6 +1,6 @@
 // client/js/ui/accountPanel.js
 // Panel «Cuenta» del lobby: pedir un código de recuperación (el servidor lo muestra una sola vez) y escribir el de otra
-// cuenta para usarla en este navegador. La cuenta vive en el servidor (server/accounts.js); aquí solo se piden las dos cosas
+// cuenta para usarla en este navegador. La cuenta vive en el servidor (rust/cocora-server/src/cuentas.rs); aquí solo se piden las dos cosas
 // y se muestra la respuesta. El botón aparece cuando el servidor confirma que hay cuenta (enable).
 
 const ERRORS = {

@@ -1,6 +1,6 @@
 // shared/melee.js
 // Cuerpo a cuerpo: la cadena de tres golpes, los puños y el lanzamiento del arma blanca. Solo reglas y números: las
-// usan el servidor (server/room/melee.js: daño, cadencia y vuelo del arma lanzada) y el cliente (qué golpe animar en
+// usan el servidor (rust/cocora-sala/src/melee.rs: daño, cadencia y vuelo del arma lanzada) y el cliente (qué golpe animar en
 // primera y tercera persona, cuándo deja dar el siguiente y por dónde vuela el arma que se ve).
 //
 // La ranura sigue siendo `fists` (WEAPONS.fists). Lo que hay en la mano va en weaponSkins.fists: una variante de

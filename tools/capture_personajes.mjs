@@ -6,11 +6,11 @@
 //   sin --poses: todas; sin --ids: los 20 en 4 grupos de 5 (con 1 o 2 ids salen en grande). Escribe además <carpeta>/index.html.
 // Ejemplo: node tools/capture_personajes.mjs capturas/personajes --poses idle_fusil,sprint,trepar
 import { chromium } from 'playwright';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { takeChromeLock, freeChromeLock } from './lib/chromeLock.mjs';
+import { startGameServer } from './lib/gameServer.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name) => {
@@ -30,7 +30,7 @@ fs.mkdirSync(out, { recursive: true });
 const health = async () => { try { return (await fetch(`http://localhost:${PORT}/health`)).ok; } catch { return false; } };
 let server = null;
 if (!(await health())) {
-  server = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(PORT) }, stdio: 'ignore' });
+  server = startGameServer({ port: PORT });
   for (let i = 0; i < 80 && !(await health()); i++) await new Promise((r) => setTimeout(r, 250));
 }
 const html = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'capture_personajes.html'), 'utf8');

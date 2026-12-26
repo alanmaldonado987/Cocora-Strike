@@ -31,10 +31,7 @@ import {
   RETICLES
 } from '../shared/sights.js';
 import { computeRecoilKick, applyRecoilShot, RECOIL_BURST_RESET_SEC } from '../shared/recoil.js';
-import { GameRoom } from '../server/gameRoom.js';
-import { sightCatalogEntries, pickSightLootType } from '../server/room/loot.js';
 import { RETICLE_SVG } from '../client/js/ui/reticles.js';
-import { findOpenField } from './helpers/mapSpots.js';
 
 const FIREARMS = ['pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper', 'lmg_m60', 'hmg_m2'];
 
@@ -151,55 +148,6 @@ test('balística: la polilínea es continua y reutiliza el mismo buffer (sin asi
   }
 });
 
-function openFieldRoom() {
-  const io = { emit() {}, to() { return io; } };
-  const room = new GameRoom(io);
-  clearInterval(room.tickInterval);
-  room.phase = 'playing';
-  return room;
-}
-
-test('servidor: la caída de daño por distancia reduce el daño de un disparo real', () => {
-  const room = openFieldRoom();
-  const shooter = room.createFreshParticipant('a', 'A');
-  const near = room.createFreshParticipant('b', 'B');
-  const far = room.createFreshParticipant('c', 'C');
-  // Campo abierto al norte (sin muros ni árboles en los primeros 10 m), dos blancos a distinta distancia
-  const { x: sx, z: sz } = findOpenField(room.map, { len: 10, halfW: 4 });
-  const sy = room.map.getTerrainHeightAt(sx, sz);
-  Object.assign(shooter, { alive: true, state: 'ground', x: sx, y: sy, z: sz, equipped: 'smg' });
-  shooter.weapons.smg.unlocked = true;
-  shooter.weapons.smg.mag = 30;
-  const place = (t, dx, dz) => {
-    const ty = room.map.getTerrainHeightAt(sx + dx, sz + dz);
-    Object.assign(t, { alive: true, state: 'ground', x: sx + dx, y: ty, z: sz + dz });
-    room.players.set(t.id, t);
-    return ty;
-  };
-  room.players.set('a', shooter);
-  const eye = { x: sx, y: sy + 1.64, z: sz };
-
-  const nearY = place(near, 0, 8);
-  const hp0 = near.hp;
-  room.executeAuthoritativeShot(shooter, eye, { x: 0, y: nearY + 0.9 - eye.y, z: 8 }, 'smg', 1, null);
-  const nearDmg = hp0 - near.hp;
-  assert.ok(nearDmg >= WEAPONS.smg.damage - 1, `cuerpo a cuerpo ~daño completo (${nearDmg})`);
-
-  room.players.delete('b');
-  const farDist = WEAPONS.smg.falloffEnd - 5;
-  const farY = place(far, 0, farDist);
-  const hpF = far.hp;
-  shooter.lastShotAt = 0;
-  // Se apunta algo por encima: la trayectoria con caída compensada del subfusil a esa distancia
-  const aimY = farY + 0.9 + 0.35 - eye.y;
-  room.executeAuthoritativeShot(shooter, eye, { x: 0, y: aimY, z: farDist }, 'smg', 1, null);
-  const farDmg = hpF - far.hp;
-  if (farDmg > 0) {
-    assert.ok(farDmg < nearDmg, `a ${farDist} m el daño baja (${farDmg} < ${nearDmg})`);
-    assert.ok(farDmg >= Math.round(WEAPONS.smg.damage * WEAPONS.smg.minDamageMult) - 1);
-  }
-});
-
 // ---------- Miras ----------
 
 test('miras: definiciones completas, retículas válidas y botín por cada accesorio', () => {
@@ -271,35 +219,6 @@ test('miras: FOV al apuntar según los aumentos y el francotirador con dos nivel
   assert.equal(SNIPER_ZOOMS.length, 2);
   assert.equal(SNIPER_ZOOMS[0].fov, WEAPONS.sniper.adsFov);
   assert.ok(SNIPER_ZOOMS[1].fov < SNIPER_ZOOMS[0].fov);
-});
-
-test('miras: el botín de miras es más raro para las ópticas potentes y garantiza una de cada tipo', () => {
-  const entries = sightCatalogEntries();
-  const types = new Set(entries.map((e) => e.type));
-  for (const id of ATTACHABLE_SIGHT_IDS) assert.ok(types.has(sightLootType(id)), id);
-  const count = (id) => entries.filter((e) => e.type === sightLootType(id)).length;
-  assert.ok(count('red_dot') > count('x4'));
-  assert.ok(SIGHTS.red_dot.lootWeight > SIGHTS.x4.lootWeight && SIGHTS.x4.lootWeight > SIGHTS.night.lootWeight);
-  // Muestreo: el punto rojo sale más que la visión nocturna
-  const tally = {};
-  for (let i = 0; i < 4000; i++) {
-    const t = pickSightLootType((i + 0.5) / 4000);
-    tally[t] = (tally[t] || 0) + 1;
-  }
-  assert.ok(tally[sightLootType('red_dot')] > tally[sightLootType('night')] * 3);
-});
-
-test('miras: recogerla la guarda en el inventario de accesorios y no se duplica; práctica las da todas', () => {
-  const room = openFieldRoom();
-  const p = room.createFreshParticipant('p1', 'Uno');
-  room.players.set('p1', p);
-  const item = room.createLootItem(sightLootType('x3'), 0, 0, 0, false);
-  assert.equal(room.applyLootToPlayer(p, item), true);
-  assert.equal(p.attachments.x3, true);
-  const again = room.createLootItem(sightLootType('x3'), 0, 0, 0, false);
-  assert.equal(room.applyLootToPlayer(p, again), false, 'ya la tiene: se queda en el suelo');
-  room.givePracticeArsenal(p);
-  for (const id of ATTACHABLE_SIGHT_IDS) assert.equal(p.attachments[id], true, id);
 });
 
 // ---------- Retroceso ----------

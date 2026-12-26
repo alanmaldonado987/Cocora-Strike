@@ -11,7 +11,7 @@ import { CHARACTER_VARIANTS } from '../client/js/player/characterModels.js';
  * Límite de cada cuerpo: [lo más que crece una arista (cm), láminas (triángulos que crecen más de 5 cm y 2.2 veces)],
  * medido tras tools/fix_skin_weights.mjs con algo de margen. Un personaje nuevo tiene el límite común.
  */
-// Desde la auditoría de skins (AUDITORIA_INDIVIDUAL_SKINS.md) la medida pasa también por vault, trepar y abatido y
+// Desde la auditoría de skins (docs/personajes/AUDITORIA_INDIVIDUAL_SKINS.md) la medida pasa también por vault, trepar y abatido y
 // por los 20 cuerpos reales; los límites de oficial, montana, drifter, pibe y novia se subieron al estado actual (P1 los baja).
 const LIMITS = {
   base: [7, 5],

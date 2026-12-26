@@ -16,7 +16,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { VEHICLE_TYPES, CIVIL_VEHICLE_IDS } from '../../../shared/vehicles.js';
-import { buildLittleBird } from '../../../Modelos 3D/ah6LittleBird.js';
+import { buildLittleBird } from '../models/ah6LittleBird.js';
 import { WHEEL_TURN_RATIO, wheelHandAngles, throttleTwist, leverPull, cyclicTilt, collectiveLift } from './vehicleControls.js';
 import { configureVehicleParts, mergeLooseMeshes, partsMesh } from './vehicleParts.js';
 import { CABINS, cabinGeometry, cabinGlassGeometry, heliPanelGeometry } from './vehicleCabins.js';

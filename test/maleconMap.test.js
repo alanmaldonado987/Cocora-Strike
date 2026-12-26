@@ -9,51 +9,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  DEFAULT_MAP_SEED,
-  MAP_CATALOG,
-  MAP_IDS,
-  generateMap,
-  getFerrisCabinPose,
-  ferrisCabinBoardable,
-  ferrisLocalToWorld,
-  stepCarouselRider,
-  S2C,
-  PLAYER_STATE
-} from '../shared/mapData.js';
+import { DEFAULT_MAP_SEED, MAP_CATALOG, MAP_IDS, generateMap, getFerrisCabinPose } from '../shared/mapData.js';
 import { MALECON_DATA } from '../shared/map/maleconData.data.js';
-import { GameRoom } from '../server/gameRoom.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MALECON_DIR = path.join(ROOT, 'client', 'assets', 'models', 'maps', 'malecon');
-
-function createMockIo() {
-  const events = [];
-  return {
-    events,
-    emit(ev, payload) {
-      events.push({ ev, payload });
-    },
-    to() {
-      return {
-        emit(ev, payload) {
-          events.push({ ev, payload });
-        }
-      };
-    }
-  };
-}
-
-function createMockSocket(id) {
-  const events = [];
-  return {
-    id,
-    events,
-    emit(ev, payload) {
-      events.push({ ev, payload });
-    }
-  };
-}
 
 test('Gran Malecón: 3 mapas independientes empaquetados localmente (Sur, Central y Norte)', () => {
   for (const id of ['cocora', 'malecon_sur', 'malecon_central', 'malecon_norte']) {
@@ -99,96 +59,6 @@ test('Gran Malecón: física compartida, barandas, río Magdalena y vegetación 
   assert.equal(north.attractions.ferris.cabins.length, 24, 'Luna del Río debe tener 24 cabinas');
   assert.equal(north.attractions.ferris.angularSpeed, 0.035);
   assert.equal(north.attractions.carousel.angularSpeed, 0.18);
-});
-
-test('Gran Malecón Norte: selector en lobby, destrucción por explosivos, atracciones interactivas y Modo Noche', () => {
-  const io = createMockIo();
-  const room = new GameRoom(io);
-  try {
-    const sock = createMockSocket('host_1');
-    room.addHumanPlayer(sock, 'Barranquillero');
-    room.configureBots({ mapId: 'malecon_norte', timeOfDay: 'night', botCount: 0 });
-    assert.equal(room.nextMapId, 'malecon_norte');
-    assert.equal(room.timeOfDay, 'night');
-
-    room.startGame({ practice: true, mapId: 'malecon_norte', timeOfDay: 'night' });
-    assert.equal(room.map.mapId, 'malecon_norte');
-    assert.equal(room.timeOfDay, 'night');
-
-    const startedEv = io.events.find((e) => e.ev === S2C.GAME_STARTED);
-    assert.equal(startedEv.payload.mapId, 'malecon_norte');
-    assert.equal(startedEv.payload.timeOfDay, 'night');
-    assert.ok(startedEv.payload.attractionState, 'GAME_STARTED debe incluir attractionState');
-
-    // 1. Destrucción de un kiosco por onda expansiva
-    const kiosk = room.map.maleconDestructibles.find((d) => /kiosk_01/i.test(d.name));
-    assert.ok(kiosk, 'Debe existir destructible_kiosk_01 en Sector Norte');
-    assert.equal(kiosk.destroyed, false);
-    const [kx, ky, kz] = kiosk.pivot;
-    room.damageMaleconDestructiblesByBlast(kx, ky + 1, kz, { radius: 12, damage: 250 });
-    assert.equal(kiosk.destroyed, true);
-    assert.ok(kiosk.colliders.every((c) => c.enabled === false), 'Los colisionadores del kiosco destruido deben apagarse');
-    assert.ok(
-      io.events.some((e) => e.ev === S2C.MALECON_PROP_DESTROYED && e.payload.id === kiosk.id),
-      'Debe emitirse S2C.MALECON_PROP_DESTROYED'
-    );
-
-    // 2. Luna del Río: abrir puerta de cabina, subir y heredar el movimiento al girar
-    const p = room.players.get('host_1');
-    p.state = PLAYER_STATE.GROUND;
-    const ferris = room.map.attractions.ferris;
-    // Se aborda la cabina que está abajo, en el andén (ferrisCabinBoardable)
-    room.attractionClockSec = 0;
-    let ci = 1;
-    while (ci < ferris.cabins.length && !ferrisCabinBoardable(ferris, ci, 0)) ci++;
-    assert.ok(ferrisCabinBoardable(ferris, ci, 0), 'hay una cabina abajo');
-    const pose0 = getFerrisCabinPose(ferris, ci, 0);
-    const door0 = ferrisLocalToWorld(ferris, pose0, 0, 1.6); // en la losa, frente a la puerta
-    p.x = door0.x;
-    p.y = room.map.getGroundHeightAt(door0.x, door0.z, 1);
-    p.z = door0.z;
-
-    room.handleInteractAttraction('host_1', { attraction: 'ferris', action: 'toggle_door', cabinIndex: ci });
-    assert.equal(ferris.cabinDoorsOpen[ci - 1], true, 'La puerta de la cabina debe abrirse');
-
-    room.handleInteractAttraction('host_1', { attraction: 'ferris', action: 'enter', cabinIndex: ci });
-    assert.equal(p.ridingAttraction?.type, 'ferris');
-
-    room.attractionClockSec = 20;
-    room.updatePlayerAttractionRide(p, 0.05);
-    const pose20 = getFerrisCabinPose(ferris, ci, 20);
-    assert.ok(Math.hypot(p.x - pose20.x, p.y - pose20.riderY, p.z - pose20.z) < 0.4, 'va adentro de la cabina');
-    assert.ok(Math.hypot(pose20.x - pose0.x, pose20.y - pose0.y) > 4.0, 'La cabina debe haberse desplazado al girar');
-    // En el aire no se baja
-    room.handleInteractAttraction('host_1', { attraction: 'ferris', action: 'exit', cabinIndex: ci });
-    assert.equal(p.ridingAttraction?.type, 'ferris');
-
-    // 3. Carrusel Veneciano: subir y heredar rotación en Y (0.18 rad/s)
-    room.attractionClockSec = (2 * Math.PI) / ferris.angularSpeed; // vuelta entera: la cabina está otra vez abajo
-    room.updatePlayerAttractionRide(p, 0.05);
-    room.handleInteractAttraction('host_1', { attraction: 'ferris', action: 'exit', cabinIndex: ci });
-    room.attractionClockSec += 2; // abre la puerta y sale
-    room.updatePlayerAttractionRide(p, 0.05);
-    assert.ok(!p.ridingAttraction);
-    const car = room.map.attractions.carousel;
-    p.x = car.centerWorld[0] + 2.5;
-    p.y = car.deckY;
-    p.z = car.centerWorld[2];
-    const beforeX = p.x;
-    const beforeZ = p.z;
-    const stepped = stepCarouselRider(car, beforeX, beforeZ, 1.0);
-    assert.ok(Math.abs(stepped.dYaw - 0.18) < 1e-6);
-    room.updatePlayerAttractionRide(p, 1.0);
-    assert.ok(Math.hypot(p.x - beforeX, p.z - beforeZ) > 0.35, 'El jugador en el carrusel debe girar con la plataforma');
-
-    // 4. Modo Día/Noche unificado en vivo
-    room.setTimeOfDay('day');
-    assert.equal(room.timeOfDay, 'day');
-    assert.ok(io.events.some((e) => e.ev === S2C.TIME_OF_DAY_CHANGED && e.payload.timeOfDay === 'day'));
-  } finally {
-    if (room.tickInterval) clearInterval(room.tickInterval);
-    room.dispose?.();
-  }
 });
 
 test('Malecón Sur: paseo ribereño ensanchado y Calle 72 sin paredes invisibles (mismo trazado que dibuja el cliente)', async () => {

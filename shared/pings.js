@@ -5,7 +5,7 @@
 //              sigue a nadie (seguir al enemigo daba demasiada ventaja);
 //   - 'clear': quitar la marca propia (pulsar con la mira sobre ella).
 // Cada jugador tiene UNA marca a la vez: la nueva reemplaza a la anterior, y se va sola en PING_TTL_MS.
-// Sin three: lo usan el servidor (validación y reenvío, server/room/pings.js) y el cliente (ui/pingMarkers.js).
+// Sin three: lo usan el servidor (validación y reenvío, rust/cocora-sala/src/acciones.rs) y el cliente (ui/pingMarkers.js).
 
 import { stripInvisible } from './text.js';
 

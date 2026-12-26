@@ -3,7 +3,7 @@
 
 import { createShieldModel } from '../player/shieldProp.js';
 import * as THREE from 'three';
-import { createExternalMedkitLootMesh } from '/Modelos%203D/cocoraModels.js';
+import { createExternalMedkitLootMesh } from '../models/cocoraModels.js';
 import { LOOT_TYPES, WEAPONS } from '/shared/mapData.js';
 import { weaponHeldInGroup } from '/shared/weaponGroups.js';
 import { SIGHTS, sightIdFromLootType } from '/shared/sights.js';

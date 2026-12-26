@@ -5,7 +5,7 @@
 //   curva exacta por tramos (sin motor, acelerando, crucero) más la caída de la gravedad: el servidor la sigue a
 //   cualquier paso y el cliente dibuja el fantasma propio por la misma curva (world/localLaunch.js).
 // - Javelin: lanzamiento suave. El motor de expulsión lo saca del tubo a poca velocidad, cae un poco sin motor y a
-//   ejectS enciende el motor de vuelo; desde ahí lo guía server/room/explosives.steerGuided (sube y cae desde arriba).
+//   ejectS enciende el motor de vuelo; desde ahí lo guía rust/cocora-sala/src/explosivos.rs (sube y cae desde arriba).
 // - Mortero y tatuco: tiro de ángulo alto como en una tabla de tiro: cuanto más cerca el blanco, más vertical el tubo
 //   (la granada sube más y tarda más); a la distancia máxima, el ángulo más bajo. Lo usan el servidor al lanzar, la
 //   parábola que ve el artillero (deployAim.js) y el tubo del arma emplazada (deployProps.js).

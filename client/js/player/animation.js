@@ -4,7 +4,7 @@
 // brazos hacia el arma. Opera sobre las piezas del rig creadas en ./avatar.js sin asignar memoria por fotograma.
 
 import * as THREE from 'three';
-import { solveArmIK } from '/Modelos%203D/cocoraModels.js';
+import { solveArmIK } from '../models/cocoraModels.js';
 import {
   ANIMATION_FEEL_CONFIG,
   stepPoseWeights,

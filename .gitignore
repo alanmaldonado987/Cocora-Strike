@@ -7,8 +7,11 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Registro de errores del juego (server/clientErrors.js)
+# Registro de errores del juego (rust/cocora-server/src/registro.rs)
 logs/
+
+# Partidas grabadas con COCORA_GRABAR=1 (npm run repetir)
+recordings/
 
 # Playwright
 test-results/
@@ -31,6 +34,25 @@ tools/_tmp_*
 dist/
 !.env.example
 
+# Escenas grandes de la paridad de Rapier (se regeneran con tools/rust/escenaRapier.mjs)
+rust/cocora-rapier-paridad/escenas/
+# Las que se sacaron de Recast para comparar con el WASM
+rust/cocora-recast-paridad/escenas/
+# Módulo WASM del núcleo de Rust (npm run wasm)
+shared/wasm/
+
+# Alturas crudas del Valle para depurar la paridad (node tools/rust/vectoresValle.mjs terreno --mallas)
+rust/cocora-map/tests/data/mallas/
+rust/cocora-bots/tests/data/trazas/
+rust/cocora-map/tests/data/trazas/
+rust/cocora-sim/tests/data/trazas/
+rust/cocora-rayos/tests/data/trazas/
+rust/cocora-rules/tests/data/trazas/
+
+# Configuración local de Claude Code: servidores de prueba (con la contraseña de admin) y permisos de cada equipo.
+# Las skills del proyecto (.claude/skills/) sí van a git.
+.claude/launch.json
+.claude/settings.local.json
 # Salida de tools/capture_personajes.mjs
 capturas/
 trabajo_blender/
@@ -39,4 +61,4 @@ trabajo_blender/
 Rifle 8-Way Locomotion Pack/
 
 # Cuentas de los jugadores (server/accounts.js)
-datos/
+/datos/

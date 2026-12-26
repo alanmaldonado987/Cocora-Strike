@@ -24,7 +24,9 @@ Battle Royale multijugador en 3D con estética **Low-Poly Estilizada y Orgánica
 ## Requisitos
 
 - **Node.js 18.14 o superior** (recomendado 22 o 24 LTS) y npm.
-- Para generar los ejecutables: **Windows 10/11 x64** e Internet la primera vez (electron-builder descarga Electron y NSIS).
+- **[Rust](https://rustup.rs)** (estable), para el servidor. En Windows pide las «Herramientas de compilación de Visual Studio»
+  con el desarrollo para escritorio con C++. Quien solo juega no necesita nada de esto: entra con el navegador.
+- Para generar el ejecutable del cliente: **Windows 10/11 x64** e Internet la primera vez (electron-builder descarga Electron y NSIS).
 
 ## Instalación
 
@@ -42,26 +44,29 @@ npm ci --omit=dev
 
 ## Ejecutar el servidor
 
-El juego es **servidor autoritativo + cliente web**: el servidor (Node, `server/index.js`) simula la partida y además
+El juego es **servidor autoritativo + cliente web**: el servidor (en Rust, `rust/cocora-server`) simula la partida y además
 entrega el juego al navegador o al cliente de escritorio. Se puede correr de dos formas.
 
 ### Modo 1 — Servidor local (tu PC, red local)
 
-**Con Node:**
+**Desde el código** (pide [Rust](https://rustup.rs)):
 
 ```bash
-npm start                 # http://localhost:3000
-npm run dev               # igual, pero se reinicia solo al cambiar archivos del servidor
+npm start                 # http://localhost:3000: compila si hace falta y arranca
+npm run dev               # igual, y se compila y reinicia solo al cambiar el código de rust/
 ```
 
-**Con los ejecutables de escritorio** (ver [Compilar los ejecutables](#compilar-los-ejecutables-de-windows)):
+La primera compilación tarda unos 3 minutos en un PC de escritorio y ocupa cerca de 1 GB en `rust/target/`; si no cambió
+nada, menos de un segundo. La primera vez, Windows pregunta si deja que `cocora-server` use la red.
 
-- **Cocora Strike Servidor**: abre un panel para iniciar/detener el servidor, cambiar puerto y acceso (red local e
+Node.js solo se usa para las herramientas, las pruebas y para arrancar el servidor con `npm start`.
+
+**Con las apps de escritorio**:
+
+- **Cocora Strike Servidor** (`npm run servidor`, desde el código; antes, `npm run compilar:servidor`): abre un panel para iniciar/detener el servidor, cambiar puerto y acceso (red local e
   Internet, o solo este equipo), poner la dirección pública o del proxy, ver jugadores conectados y el registro. Muestra
   las direcciones (IP y puerto) que hay que dar a los demás.
-- **Cocora Strike** (cliente): si hay un servidor en este equipo entra directo; si no, pide IP, nombre o URL y puerto.
-
-Desde el código, sin empaquetar: `npm run servidor` y `npm run cliente`.
+- **Cocora Strike** (cliente; `npm run cliente` o [su instalador](#compilar-el-cliente-de-windows)): si hay un servidor en este equipo entra directo; si no, pide IP, nombre o URL y puerto.
 
 Los demás jugadores de la red entran con el cliente o con el navegador en `http://IP-del-anfitrión:3000` (ver
 [Cómo jugar en red local](#cómo-jugar-en-red-local-wi-fi--lan-con-amigos)). Para que entren desde Internet sin VPS,
@@ -74,11 +79,12 @@ abre el puerto TCP en el router hacia el PC anfitrión, o usa un túnel (Cloudfl
    ```bash
    cp .env.example .env
    ```
-3. Arranca: `npm start`. Para que siga vivo y se reinicie solo, usa un gestor de procesos:
+3. Compila: `npm run compilar:servidor` (pide Rust y un compilador de C++; vuelve a hacerlo al actualizar el código).
+4. Arranca: `npm start`. Para que siga vivo y se reinicie solo, usa un gestor de procesos con el ejecutable:
    ```bash
    # pm2
    npm install -g pm2
-   pm2 start server/index.js --name cocora
+   pm2 start rust/target/release/cocora-server --name cocora
    pm2 save && pm2 startup
    ```
    o un servicio de systemd (`/etc/systemd/system/cocora.service`):
@@ -89,15 +95,14 @@ abre el puerto TCP en el router hacia el PC anfitrión, o usa un túnel (Cloudfl
 
    [Service]
    WorkingDirectory=/opt/cocora
-   ExecStart=/usr/bin/node server/index.js
+   ExecStart=/opt/cocora/rust/target/release/cocora-server
    Restart=always
    User=cocora
-   Environment=NODE_ENV=production
 
    [Install]
    WantedBy=multi-user.target
    ```
-4. Abre el puerto en el firewall del VPS (o solo el 80/443 si usas proxy, paso siguiente).
+5. Abre el puerto en el firewall del VPS (o solo el 80/443 si usas proxy, paso siguiente).
 
 **Detrás de un proxy inverso con HTTPS (recomendado en Internet)**: deja el juego en `127.0.0.1` y que nginx o Caddy
 pongan el certificado. El proxy tiene que dejar pasar WebSocket:
@@ -138,8 +143,12 @@ Se leen al arrancar, del sistema o de un archivo `.env` en la raíz (las del sis
 | `ADMIN_USER` | `admin` | Usuario del panel web |
 | `ADMIN_ALLOWED_IPS` | vacío | IPs o redes que pueden abrir `/admin` (`203.0.113.7,192.168.1.0/24`); vacío = cualquiera con la contraseña |
 | `ADMIN_SESSION_HOURS` | `12` | Duración de la sesión del panel |
-| `PHYSICS` | — | `legacy` desactiva las colisiones Rapier (solo para diagnóstico) |
-| `NAV` | — | `0` desactiva la malla de navegación de los bots (solo para diagnóstico) |
+| `MAX_PLAYERS` | `24` | Personas en la sala |
+| `COCORA_CANAL` | `0` | `1` manda el estado del mundo por UDP, en el mismo número de puerto. Si el cortafuegos no lo deja pasar, o con `TRUST_PROXY=1`, se juega por WebSocket |
+| `COCORA_GRABAR` | `0` | `1` graba las partidas en `recordings/` (o en `COCORA_GRABAR_DIR`) |
+| `ERROR_LOG_DIR` | `logs` | Carpeta del registro de errores |
+| `ACCOUNTS` | `1` | `0` apaga las cuentas: las estadísticas quedan solo en cada navegador |
+| `DATA_DIR` | `datos` | Carpeta de `cuentas.db`, el progreso de los jugadores. No va a git; haz copia de ella |
 
 #### Administración web (`/admin/`)
 
@@ -159,25 +168,23 @@ los cambios solo se aceptan en JSON.
 
 ---
 
-## Compilar los ejecutables de Windows
+## Compilar el cliente de Windows
 
-No hay paso de compilación para el juego en sí (el cliente y el servidor son JavaScript que se sirve tal cual). Lo que
-se "compila" son los **instaladores de escritorio** con electron-builder:
+electron-builder arma solo el **instalador del cliente**, y no necesita Rust. El servidor no se empaqueta: es el ejecutable
+de `rust/cocora-server`, que `npm start` compila y arranca.
 
 ```bash
 npm run check           # antes: lint + tipos + pruebas
-npm run dist:win        # los dos instaladores
-npm run dist:servidor   # solo el servidor
-npm run dist:cliente    # solo el cliente
+npm run dist:win        # instalador del cliente
+npm run dist:portable   # un solo .exe, sin instalar
 ```
 
 | Salida | Contenido |
 | --- | --- |
-| `dist/servidor/CocoraStrike-Servidor-Setup-<versión>.exe` | Instalador del servidor (~265 MB: juego, modelos y servidor) |
 | `dist/cliente/CocoraStrike-Setup-<versión>.exe` | Instalador del cliente (~120 MB, casi todo el motor de Electron; el juego lo descarga del servidor) |
-| `dist/*/win-unpacked/` | El programa sin instalar, para probarlo directamente |
+| `dist/cliente/win-unpacked/` | El programa sin instalar, para probarlo directamente |
 
-La versión sale de `"version"` en `package.json`. Los instaladores **no están firmados**: Windows SmartScreen muestra un
+La versión sale de `"version"` en `package.json`. El instalador **no está firmado**: Windows SmartScreen muestra un
 aviso la primera vez ("Más información → Ejecutar de todas formas"); quitarlo requiere un certificado de firma de código.
 Detalles de la parte de escritorio: [desktop/README.md](desktop/README.md).
 
@@ -201,22 +208,17 @@ npm run test:e2e    # pruebas de navegador (Playwright; arranca su propio servid
 
 - Tiempo real con **Socket.IO 4** sobre WebSocket (con respaldo por sondeo HTTP si la red no deja pasar WebSocket),
   sin compresión por mensaje (las instantáneas ya van en binario) y recuperación del estado tras cortes breves (15 s).
-- **`bufferutil`** (dependencia opcional): extensión nativa que `ws` usa para desenmascarar los mensajes que llegan de
-  los clientes. En este equipo: ~4 GB/s frente a ~0.56 GB/s en JavaScript con mensajes de 256 B, y ~38 GB/s frente a
-  ~0.95 GB/s con 4 KB. Los mensajes de menos de 32 B siguen por JavaScript (así lo decide `ws`), así que la ganancia
-  se nota sobre todo con muchos jugadores y mensajes medianos o grandes. Si su binario no se puede instalar, el servidor
-  funciona igual sin ella.
-- `utf-8-validate` **no** se instala: con Node 18.14 o superior `ws` valida UTF-8 con `buffer.isUtf8`, integrado en Node.
-- Para muchos más jugadores por servidor, el siguiente paso sería Socket.IO sobre uWebSockets.js (`io.attachApp`) y
-  servir modelos y texturas desde nginx o un CDN.
+- El servidor simula en un hilo aparte del de la red (`rust/cocora-server`). Cuánto cuesta una partida se mide con
+  `node tools/rust/medirServidor.mjs --personas 24`.
+- Para muchos más jugadores, el siguiente paso sería servir modelos y texturas desde nginx o un CDN.
 
 ## Scripts útiles
 
 | Script | Qué hace |
 | --- | --- |
-| `npm start` / `npm run dev` | Servidor (dev: se reinicia al cambiar el código del servidor) |
-| `npm run servidor` / `npm run cliente` | Apps de escritorio desde el código |
-| `npm run dist:win` | Instaladores de Windows del servidor y del cliente |
+| `npm start` / `npm run dev` | Servidor (dev: se compila y reinicia al cambiar el código de `rust/`) |
+| `npm run servidor` / `npm run cliente` | Apps de escritorio desde el código (el servidor pide `npm run compilar:servidor` antes) |
+| `npm run dist:win` | Instalador de Windows del cliente |
 | `npm run check` | Lint + tipos + pruebas |
 | `npm run perf:drawcalls` | Medición de llamadas de dibujo |
 | `npm run casas` · `puentes` · `eventos` · `regalos` · `drones` | Hornear modelos al mapa (ver más abajo) |
@@ -271,8 +273,8 @@ de adaptadores virtuales como VirtualBox o Hyper-V se muestran al final, marcada
 2. En la computadora anfitriona, abre **Cocora Strike Servidor** (la sección «Cómo conectarse» muestra la IP y el
    puerto) o ejecuta `npm start`, que imprime en la terminal:
    ```text
-   -> En esta computadora:    http://localhost:3000
-   -> En tu Red Wi-Fi / LAN:  http://192.168.1.45:3000  (Wi-Fi)
+   escuchando en http://127.0.0.1:3000
+   en la red local: http://192.168.1.45:3000
    ```
    *(La misma dirección aparece arriba en la pantalla de la sala).*
 3. **Permiso en el Firewall de Windows (si otros equipos no conectan):**

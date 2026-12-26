@@ -16,7 +16,7 @@
     "desktop/common/**/*",
     "desktop/icon.png",
     "client/assets/ui/splash.jpg",
-    "server/admin/ui.css",
+    "panel/ui.css",
     "!**/*.md",
     "!node_modules/**/*"
   ],

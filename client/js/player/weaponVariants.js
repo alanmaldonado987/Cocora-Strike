@@ -6,10 +6,10 @@
 //     userData.forendGripPos (dónde apoya la mano izquierda);
 //   - userData.isNormalizedModel = true (posición en primera persona calculada desde su geometría).
 // Los modelos GLB (cocoraAssets.js) comparten geometría y materiales entre copias. Si un GLB no cargó, el arma
-// procedural v1 de siempre ("Modelos 3D/armasV1.js") o el machete cafetero.
+// procedural v1 de siempre ("client/js/models/armasV1.js") o el machete cafetero.
 
 import * as THREE from 'three';
-import { createArmasV1WeaponMesh } from '/Modelos%203D/armasV1.js';
+import { createArmasV1WeaponMesh } from '../models/armasV1.js';
 import { getWeaponVariant, DEFAULT_WEAPON_SKINS, WEAPON_VARIANT_SLOTS } from '/shared/weaponVariants.js';
 import { createCocoraModel, markSharedCocoraResource, isSharedCocoraResource, toToonMaterial } from '../world/cocoraAssets.js';
 import { createClaymoreModel } from '../world/explosiveModels.js';

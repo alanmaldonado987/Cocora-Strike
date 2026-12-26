@@ -30,6 +30,7 @@ import {
   escapeMap,
   columnsFor
 } from './snapshotBinary.js';
+import { dpow } from './detMath.js';
 
 /**
  * Fotograma clave: reenvía todo cada 10 s, solo como red de seguridad. WebSocket no pierde ni desordena mensajes, y quien
@@ -68,7 +69,7 @@ export const PLAYER_COLD_FIELDS = Object.freeze([
   'vehicleId', 'seat', 'shield', 'emote', 'drone', 'healEnd', 'downed'
 ]);
 /** Campos fríos que son objetos: se comparan por su JSON y, si no cambian, el cliente conserva el mismo objeto. */
-const COLD_ALL = 2 ** PLAYER_COLD_FIELDS.length - 1;
+const COLD_ALL = dpow(2, PLAYER_COLD_FIELDS.length) - 1;
 /**
  * Lo que solo le importa a su dueño (no viaja a los demás): va aparte en S2C.SELF_STATE, solo al cambiar, y el
  * decodificador lo junta con su fila (WorldTickDecoder.setSelf).
@@ -79,7 +80,7 @@ const PLAYER_BOOL_FIELDS = new Set([
 ]);
 
 /**
- * Vehículos (server/room/vehicles.js). occupants: ids por asiento unidos con ',' ('' = vacío);
+ * Vehículos (rust/cocora-sala/src/vehiculos.rs). occupants: ids por asiento unidos con ',' ('' = vacío);
  * flags: bit0 motor, bit1 volcado, bit2 destruido, bit3 en el suelo; rotor: régimen del rotor del helicóptero en
  * un byte (0..250).
  */
@@ -94,7 +95,7 @@ export const WILDLIFE_FIELDS = Object.freeze([
 ]);
 
 /**
- * Drones en el aire (server/room/drones.js): lo que cambia en cada tick, en binario; lo demás (tipo, dueño, vida máxima y,
+ * Drones en el aire (rust/cocora-sala/src/drones.rs): lo que cambia en cada tick, en binario; lo demás (tipo, dueño, vida máxima y,
  * en el Halcón, munición, armas ya lanzadas, si se va y el punto fijado del láser) en `dc`, solo al cambiar.
  * aimYaw y aimY (rumbo de la torreta y altura del suelo bajo la mira): solo el Halcón.
  */
@@ -371,9 +372,15 @@ function droneFrom(row, c) {
   return d;
 }
 
+/** Lectores de las tablas binarias en JS; `?protowasm` pone los de Rust (client/js/net/wasmProto.js). */
+const JS_UNPACK = Object.freeze({ rows: unpackRows, deltaRows: unpackDeltaRows });
+
 /** Decodificador del cliente: reconstruye el snapshot completo con la caché de lo frío. */
 export class WorldTickDecoder {
-  constructor() {
+  /** @param {{ unpack?: { rows: typeof unpackRows, deltaRows: typeof unpackDeltaRows } }} [options] */
+  constructor({ unpack = JS_UNPACK } = {}) {
+    /** Con qué se leen las tablas binarias: no guarda estado, se puede cambiar a mitad de partida. */
+    this.unpack = unpack;
     /** @type {string[] | null} tabla de ids de jugador de la parte binaria */
     this.pid = null;
     /** @type {Map<string, any[]>} última fila caliente por jugador (base del envío diferencial) */
@@ -553,7 +560,7 @@ export class WorldTickDecoder {
       if (typeof msg.n === 'number') this.lastN = msg.n;
       if (msg.k) this.needsKeyframe = false;
       const pid = this.pid;
-      const { rows, rowIds } = unpackDeltaRows(msg.pb, PLAYER_COLUMNS, msg.st, esc, 0, (rowId) => (pid ? this.lastRows.get(pid[rowId]) : null));
+      const { rows, rowIds } = this.unpack.deltaRows(msg.pb, PLAYER_COLUMNS, msg.st, esc, 0, (rowId) => (pid ? this.lastRows.get(pid[rowId]) : null));
       const p = {};
       for (let i = 0; i < rows.length; i++) {
         const id = pid ? pid[rowIds[i]] : undefined;
@@ -567,9 +574,9 @@ export class WorldTickDecoder {
       }
       out.p = p;
     }
-    if (msg.wb) out.w = unpackRows(msg.wb, WILDLIFE_COLUMN_LIST, msg.st, esc, 1);
-    if (msg.vb) out.v = unpackRows(msg.vb, VEHICLE_COLUMN_LIST, msg.st, esc, 2);
-    if (msg.db) out.d = unpackRows(msg.db, DRONE_COLUMN_LIST, msg.st, esc, 3);
+    if (msg.wb) out.w = this.unpack.rows(msg.wb, WILDLIFE_COLUMN_LIST, msg.st, esc, 1);
+    if (msg.vb) out.v = this.unpack.rows(msg.vb, VEHICLE_COLUMN_LIST, msg.st, esc, 2);
+    if (msg.db) out.d = this.unpack.rows(msg.db, DRONE_COLUMN_LIST, msg.st, esc, 3);
     return out;
   }
 }

@@ -10,11 +10,8 @@ import {
   predictThrowLaunch, predictRocketLaunch, createLaunch, ghostPoint, pathPoint, matchesLaunch, LAUNCH_HANDOFF,
   createHandoff, startHandoff, stepHandoff, pathAgeOf, renderedAge, FIRST_SEEN_AGE
 } from '../client/js/world/localLaunch.js';
-import { explosivesMethods } from '../server/room/explosives.js';
-import { placedExplosivesMethods } from '../server/room/placedExplosives.js';
 import { EXPLOSIVES, EXPLOSIVE_GRAVITY } from '../shared/config.js';
-import { WEAPONS } from '../shared/config.js';
-import { stepFlight, ROCKET_FLIGHT, rocketLit, javelinLit, JAVELIN_LAUNCH } from '../shared/heavyFlight.js';
+import { ROCKET_FLIGHT, rocketLit, javelinLit, JAVELIN_LAUNCH } from '../shared/heavyFlight.js';
 
 const eye = Object.freeze({ x: 3, y: 2.6, z: -4 });
 const norm = (v) => {
@@ -23,64 +20,6 @@ const norm = (v) => {
 };
 const dir = norm({ x: 0.3, y: 0.2, z: -1 });
 const close = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
-
-/**
- * Sala mínima: captura lo que spawnProjectile recibe del servidor. Sin superficie al alcance (stickRay null): el C4 sale
- * lanzado como los demás.
- */
-function serverSpawn(method, ...args) {
-  let got = null;
-  const room = {
-    ...explosivesMethods,
-    ...placedExplosivesMethods,
-    stickRay: () => null,
-    plantedOf: () => [],
-    io: { emit() {} },
-    practice: false,
-    spawnProjectile(type, owner, x, y, z, vx, vy, vz, now, gravity = EXPLOSIVE_GRAVITY) {
-      got = { type, x, y, z, vx, vy, vz, gravity, id: 1, fuseAt: Infinity };
-      return got;
-    },
-    selectNextThrowable() {},
-    detonate() {}
-  };
-  room[method](...args);
-  return got;
-}
-
-test('granadas: la salida prevista es la misma que la del servidor (posición, velocidad y gravedad)', () => {
-  // (la Claymore no vuela: se planta; test/placedExplosives.test.js)
-  for (const type of ['v2:granada-fragmentacion', 'v2:molotov', 'v2:bomba-mochila', 'v2:granada-humo']) {
-    const p = { weaponSkins: { throwable: type }, throwables: { [type]: 2 }, vx: 1.5, vz: -2 };
-    const s = serverSpawn('throwExplosive', p, eye, dir, 1000, null, 0);
-    const out = createLaunch();
-    predictThrowLaunch(eye, dir, EXPLOSIVES[type], p.vx, p.vz, EXPLOSIVE_GRAVITY, out);
-    for (const k of ['x', 'y', 'z', 'vx', 'vy', 'vz']) assert.ok(close(out[k], s[k]), `${type} ${k}: ${out[k]} vs ${s[k]}`);
-    assert.equal(out.g, s.gravity);
-  }
-});
-
-test('cohete del RPG-7: la salida prevista es la del servidor (0.9 m por delante del ojo, recto, poca gravedad)', () => {
-  const s = serverSpawn('launchHeavyProjectile', {}, eye, dir, WEAPONS.rocket_launcher, 1000, null);
-  const out = createLaunch();
-  predictRocketLaunch(eye, dir, EXPLOSIVES[WEAPONS.rocket_launcher.projectile], EXPLOSIVE_GRAVITY, out);
-  for (const k of ['x', 'y', 'z', 'vx', 'vy', 'vz']) assert.ok(close(out[k], s[k]), `${k}: ${out[k]} vs ${s[k]}`);
-  assert.equal(out.g, s.gravity);
-  assert.equal(out.motor, ROCKET_FLIGHT.rocket, 'con el motor del cohete');
-  // La trayectoria prevista es la que vuela el servidor (sale lento, enciende y acelera)
-  const p = { x: 0, y: 0, z: 0 };
-  const m = { x: 0, y: 0, z: 0 };
-  let t = 0;
-  for (let i = 0; i < 70; i++) {
-    stepFlight(s, 1 / 50, m);
-    s.x += m.x;
-    s.y += m.y;
-    s.z += m.z;
-    t += 1 / 50;
-    pathPoint(out, t, p);
-    assert.ok(Math.hypot(p.x - s.x, p.y - s.y, p.z - s.z) < 1e-6, `t=${t.toFixed(2)}`);
-  }
-});
 
 test('fantasma: sale exactamente de la mano y en CONVERGE_S ya va por la trayectoria del servidor, sin saltos', () => {
   const L = createLaunch();

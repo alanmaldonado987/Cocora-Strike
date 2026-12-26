@@ -1,0 +1,13 @@
+[package]
+name = "cocora-rules"
+version = "0.1.0"
+description = "Reglas de combate de CocoraStrike sin sala ni red, iguales bit a bit a shared/ (fase 2b de la migración)"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cocora-math = { path = "../cocora-math" }
+cocora-map = { path = "../cocora-map" }
+cocora-sim = { path = "../cocora-sim" }
+serde_json = "1"

@@ -4,9 +4,9 @@
 // Uso: node tools/fp_screenshots.mjs <carpetaSalida> [armas,coma] [miras,coma] [modos: hip,ads,sprint,walk]
 //   PORT=3101 (el servidor se arranca solo si PORT no responde)
 import { chromium } from 'playwright';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { startGameServer } from './lib/gameServer.mjs';
 
 const out = process.argv[2] || 'fp_shots';
 const weapons = (process.argv[3] || 'pistol,smg,assault_rifle,shotgun,sniper,fists').split(',');
@@ -22,9 +22,7 @@ async function health() {
 }
 let server = null;
 if (!(await health())) {
-  const env = { ...process.env, PORT: String(PORT) };
-  delete env.NO_COLOR;
-  server = spawn(process.execPath, ['server/index.js'], { env, stdio: 'ignore' });
+  server = startGameServer({ port: PORT });
   for (let i = 0; i < 80 && !(await health()); i++) await new Promise((r) => setTimeout(r, 250));
 }
 

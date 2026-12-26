@@ -103,9 +103,9 @@ Esto lo hizo otra sesión y no tiene que ver con nadar; se apunta aquí para no 
 - `shared/config.js`: nuevo botón `PLAYER_INPUT_BUTTONS.COVER = 1 << 7`.
 - `shared/physics/playerController.js`: `stepPlayer` ahora es un envoltorio (`readCoverInput` → `stepPlayerCore`, que es el cuerpo de antes → `stepCover`). El estado tiene campos nuevos: `coverMode`, `coverNx`, `coverNz`, `coverTop`, `coverSide`, `coverPeek` y `prevCoverHeld`.
 - `shared/physics/reconcile.js`: los campos de cobertura se añaden a `PREDICTION_CARRY_FIELDS`, y la cobertura se limpia si la instantánea trae `cover === 0`.
-- `server/room/playerActions.js`: `getParticipantHeight` y `getParticipantEyeHeight` usan la altura de cobertura.
-- `server/room/combat.js`: el origen esperado del disparo se desplaza al asomarse por el lado. `intersectRayPlayer` comprueba además el cilindro de la parte asomada, y un impacto arriba cuenta como tiro a la cabeza.
-- `server/gameRoom.js`: `cover: packCover(p)` en `serializePlayers`.
+- `rust/cocora-sala/src/acciones.rs`: `getParticipantHeight` y `getParticipantEyeHeight` usan la altura de cobertura.
+- `rust/cocora-sala/src/combate.rs`: el origen esperado del disparo se desplaza al asomarse por el lado. `intersectRayPlayer` comprueba además el cilindro de la parte asomada, y un impacto arriba cuenta como tiro a la cabeza.
+- `rust/cocora-sala/src/sala.rs`: `cover: packCover(p)` en `serializePlayers`.
 - `shared/snapshotCodec.js` / `shared/snapshotBinary.js`: el campo caliente `cover`, con 16 bits.
 - `client/js/player/soldierAvatar.js`: `setCover()` y la llamada a `applyCoverPose` en `applyProceduralPose`.
 - `client/js/player/camera.js`: unas 4 líneas con el desplazamiento de `coverCameraOffset` (los ojos, dx y dz). La sesión de vistas lo aplica además al pivote de tercera persona.
@@ -162,7 +162,7 @@ Esto lo hizo otra sesión y no tiene que ver con nadar; se apunta aquí para no 
 - `shared/physics/playerController.js`: el salto toma la duración y el modo del obstáculo (campo nuevo `vaultMode`) y recibe los carros por `options.vaultVehicles`.
 - `shared/physics/reconcile.js`: `vaultMode` en `PREDICTION_CARRY_FIELDS`.
 - Mapas: las rejas altas pasan a `tall_fence` en `shared/map/maleconMap.js` (reja suroeste, reja de la Calle 72 y cajas de las vallas GLB), `shared/map/maleconUnified.js` (reja del borde) y `shared/map/maleconSouthLayout.js` (reja del parque).
-- `server/room/playerActions.js`: pasa los vehículos a la simulación. `server/room/vehicles.js`: no atropella a quien salta si el carro va despacio.
+- `rust/cocora-sala/src/acciones.rs`: pasa los vehículos a la simulación. `rust/cocora-sala/src/vehiculos.rs`: no atropella a quien salta si el carro va despacio.
 - `client/js/world/vehicles.js`: `vaultBodies()` con el último estado de cada carro. `client/js/player/controller.js` y `client/js/net/prediction.js` lo pasan a la predicción.
 - `client/js/player/controller.js`: en primera persona lanza el gesto de manos al empezar el salto.
 - `client/js/net/network.js`, `client/js/player/tpCarry.js`, `client/js/player/soldierClips.js` y `client/js/player/animation.js`: reconocen los modos nuevos (clip de salto de base).
@@ -187,7 +187,7 @@ Esto lo hizo otra sesión y no tiene que ver con nadar; se apunta aquí para no 
 
 # Río del Malecón sin daño (contexto)
 
-- `server/room/swimming.js`: nadar en el río Magdalena (Gran Malecón) **ya no quita vida** ni gasta aliento con la cabeza fuera.
+- `rust/cocora-sala/src/agua.rs`: nadar en el río Magdalena (Gran Malecón) **ya no quita vida** ni gasta aliento con la cabeza fuera.
   - Antes quitaba 14 de vida por segundo, 24 sin aliento, y gastaba el aliento 1,8 veces más rápido aunque se nadara con la cabeza fuera.
   - Ahora es como cualquier agua: la corriente solo empuja, y solo se ahoga quien sigue sumergido sin aliento.
   - Si se muere ahogado en el río, sigue reapareciendo en el paseo peatonal.

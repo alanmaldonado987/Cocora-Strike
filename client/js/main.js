@@ -47,6 +47,7 @@ import { HIT_STOP_MS, lowHealthAmount, heartbeatBpm, TP_AIM_MODES } from './play
 import { VoxelWorld } from './world/world.js';
 import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
+import { installSimulatedPointerLock } from './core/simulatedPointerLock.js';
 import { createRenderer, createGpuWarmUp, readQualityPreset, readQualityChoice, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings, applyAnisotropyCap, resolveQualityId, clearAutoDowngrade, qualityChoices } from './core/quality.js';
 import { createPerfGuard, readStartGpuLevel, rememberGpuLevel, rememberMobileTier, withinMobileCeiling, mobileTierForCost, MOBILE_ORDER } from './core/autoQuality.js';
 import { installCheapLighting } from './core/cheapLighting.js';
@@ -115,8 +116,9 @@ import { canSuppress } from '/shared/suppressor.js';
 import { isPlaneOccupied } from './world/aircraftDirector.js';
 import { createFpsMeter } from './ui/fpsMeter.js';
 import { createPingMeter } from './net/pingMeter.js';
+import { protoWasmModeFromUrl, simWasmModeFromUrl } from './net/prediction.js';
 import { createPerfOverlay } from './ui/perfOverlay.js';
-import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
+import { preloadExternalModelAssets } from './models/cocoraModels.js';
 import { preloadCocoraModels, toToonMaterial, markSharedCocoraResource, restoreReleasedCocoraTextures, cocoraTextureReleaseStats, fetchCocoraModelBytes, releaseSharedCocoraModelBytes } from './world/cocoraAssets.js';
 import { preloadEventLods } from './world/eventModels.js';
 import { preloadAttachmentModels } from './player/attachmentModels.js';
@@ -153,7 +155,7 @@ import { PING_TTL_MS, PING_REMOVE_AIM_RAD, pingPressAction } from '/shared/pings
 import { updateOutlineScale } from './player/avatarOutline.js';
 import { createVoxelAvatar } from './player/avatar.js';
 import { disposeWeaponMesh, createWeaponVariantMesh } from './player/weaponVariants.js';
-import { isSharedArmasV1Geometry } from '/Modelos%203D/armasV1.js';
+import { isSharedArmasV1Geometry } from './models/armasV1.js';
 import { createThrownBlades } from './world/thrownBlades.js';
 import { installPageLifecycle } from './net/pageLifecycle.js';
 import { installMobileShell, isMobileMode } from './core/mobile.js';
@@ -161,6 +163,8 @@ import { createTouchControls } from './core/touchControls.js';
 import { hydrateIcons, setIconText } from './ui/icons.js';
 
 const container = document.getElementById('game-container');
+// En las pruebas automáticas el mouse se captura de mentira: el Chrome invisible encerraba el cursor del equipo
+installSimulatedPointerLock();
 // Móvil o tableta (core/mobile.js): HUD compacto, apaisado a pantalla completa y controles táctiles; en el escritorio nada
 installMobileShell();
 // Tiempos de arranque (ms desde que se abrió la página): window.__boot.marks
@@ -451,6 +455,7 @@ function applyMatchWorld(data) {
   if (!world.isBuilt(data.seed, matchMapId)) {
     currentMap = world.buildFromSeed(data.seed, matchMapId);
     minimap.bake(currentMap);
+    if (simWasmMode) prepareWasmSim(currentMap); // (sin pantalla de carga: este camino ya arma el mapa de golpe)
     // El Gran Malecón termina de cargar sus modelos después: su estado se aplica cuando esté
     if (isMaleconMapId(matchMapId) && world._maleconReadyPromise) {
       const destroyedSnap = data.maleconDestroyed || [];
@@ -523,8 +528,133 @@ async function buildMatchMap(seed, mapId) {
   minimap.bake(currentMap);
   if (ui.minimapLabel) ui.minimapLabel.textContent = mapDisplayName(mapId);
   ui.lobbyScreen.classList.remove('no-world');
+  if (simWasmMode) {
+    mapLoading.set(85, 'Preparando la simulación…');
+    await nextFrame(); // (que se vea el texto: armar el mapa de Rust detiene la página un momento)
+    await prepareWasmSim(built);
+    if (token !== mapBuildToken) return false;
+  }
   mapLoading.set(86, 'Subiendo el mapa a la tarjeta gráfica…');
   return true;
+}
+
+/** Con qué predice el jugador local (?simwasm o ?simwasm=sombra; net/prediction.js). Sin el parámetro, null. */
+const simWasmMode = simWasmModeFromUrl(urlParams);
+/** Con qué se leen las tablas del world_tick (?protowasm o ?protowasm=sombra), aunque el WASM no cargue. Sin él, null. */
+const protoWasmMode = protoWasmModeFromUrl(urlParams);
+/** La carga del WASM (una por página) y lo que tardó en armarse el simulador del último mapa, en ms (?debug). */
+let wasmSimLoad = null;
+let wasmSimBuildMs = null;
+
+/**
+ * Con ?simwasm o ?protowasm, el informe de cada partida (net/wasmReport.js): al acabar o salir manda una línea MEDIDA.
+ * Sin ellos es null y no se mide ni se manda nada.
+ */
+let wasmReport = null;
+/** De qué partida es el informe: el id del servidor sube en cada ronda de Equipos, así que se le restan las rondas. */
+let reportMatch = 0;
+if (simWasmMode || urlParams.has('protowasm')) {
+  // Cerrar o recargar a mitad de partida (el envío usa keepalive). Se registra ya, antes que el de net/pageLifecycle.js: ese
+  // corta la conexión y con ella el canal UDP, y el informe diría que se jugó por WebSocket
+  window.addEventListener('pagehide', finishReport);
+  import('./net/wasmReport.js')
+    .then(({ createWasmReport }) => {
+      wasmReport = createWasmReport({ send: (fields) => window.__errorLog?.report('medida', 'Informe de partida', { ctx: fields }) });
+      // Con la pestaña oculta no hay fotogramas: ese rato no es tiempo jugado
+      document.addEventListener('visibilitychange', syncReportPlaying);
+    })
+    .catch((err) => console.warn('[informe] no se cargó net/wasmReport.js:', err));
+}
+
+/** Las cuentas de ahora. Sin simulador o sin decodificador, las suyas quedan sin valor (no en 0). */
+function reportTotals() {
+  const sim = localPlayer.wasmSim;
+  const proto = protoWasmUnpack?.stats;
+  return {
+    sim,
+    steps: sim?.stats.steps,
+    fallbacks: sim?.stats.fallbacks,
+    failures: sim?.stats.failures,
+    mismatches: sim?.stats.mismatches,
+    corrections: localPlayer.predStats.corrections,
+    protoTables: proto?.tables,
+    protoMismatches: proto?.mismatches,
+    protoFallbacks: proto?.fallbacks,
+    channelSwitches: net.channel.switches
+  };
+}
+
+/** El tiempo jugado cuenta solo vivo, en la partida y con la pestaña a la vista. */
+function syncReportPlaying() {
+  wasmReport?.playing(inGameView() && localPlayer.alive && !document.hidden, localPlayer.predStats.corrections);
+}
+
+function reportInfo() {
+  return {
+    modo: simWasmMode ?? 'js',
+    proto: protoWasmMode ?? 'js',
+    mapa: currentMap?.mapId ?? '',
+    calidad: quality.id,
+    jugador: net.lastJoinName || '',
+    transporte: net.transport
+  };
+}
+
+/** Fin de la partida o salida. */
+function finishReport() {
+  wasmReport?.finish(reportTotals(), reportInfo());
+}
+
+/**
+ * Llegan los datos de una partida, antes de tocar el mapa: si el informe abierto es de otra, se cierra con lo de ahora.
+ * @param {{ matchId: number, teams?: { round?: number } | null }} data
+ */
+function noteReportMatch(data) {
+  reportMatch = data.matchId - (data.teams?.round ?? 1);
+  wasmReport?.closeIfOther(reportMatch, reportTotals(), reportInfo());
+}
+
+/** Suelta el simulador del mapa anterior: su mapa de Rust y el `updateSouthClock` que envolvía (net/wasmSim.js). */
+function dropWasmSim() {
+  localPlayer.wasmSim?.free();
+  localPlayer.wasmSim = null;
+}
+
+/** El módulo de net/wasmSim.js y el WASM, que se carga una vez por página: lo comparten ?simwasm y ?protowasm. */
+async function loadWasmModule() {
+  const { loadWasmSim, createWasmSim } = await import('./net/wasmSim.js');
+  return { createWasmSim, wasm: await (wasmSimLoad ??= loadWasmSim()) };
+}
+
+/**
+ * Con ?simwasm, el simulador de Rust de `map` en `localPlayer.wasmSim`; el de otro mapa se suelta. Se crea en cuanto el
+ * mapa está armado: envuelve su reloj de atracciones (map.updateSouthClock). Salir a la sala no lo suelta: el mapa
+ * sigue armado y la próxima partida en la misma semilla lo reutiliza. No lanza: sin WASM se predice en JS.
+ * @param {any} map
+ */
+async function prepareWasmSim(map) {
+  if (!map || localPlayer.wasmSim?.map === map) return;
+  dropWasmSim();
+  try {
+    const { createWasmSim, wasm } = await loadWasmModule();
+    // Otro mapa lo reemplazó mientras cargaba, u otra llamada ya lo creó
+    if (currentMap !== map || localPlayer.wasmSim) return;
+    const t0 = performance.now();
+    localPlayer.wasmSim = createWasmSim(wasm, map, { shadow: simWasmMode === 'sombra' });
+    wasmSimBuildMs = Math.round(performance.now() - t0);
+  } catch (err) {
+    console.warn('[simwasm] no se preparó la simulación; la predicción sigue en JS:', err);
+  }
+}
+
+// ?debug: con qué se predice, las cuentas del simulador y las correcciones de la reconciliación (fase 1f-1)
+if (window.__cocoro) {
+  window.__cocoro.simWasm = () => ({
+    mode: simWasmMode ?? 'js',
+    stats: localPlayer.wasmSim ? { ...localPlayer.wasmSim.stats } : null,
+    corrections: localPlayer.predStats.corrections,
+    buildMs: wasmSimBuildMs
+  });
 }
 
 /** La partida ya se puede dibujar: fuera la pantalla de carga y aviso al servidor (el avión espera a todos). */
@@ -533,6 +663,11 @@ function matchDrawable() {
   mapLoading.hide();
   if (mapLoadingSent) net.mapReady();
   mapLoadingSent = false;
+  // (el precalentado puede acabar cuando ya se salió a la sala o ya terminó la partida: ahí no empieza informe)
+  if (wasmReport && inGameView()) {
+    wasmReport.begin(reportTotals(), reportMatch);
+    syncReportPlaying();
+  }
 }
 
 /**
@@ -1324,7 +1459,7 @@ function standUpRevived(at) {
 let matchChatToast = null;
 /** Último estado de la sala (fase, anfitrión, jugadores) para la consola (F2); antes de la red, que lo rellena. */
 let lastLobbyState = null;
-/** La partida en curso es el campo de pruebas (mapa plano; server/room/testField.js). */
+/** La partida en curso es el campo de pruebas (mapa plano; rust/cocora-sala/src/campo.rs). */
 let testFieldMatch = false;
 const net = new NetworkManager(scene, {
   onNetworkInfo(info) {
@@ -1352,7 +1487,7 @@ const net = new NetworkManager(scene, {
   },
 
   /**
-   * Cuenta en el servidor (server/accounts.js). La primera vez pide lo guardado en este navegador; después manda él: sus
+   * Cuenta en el servidor (rust/cocora-server/src/cuentas.rs). La primera vez pide lo guardado en este navegador; después manda él: sus
    * estadísticas pisan la copia de aquí (al entrar y al terminar cada partida).
    */
   onAccount({ needsImport, data, recovered }) {
@@ -1392,7 +1527,8 @@ const net = new NetworkManager(scene, {
     else hud.showToast('Conexión perdida con el servidor… reconectando', 'wifi-off');
   },
   onKicked({ by, reason, max } = {}) {
-    // También la sala llena y la misma partida abierta en otra pestaña (server/connections.js)
+    finishReport();
+    // También la sala llena y la misma partida abierta en otra pestaña (rust/cocora-server/src/red.rs)
     const [title, note] = reason === 'full'
       ? ['La sala está llena', max ? `Ya hay ${max} jugadores. Vuelve a intentarlo cuando salga alguien.` : 'Vuelve a intentarlo en un momento.']
       : reason === 'replaced'
@@ -1474,13 +1610,14 @@ const net = new NetworkManager(scene, {
     // Modo Equipos: cada ronda nueva llega como GAME_STARTED; quien salió a la sala abandonó esa partida y no vuelve a sus
     // rondas siguientes (una partida nueva empieza en la ronda 1 y en esa sí entra)
     if (leftMatch && data.teams?.round > 1) return;
+    noteReportMatch(data);
     // Partida nueva (no otra ronda de Equipos): el avión espera a que esta página la pueda dibujar (matchDrawable)
     if (!(data.teams?.round > 1) && !mapLoadingSent) {
       mapLoadingSent = true;
       net.mapLoading();
     }
     // Sin el mapa de la partida armado (quien no es el anfitrión, o la semilla cambió): se arma ahora con la pantalla de
-    // carga y la partida sigue al terminar (el avión espera ese aviso: server/room/mapLoad.js)
+    // carga y la partida sigue al terminar (el avión espera ese aviso: rust/cocora-sala/src/vestibulo.rs)
     if (!mapIsBuilt(data.seed, sanitizeMapId(data.mapId))) {
       buildMatchMap(data.seed, sanitizeMapId(data.mapId)).then((ok) => {
         if (ok && net.matchId === data.matchId) this.onGameStarted(data);
@@ -1647,6 +1784,7 @@ const net = new NetworkManager(scene, {
   },
 
   onJoinedMidgame(data) {
+    noteReportMatch(data);
     if (!mapIsBuilt(data.seed, sanitizeMapId(data.mapId))) {
       buildMatchMap(data.seed, sanitizeMapId(data.mapId)).then((ok) => {
         if (ok && net.matchId === data.matchId) this.onJoinedMidgame(data);
@@ -1687,7 +1825,7 @@ const net = new NetworkManager(scene, {
   },
 
   /**
-   * De vuelta tras un corte de red con el mismo jugador (server/connections.js). La página siguió abierta en la misma
+   * De vuelta tras un corte de red con el mismo jugador (rust/cocora-server/src/red.rs). La página siguió abierta en la misma
    * partida: solo se pone al día el mundo, sin rehacerlo. Si empezó otra ronda o la página se recargó: como al empezar,
    * y el primer snapshot coloca al jugador donde está.
    */
@@ -2254,7 +2392,7 @@ const net = new NetworkManager(scene, {
     }
   },
 
-  // ---- Campo de pruebas (server/room/testField.js) ----
+  // ---- Campo de pruebas (rust/cocora-sala/src/campo.rs) ----
   /** Respuesta del servidor a un comando de la consola. */
   onTestFieldReply(data) {
     devConsole.print(data.text, data.ok ? 'ok' : 'error');
@@ -2362,7 +2500,7 @@ const net = new NetworkManager(scene, {
     remoteGesture(data.playerId, 'flip');
   },
 
-  // Un vehículo explota (server/room/vehicles.js destroyVehicle): la misma explosión que una granada, más grande
+  // Un vehículo explota (rust/cocora-sala/src/vehiculos.rs destroyVehicle): la misma explosión que una granada, más grande
   onVehicleDestroyed(data) {
     this.onExplosion({ ...data, id: `boom_${data.id}`, kind: 'frag', type: 'vehicle' });
   },
@@ -2494,6 +2632,7 @@ const net = new NetworkManager(scene, {
   },
 
   onGameOver(data) {
+    finishReport(); // (Equipos y Resurgimiento: solo al acabar la partida, no en cada ronda)
     killcam.stop();
     hideDeathUi();
     document.exitPointerLock?.();
@@ -2533,6 +2672,7 @@ const net = new NetworkManager(scene, {
   },
 
   onReturnedToLobby() {
+    finishReport(); // por si la sala volvió sin pantalla final
     // Igual que al abandonar (leaveMatchToLobby): sin esto el panel del dron quedaba encima de la sala y seguía mandando
     // el control del dron de la partida anterior
     droneControl.reset();
@@ -2586,7 +2726,7 @@ const net = new NetworkManager(scene, {
     ui.lobbyScreen.classList.remove('hidden');
     ui.stormVignette.style.opacity = '0';
   }
-});
+}, { useChannel: !urlParams.has('sincanal') });
 // Vehículos: la red dibuja a los sentados según el vehículo; el jugador local baja/cambia de asiento
 net.vehicleView = vehicleView;
 // Modo Equipos: el jugador local caído, como cuerpo que otro reanima (sus manos van a su pecho)
@@ -2862,7 +3002,7 @@ const consoleCommands = createConsoleCommands({
   devSpawnVehicle: (type, ride) => net.devSpawnVehicle(type, ride),
   devTeleport: (x, z) => net.devTeleport(x, z),
   devGrantDrone: (type) => net.devGrantDrone(type),
-  // Campo de pruebas (server/room/testField.js): entrar, comandos con el punto al que se apunta, entorno y vitrinas
+  // Campo de pruebas (rust/cocora-sala/src/campo.rs): entrar, comandos con el punto al que se apunta, entorno y vitrinas
   startTestField: () => net.startGame({ testField: true }),
   inTestField: () => testFieldMatch && inGameView(),
   testFieldCmd: (cmd, args) => net.sendTestFieldCmd(cmd, args, testFieldAimPoint()),
@@ -3071,6 +3211,7 @@ window.addEventListener('blur', releaseRevive);
 
 /** Salir de la partida al lobby (eliminado o tras abandonar): la partida sigue para los demás. */
 function leaveMatchToLobby({ ended = false } = {}) {
+  finishReport();
   resetDeathSummary();
   droneControl.reset();
   world.syncDrones([]);
@@ -3754,12 +3895,18 @@ const pingMeter = createPingMeter({
     if (!el) return;
     el.textContent = ms === null ? '--' : `${ms} ms`;
     el.className = `fps-${level}`;
-  }
+  },
+  onSample: (ms) => wasmReport?.ping(ms)
 });
 // Contador de FPS del HUD (se actualiza dos veces por segundo; el DOM no se toca por fotograma)
 const fpsMeter = createFpsMeter({
   onUpdate(fps, level, worstMs) {
-    if (getSettings().showFps && inGameView()) pingMeter.tick();
+    if (wasmReport) {
+      wasmReport.fps(fps); // la ventana que acaba de pasar, antes de mirar cómo se está ahora
+      syncReportPlaying();
+    }
+    // Con el informe, el ping se mide aunque el contador esté oculto
+    if ((getSettings().showFps || wasmReport) && inGameView()) pingMeter.tick();
     const el = ui.fpsCount;
     if (!el) return;
     el.textContent = String(fps);
@@ -4280,6 +4427,29 @@ net.startGame = (options = {}) => {
   });
 };
 if (window.__cocoro) Object.assign(window.__cocoro, { net, killcam, replayRecorder });
+
+/** Con ?protowasm (o =sombra), los lectores de Rust ya puestos; sin ellos se lee en JS. */
+let protoWasmUnpack = null;
+
+/** Pone en la red los lectores de Rust de las tablas del world_tick (net/wasmProto.js). Hasta que carga, JS. */
+async function prepareWasmProto() {
+  try {
+    const { createWasmUnpack } = await import('./net/wasmProto.js');
+    const { wasm } = await loadWasmModule();
+    protoWasmUnpack = createWasmUnpack(wasm, { shadow: protoWasmMode === 'sombra' });
+    if (protoWasmUnpack) net.setUnpack(protoWasmUnpack);
+    else console.warn('[protowasm] no hay decodificador en el WASM (npm run wasm); el world_tick se lee en JS');
+  } catch (err) {
+    console.warn('[protowasm] no se preparó el decodificador; el world_tick se lee en JS:', err);
+  }
+}
+if (urlParams.has('protowasm')) prepareWasmProto();
+if (window.__cocoro) {
+  window.__cocoro.protoWasm = () => ({
+    mode: protoWasmMode ?? 'js',
+    stats: protoWasmUnpack ? { ...protoWasmUnpack.stats } : null
+  });
+}
 // Qué se estaba haciendo, para el registro de errores (core/errorLog.js): se lee cada segundo, solo campos simples
 const gpuName = (() => {
   const gl = renderer.getContext?.();

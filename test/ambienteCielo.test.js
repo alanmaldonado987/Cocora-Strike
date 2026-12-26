@@ -89,9 +89,6 @@ const {
   sanitizeCloudiness,
   resolveCloudiness
 } = await import('../shared/mapData.js');
-const { sanitizers } = await import('../server/validation.js');
-const { GameRoom } = await import('../server/gameRoom.js');
-const { C2S, S2C } = await import('../shared/protocol.js');
 const { preloadEnvironmentSkyModels, has3dEnvironmentClouds } = await import('../client/js/world/skyBodies.js');
 const { VoxelWorld } = await import('../client/js/world/world.js');
 
@@ -213,52 +210,6 @@ test('VoxelWorld muestra Sol de Día, Luna de Noche y Nubes 3D SIEMPRE con capas
     world.syncSkyBodiesDayNight();
     assert.equal(world.skyBodies.moonRoot.visible, true);
     assert.equal(world.skyBodies.cloudMeshes[0].visible, true);
-  }
-});
-
-test('sala, validación e HTML sincronizan timeOfDay y cloudiness en todos los modos de juego', () => {
-  const html = fs.readFileSync(path.join(ROOT, 'client', 'index.html'), 'utf8');
-  assert.ok(html.includes('id="cloudiness-select"'), 'client/index.html incluye selector #cloudiness-select');
-  for (const val of ['auto', 'clear', 'partly', 'cloudy']) {
-    assert.ok(html.includes(`value="${val}"`), `opción ${val} presente en #cloudiness-select`);
-  }
-
-  assert.equal(sanitizers[C2S.CONFIGURE_BOTS]({ cloudiness: 'cloudy', timeOfDay: 'night' }).cloudiness, 'cloudy');
-  assert.equal(sanitizers[C2S.CONFIGURE_BOTS]({ cloudiness: 'hack' }).cloudiness, undefined);
-  assert.equal(sanitizers[C2S.START_GAME]({ cloudiness: 'clear', timeOfDay: 'day' }).cloudiness, 'clear');
-
-  const events = [];
-  const io = { emit: (name, data) => events.push({ name, data }), to: () => io };
-  const room = new GameRoom(io);
-  try {
-    room.addHumanPlayer({ id: 'h1', emit() {} }, 'Host');
-    room.addHumanPlayer({ id: 'h2', emit() {} }, 'Parce');
-
-    room.configureBots({ timeOfDay: 'night', cloudiness: 'cloudy', mapId: 'cocora' });
-    assert.equal(room.lobbyState().timeOfDay, 'night');
-    assert.equal(room.lobbyState().cloudiness, 'cloudy');
-
-    // Battle Royale / Práctica
-    room.startGame({ practice: true, timeOfDay: 'night', cloudiness: 'cloudy', mapId: 'cocora' });
-    let started = events.filter((e) => e.name === S2C.GAME_STARTED).at(-1)?.data;
-    assert.equal(started.timeOfDay, 'night');
-    assert.equal(started.cloudiness, 'cloudy');
-
-    // Quien entra a mitad de partida recibe timeOfDay + cloudiness
-    const midEvents = [];
-    room.addHumanPlayer({ id: 'h3', emit: (n, d) => midEvents.push({ n, d }) }, 'Tarde');
-    const mid = midEvents.find((e) => e.n === S2C.JOINED_MIDGAME)?.d;
-    assert.equal(mid.timeOfDay, 'night');
-    assert.equal(mid.cloudiness, 'cloudy');
-
-    // Resurgimiento hereda también timeOfDay + cloudiness
-    room.resetToLobby();
-    room.startGame({ resurgence: true, timeOfDay: 'day', cloudiness: 'clear' });
-    started = events.filter((e) => e.name === S2C.GAME_STARTED).at(-1)?.data;
-    assert.equal(started.timeOfDay, 'day');
-    assert.equal(started.cloudiness, 'clear');
-  } finally {
-    clearInterval(room.tickInterval);
   }
 });
 

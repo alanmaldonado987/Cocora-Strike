@@ -3,7 +3,7 @@
 // y animación por fotograma.
 
 import * as THREE from 'three';
-import { populateExternalBearModel, populateExternalCondorModel, populateExternalTapirModel } from '/Modelos%203D/cocoraModels.js';
+import { populateExternalBearModel, populateExternalCondorModel, populateExternalTapirModel } from '../models/cocoraModels.js';
 import { damp, WILDLIFE_STATE } from '/shared/mapData.js';
 import { SnapshotBuffer, createSampleOut } from '../net/interpolation.js';
 import { getSharedToonGradient } from '../player/avatar.js';

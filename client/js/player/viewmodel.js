@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { stepCriticallyDampedSpring, PLAYER_STATE } from '/shared/mapData.js';
 import { SIGHTS } from '/shared/sights.js';
 import { applyActiveWeaponVisibility } from './avatarPerf.js';
-import { isSharedArmasV1Geometry } from '/Modelos%203D/armasV1.js';
+import { isSharedArmasV1Geometry } from '../models/armasV1.js';
 import { DEFAULT_WEAPON_SKINS } from '/shared/weaponVariants.js';
 import { WEAPON_IDS } from '/shared/weapons.js';
 import { createWeaponVariantMesh, disposeWeaponMesh, createMountedOptic } from './weaponVariants.js';

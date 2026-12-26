@@ -1,6 +1,6 @@
 // client/js/world/airdrops.js
 // Paquete de suministros visto desde el cliente: el C-130 que cruza el mapa y la caja militar que baja en
-// paracaídas. El servidor manda la ruta y los tiempos una sola vez (AIRDROP_INBOUND, server/room/airdrops.js) y
+// paracaídas. El servidor manda la ruta y los tiempos una sola vez (AIRDROP_INBOUND, rust/cocora-sala/src/paquetes.rs) y
 // aquí se anima todo a partir de ellos; cuando toca suelo (AIRDROP_LANDED) la caja de verdad llega como botín y la
 // que cae se retira, dejando humo verde para que se vea desde lejos.
 import * as THREE from 'three';

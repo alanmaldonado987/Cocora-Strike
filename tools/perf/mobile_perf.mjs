@@ -4,7 +4,7 @@
 // 915×412 a DPR 2.625, táctil, agente de usuario de Android) y la CPU frenada ×4 por CDP. La GPU sigue siendo la de la
 // máquina: lo que se emula es el lienzo (píxeles), la detección de móvil y la CPU.
 // Uso: PORT=3220 node tools/perf/mobile_perf.mjs <salida.json> [etiqueta]
-//   El servidor se arranca solo si PORT no responde (con GAME_PERF_SEED, Math.random fijo: mismo mapa).
+//   El servidor se arranca solo si PORT no responde (con GAME_PERF_SEED, azar fijo: mismo mapa).
 //   MOBILE_PERF_CPU=<n>: freno de la CPU (4 por defecto; 1 = sin freno). MOBILE_PERF_QUERY: más parámetros de la URL.
 //   MOBILE_PERF_DESKTOP=1: sin emulación de móvil (1366×768, DPR 1), para comprobar que el escritorio no cambia.
 // Mide en la sala, el aterrizaje (del salto al suelo), una zona concurrida (los 28 muñecos de la práctica y el
@@ -14,6 +14,7 @@ import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { startGameServer } from '../lib/gameServer.mjs';
 
 const out = process.argv[2] || 'mobile_perf.json';
 const label = process.argv[3] || 'sin-etiqueta';
@@ -25,10 +26,7 @@ const ANDROID_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 
 const health = async () => { try { return (await fetch(`http://localhost:${PORT}/health`)).ok; } catch { return false; } };
 let server = null;
 if (!(await health())) {
-  const env = { ...process.env, PORT: String(PORT) };
-  delete env.NO_COLOR;
-  const pre = process.env.GAME_PERF_SEED ? ['--import', new URL('./seed_random.mjs', import.meta.url).href] : [];
-  server = spawn(process.execPath, [...pre, 'server/index.js'], { env, stdio: 'ignore' });
+  server = startGameServer({ port: PORT, seed: process.env.GAME_PERF_SEED });
   for (let i = 0; i < 200 && !(await health()); i++) await new Promise((r) => setTimeout(r, 250));
 }
 

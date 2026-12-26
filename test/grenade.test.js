@@ -3,10 +3,7 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { GRENADE_CONFIG, canCookExplosive, fuseLeftAfterCook, stepGrenade, stepGrenadeN } from '../shared/grenade.js';
-import { generateCocoraMap, initPhysicsEngine, attachPhysicsWorld, DEFAULT_MAP_SEED, EXPLOSIVES, EXPLOSIVE_GRAVITY, THROWABLE_WEAPON_ID } from '../shared/mapData.js';
-import { GameRoom } from '../server/gameRoom.js';
-import { PRACTICE_THROWABLE } from '../server/room/explosives.js';
-import { S2C } from '../shared/protocol.js';
+import { generateCocoraMap, initPhysicsEngine, attachPhysicsWorld, DEFAULT_MAP_SEED, EXPLOSIVES, EXPLOSIVE_GRAVITY } from '../shared/mapData.js';
 
 let map;
 let flat;
@@ -113,107 +110,4 @@ test('granada: rebota contra una pared en vez de atravesarla', () => {
   const g = { x: wall.minX - 3, y, z, vx: 14, vy: 0.5, vz: 0, resting: false };
   stepGrenadeN(map, g, 120);
   assert.ok(g.x < wall.minX, `quedó del lado del lanzamiento (x=${g.x.toFixed(2)}, pared ${wall.minX.toFixed(2)})`);
-});
-
-function room() {
-  const events = [];
-  const io = { emit(ev, d) { events.push([ev, d]); }, to() { return io; } };
-  const r = new GameRoom(io);
-  clearInterval(r.tickInterval);
-  return { r, events };
-}
-
-
-/** Sala con tres jugadores en la zona plana: A lanza, B a 4 m y C a 25 m. */
-function arena() {
-  const { r, events } = room();
-  for (const id of ['a', 'b', 'c']) r.addHumanPlayer({ id, emit() {} }, id.toUpperCase());
-  r.startGame({ botCount: 0 });
-  r.map = map; // mismo mapa con mundo Rapier
-  const place = (id, dx, dz) => {
-    const p = r.players.get(id);
-    Object.assign(p, { state: 'ground', x: flat.x + dx, z: flat.z + dz, y: map.getTerrainHeightAt(flat.x + dx, flat.z + dz), vx: 0, vy: 0, vz: 0 });
-    return p;
-  };
-  return { r, events, a: place('a', 0, 0), b: place('b', 0, 4), c: place('c', 0, 25) };
-}
-
-const eyeOf = (p) => ({ x: p.x, y: p.y + 1.6, z: p.z });
-const explosions = (events) => events.filter(([ev]) => ev === S2C.EXPLOSION).map(([, d]) => d);
-/** Avanza la sala en ticks de 50 ms hasta `ms`. */
-function run(r, t0, ms) {
-  for (let t = 50; t <= ms; t += 50) r.updateExplosives(0.05, t0 + t);
-}
-
-test('sala: cocinar adelanta la espoleta; sin cocinar dura la mecha completa', () => {
-  const { r, events, a } = arena();
-  r.givePracticeThrowables(a, 'v2:granada-fragmentacion');
-  const fuse = EXPLOSIVES['v2:granada-fragmentacion'].fuseMs;
-  const now = 1_000_000;
-  assert.ok(r.throwExplosive(a, eyeOf(a), { x: 0, y: -0.3, z: 1 }, now, null, 2000));
-  const pr = [...r.projectiles.values()][0];
-  assert.equal(pr.fuseAt, now + fuse - 2000, 'la mecha se acorta lo cocinado');
-  run(r, now, fuse - 2000 - 100);
-  assert.equal(explosions(events).length, 0, 'aún no explota');
-  run(r, now, fuse - 2000 + 100);
-  assert.equal(explosions(events).length, 1, 'explotó al vencer la mecha cocinada');
-  assert.ok(r.throwExplosive(a, eyeOf(a), { x: 0, y: -0.3, z: 1 }, now));
-  const second = [...r.projectiles.values()][0];
-  assert.equal(second.fuseAt, now + fuse, 'sin cocinar, mecha completa');
-});
-
-test('sala: cocinarla de más explota en la mano y hiere a quien la lanzó', () => {
-  const { r, events, a, c } = arena();
-  r.givePracticeThrowables(a, 'v2:granada-fragmentacion');
-  const before = a.throwables['v2:granada-fragmentacion'];
-  r.throwExplosive(a, eyeOf(a), { x: 0, y: 0, z: 1 }, Date.now(), null, 60_000);
-  assert.equal(a.throwables['v2:granada-fragmentacion'], before - 1, 'se gasta');
-  assert.equal(r.projectiles.size, 0, 'no quedó en vuelo');
-  assert.equal(explosions(events).length, 1);
-  assert.ok(a.hp < 100, `quien la cocinó de más se hiere (hp ${a.hp})`);
-  assert.equal(c.hp, 100, 'a 25 m no llega');
-});
-
-test('sala: la granada rebota y queda quieta antes de explotar (física compartida)', () => {
-  const { r, a } = arena();
-  r.givePracticeThrowables(a, 'v2:granada-fragmentacion');
-  const now = 2_000_000;
-  r.throwExplosive(a, eyeOf(a), { x: 0, y: 0, z: 1 }, now);
-  const pr = [...r.projectiles.values()][0];
-  run(r, now, 2500);
-  assert.ok(r.projectiles.has(pr.id), 'aún sin explotar');
-  assert.ok(pr.resting, 'ya quieta');
-  const d = Math.hypot(pr.x - a.x, pr.z - a.z);
-  assert.ok(d > 5 && d < 30, `cayó a ${d.toFixed(1)} m`);
-  assert.ok(pr.y >= map.getTerrainHeightAt(pr.x, pr.z) - 0.02, 'sobre el terreno');
-});
-
-test('sala: el tiro parabólico de los bots deja la granada cerca del objetivo', () => {
-  for (const dist of [11, 17, 23]) {
-    const { r, a } = arena();
-    r.givePracticeThrowables(a, 'v2:granada-fragmentacion');
-    const target = { x: a.x, z: a.z + dist };
-    target.y = map.getTerrainHeightAt(target.x, target.z);
-    const now = 3_000_000;
-    r.throwExplosive(a, eyeOf(a), { x: 0, y: 1, z: 0 }, now, target);
-    const pr = [...r.projectiles.values()][0];
-    run(r, now, 2400);
-    const miss = Math.hypot(pr.x - target.x, pr.z - target.z);
-    assert.ok(miss < 6, `a ${dist} m queda a ${miss.toFixed(1)} m del objetivo`);
-  }
-});
-
-test('sala: en la partida libre se empieza con granadas de fragmentación; en una normal, sin explosivos', () => {
-  const practice = room().r;
-  practice.addHumanPlayer({ id: 'a', emit() {} }, 'A');
-  practice.startGame({ practice: true });
-  const p = practice.players.get('a');
-  assert.equal(p.throwables[PRACTICE_THROWABLE], EXPLOSIVES[PRACTICE_THROWABLE].maxCarry);
-  assert.ok(p.weapons[THROWABLE_WEAPON_ID].unlocked);
-  assert.equal(p.weaponSkins[THROWABLE_WEAPON_ID], PRACTICE_THROWABLE);
-  const normal = room().r;
-  normal.addHumanPlayer({ id: 'a', emit() {} }, 'A');
-  normal.addHumanPlayer({ id: 'b', emit() {} }, 'B');
-  normal.startGame({ botCount: 0 });
-  assert.deepEqual(normal.players.get('a').throwables, {});
 });

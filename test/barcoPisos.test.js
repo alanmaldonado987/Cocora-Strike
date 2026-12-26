@@ -3,14 +3,8 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { init as initRecast, NavMeshQuery } from '@recast-navigation/core';
-import { generateTiledNavMesh } from '@recast-navigation/generators';
-import { GameRoom } from '../server/gameRoom.js';
-import { buildNavConfig, buildNavGeometry, navAgentFor } from '../server/nav/navGeometry.js';
-import { computeNavPath } from '../server/nav/navService.js';
-import { attachPhysicsWorld, createPlayerKinematicState, generateMap, initPhysicsEngine, PLAYER_INPUT_BUTTONS, PLAYER_STATE, stepPlayer } from '../shared/mapData.js';
+import { attachPhysicsWorld, createPlayerKinematicState, generateMap, initPhysicsEngine, PLAYER_STATE, stepPlayer } from '../shared/mapData.js';
 import { CARGUERO_DECK_Y as DECK, CARGUERO_SEA_Y as SEA, SHIP_FLOORS } from '../shared/map/scenarios/carguero.js';
-import { S2C } from '../shared/protocol.js';
 import { stepGrenade } from '../shared/grenade.js';
 
 before(() => initPhysicsEngine({ loadAsset: (rel) => fs.readFile(new URL(`../client/assets/models/${rel}`, import.meta.url)) }));
@@ -93,52 +87,4 @@ test('todo el botín está de pie en algún piso y hay en la cubierta, abajo y e
   for (const l of map.lootSpawns) assert.ok(Math.abs(map.getFloorBelowY(l.x, l.y + 0.1, l.z) - l.y) < 0.06, `botín flotando en ${l.x},${(l.y - SEA).toFixed(2)},${l.z}`);
   const ys = map.lootSpawns.map((l) => l.y - SEA);
   for (const [a, b] of [[1.7, 1.9], [5.3, 5.5], [8.5, 8.9], [12, 12.2], [15.4, 15.6], [18.9, 19]]) assert.ok(ys.some((y) => y > a && y < b), `nada entre ${a} y ${b} m`);
-});
-
-test('explosión bajo cubierta: no toca los contenedores de encima', () => {
-  const io = { emit() {}, to: () => io };
-  const r = new GameRoom(io);
-  clearInterval(r.tickInterval);
-  r.addHumanPlayer({ id: 'h1', emit() {} }, 'Uno');
-  r.startGame({ botCount: 0, mapId: 'carguero' });
-  const c = r.map.containers.find((k) => k.tier === 0);
-  for (let i = 0; i < 5; i++) r.applyBlast(c.x, SEA + SHIP_FLOORS.upper + 2, c.z, { radius: 9, damage: 400 }, null, Date.now());
-  assert.deepEqual(r.serializeContainers(), []);
-});
-
-test('la malla de los bots une la cubierta con los pisos de abajo y el puente', async () => {
-  await initRecast();
-  const map = generateMap(7, 'carguero');
-  const geo = buildNavGeometry(map);
-  const { success, navMesh } = generateTiledNavMesh(geo.positions, geo.indices, buildNavConfig(navAgentFor(map)));
-  assert.ok(success);
-  const nav = { query: new NavMeshQuery(navMesh) };
-  const from = { x: 0, y: DECK, z: 6 };
-  for (const [name, x, y, z] of [['camarotes', 6, SHIP_FLOORS.upper, -9], ['piso inferior', -6, SHIP_FLOORS.lower, 16], ['máquinas', 0, SHIP_FLOORS.lower, 64], ['puente', 5, SHIP_FLOORS.bridge, 57], ['proa', 0, 8.6, -57]]) {
-    const path = computeNavPath(nav, from, { x, y: SEA + y, z });
-    const end = path?.at(-1);
-    assert.ok(end && Math.hypot(end.x - x, end.z - z) < 1.5 && Math.abs(end.y - SEA - y) < 0.6, `${name}: acaba en ${end && [end.x, end.y - SEA, end.z].map((v) => v.toFixed(1))}`);
-  }
-});
-
-test('corriendo contra una puerta se abre de una patada; caminando, no', () => {
-  const events = [];
-  const io = { emit: (name, data) => events.push({ name, data }), to: () => io };
-  const r = new GameRoom(io);
-  clearInterval(r.tickInterval);
-  r.addHumanPlayer({ id: 'h1', emit() {} }, 'Uno');
-  r.startGame({ botCount: 0, mapId: 'carguero' });
-  const p = r.players.get('h1');
-  const door = r.map.doors.find((d) => Math.abs(d.y - DECK) < 0.1 && d.axis === 'z' && d.z === 52);
-  const run = (buttons) => {
-    Object.assign(p, { x: door.x, y: DECK, z: 50.4, vx: 0, vy: 0, vz: 0, yaw: 0, state: PLAYER_STATE.GROUND, onGround: true });
-    for (let i = 0; i < 60; i++) r.runPlayerStep(p, { buttons, moveX: 0, moveZ: 1, yaw: 0, pitch: 0 }, Date.now());
-  };
-  run(0);
-  assert.equal(door.isOpen, false);
-  assert.ok(p.z < 52);
-  run(PLAYER_INPUT_BUTTONS.SPRINT);
-  assert.equal(door.isOpen, true);
-  assert.ok(p.z > 52.5, `no pasó: ${p.z}`);
-  assert.equal(events.filter((e) => e.name === S2C.DOOR_STATE_CHANGED).length, 1);
 });

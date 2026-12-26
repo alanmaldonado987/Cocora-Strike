@@ -1,6 +1,6 @@
 // shared/weapons.js
 // Registro maestro de armas (cliente y servidor). Antes el inventario inicial {fists, pistol, ...} estaba escrito a
-// mano en 3 sitios (server/gameRoom.js, client/js/main.js y client/js/player/controller.js) y la lista de armas
+// mano en 3 sitios (rust/cocora-sala/src/sala.rs, client/js/main.js y client/js/player/controller.js) y la lista de armas
 // desbloqueadas se serializaba/deserializaba campo a campo. Ahora todo sale de WEAPONS/WEAPON_SLOTS (config.js).
 // @ts-check
 

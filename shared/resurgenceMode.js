@@ -2,7 +2,7 @@
 // Modo Resurgimiento (docs/superpowers/specs/2026-12-15-resurgimiento-design.md): dos escuadras en un escenario
 // pequeño (shared/map/scenarios/), se reaparece a los RESPAWN_DELAY_MS de morir y, al acabar el tiempo, gana la
 // escuadra con más bajas (empate: la de menos muertes; si sigue igual, empate). Configuración que elige el anfitrión,
-// su validación y reglas puras que comparten servidor (server/room/resurgence.js), cliente y pruebas.
+// su validación y reglas puras que comparten servidor (rust/cocora-sala/src/resurgimiento.rs), cliente y pruebas.
 // @ts-check
 
 import { BOT_DIFFICULTIES } from './config.js';
@@ -72,7 +72,7 @@ export function resurgenceWinner(score, deaths) {
  * @returns {P}
  */
 export function pickRespawnPoint(points, enemies, allies, hasLos = null) {
-  const d2 = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
+  const d2 = (a, b) => (a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z);
   if (!enemies.length) {
     if (!allies.length) return points[0];
     let best = points[0];

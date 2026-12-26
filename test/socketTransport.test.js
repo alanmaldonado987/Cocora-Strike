@@ -113,12 +113,6 @@ test('NetworkManager: entra solo por WebSocket con espera corta, pasa al sondeo 
   }
 });
 
-test('el servidor deja el sondeo de respaldo', () => {
-  // server/index.js arranca el servidor al cargarse: se comprueba la opción en el código
-  const srv = fs.readFileSync(new URL('../server/index.js', import.meta.url), 'utf8');
-  assert.match(srv, /transports: \['websocket', 'polling'\]/);
-});
-
 test('Socket.IO real: un proxy que acepta y no contesta da error en ~5 s (no en 20)', { skip: typeof WebSocket === 'undefined' }, async (t) => {
   const net = await import('node:net');
   const held = [];

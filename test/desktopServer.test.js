@@ -45,16 +45,30 @@ test('servidor: guardar y leer el archivo', () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('servidor: variables de entorno para server/index.js', () => {
-  assert.deepEqual(serverEnv(sanitizeServerSettings({})), {
+test('servidor: variables de entorno para cocora-server', () => {
+  const data = path.join('datos', 'del programa');
+  const folders = { ERROR_LOG_DIR: path.join(data, 'logs'), COCORA_GRABAR_DIR: path.join(data, 'recordings'), DATA_DIR: data };
+  assert.deepEqual(serverEnv(sanitizeServerSettings({}), data), {
     PORT: '3000',
     HOST: '0.0.0.0',
     PUBLIC_URL: '',
     TRUST_PROXY: '0',
-    LOG_CONNECTIONS: '1'
+    LOG_CONNECTIONS: '1',
+    ...folders
   });
-  const env = serverEnv(sanitizeServerSettings({ port: 4000, access: 'local', publicAddress: 'x.ddns.net', trustProxy: true, logConnections: false }));
-  assert.deepEqual(env, { PORT: '4000', HOST: '127.0.0.1', PUBLIC_URL: 'x.ddns.net', TRUST_PROXY: '1', LOG_CONNECTIONS: '0' });
+  const env = serverEnv(sanitizeServerSettings({ port: 4000, access: 'local', publicAddress: 'x.ddns.net', trustProxy: true, logConnections: false }), data);
+  assert.deepEqual(env, { PORT: '4000', HOST: '127.0.0.1', PUBLIC_URL: 'x.ddns.net', TRUST_PROXY: '1', LOG_CONNECTIONS: '0', ...folders });
+});
+
+test('escritorio: Electron empaqueta solo el cliente, sin el servidor ni Rust', () => {
+  const root = path.resolve(import.meta.dirname, '..');
+  const configs = fs.readdirSync(root).filter((f) => f.startsWith('electron-builder'));
+  assert.deepEqual(configs, ['electron-builder.cliente.json']);
+  const config = JSON.parse(fs.readFileSync(path.join(root, configs[0]), 'utf8'));
+  assert.equal(config.extraResources, undefined);
+  for (const f of config.files) assert.doesNotMatch(f, /^(rust|shared|desktop\/server)\//, f);
+  const { scripts } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  for (const name of Object.keys(scripts).filter((n) => n.startsWith('dist:'))) assert.doesNotMatch(scripts[name], /cargo|servidor/, name);
 });
 
 test('servidor: direcciones para compartir según el acceso', () => {

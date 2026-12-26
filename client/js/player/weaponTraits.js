@@ -46,7 +46,7 @@ export const SCOPED_SNIPERS = new Set(['sniper', 'heavy_sniper']);
 /** Armas cortas (postura de la pistola en primera persona, a medio brazo). */
 export const HANDGUN_IDS = new Set(['pistol', 'revolver', 'sawed_off', 'burst_pistol', 'rapid_pistol']);
 
-/** Arma procedural clásica (Modelos 3D/armasV1.js) que se ve si el GLB de un arma nueva no carga. */
+/** Arma procedural clásica (client/js/models/armasV1.js) que se ve si el GLB de un arma nueva no carga. */
 export const CLASSIC_FALLBACK = Object.freeze({
   sawed_off: 'revolver',
   burst_pistol: 'pistol',

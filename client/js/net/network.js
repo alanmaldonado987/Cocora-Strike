@@ -32,6 +32,7 @@ import { seatFacing } from '../player/vehicleDriving.js';
 import { hideRemoteAvatar, showRemoteAvatar, cullRemoteAvatar, AVATAR_CULL_RADIUS, AVATAR_CULL_RADIUS_CHUTE, applyRemoteEmote, noteRemoteHealEnd, applyRemoteHealDrawn, applyRemoteReviveDrawn } from './remoteAvatarState.js';
 import { syncReviveTarget } from '../player/reviveTarget.js';
 import { addAvatarOutline, setAvatarOutline } from '../player/avatarOutline.js';
+import { WorldChannel } from './worldChannel.js';
 import { initialSocketOptions, createTransportFallback, createArrivalStats, createResumeStore, dropWhileOffline, ALIVE_TIMEOUT_MS } from './socketTransport.js';
 
 const _sample = createSampleOut();
@@ -44,6 +45,8 @@ const _aimBody = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, pose: 'stand' };
 export const AVATAR_CREATE_BUDGET_MS = 10;
 /** Paquetes de entrada como máximo por envío (12 pasos cada uno): 3 cubren de sobra un fotograma de 0.25 s. */
 export const MAX_INPUT_PACKETS_PER_SEND = 3;
+/** Pasos que se repiten por el WebSocket al caerse el canal UDP: caben en dos paquetes y cubren 400 ms. */
+const MAX_STEPS_RESENT = 24;
 
 // Placa de nombre y vida: visible solo cerca de la cámara (ver overheadPlateOpacity en animLod.js). En el modo
 // Equipos la de los rivales va en rojo y los aliados no la llevan (tienen su marcador del color del bando, teamHud.js)
@@ -71,17 +74,22 @@ function syncAvatarOutline(avatar, relation) {
 }
 
 export class NetworkManager {
-  constructor(scene, callbacks = {}) {
+  /**
+   * @param {any} scene
+   * @param {Record<string, any>} [callbacks]
+   * @param {{ useChannel?: boolean }} [options] useChannel: usar el canal UDP si el servidor lo ofrece (?sincanal lo apaga)
+   */
+  constructor(scene, callbacks = {}, { useChannel = true } = {}) {
     this.scene = scene;
     this.callbacks = callbacks;
     // WebSocket directo (sin sondeo HTTP previo); sondeo solo si WebSocket no conecta (socketTransport.js)
     /** Se mandó la ficha para volver y el servidor aún no respondió. */
     this._resuming = false;
     // Volviendo, nada de juego hasta la respuesta: el servidor toma el primer mensaje por la señal de que la ficha nueva
-    // llegó, y retira la anterior (server/connections.js)
+    // llegó, y retira la anterior (rust/cocora-server/src/red.rs)
     this.socket = dropWhileOffline(
       window.io(initialSocketOptions()),
-      (event) => this._resuming && event !== C2S.JOIN_LOBBY && event !== C2S.ALIVE
+      (event) => this._resuming && event !== C2S.JOIN_LOBBY && event !== C2S.ALIVE && event !== C2S.CHANNEL_OFFER
     );
     this.transportFallback = createTransportFallback(this.socket.io.opts, (ms) => this.socket.io.timeout(ms));
     /** Intervalo entre instantáneas recibidas (?perf, mediciones). */
@@ -92,6 +100,8 @@ export class NetworkManager {
 
     this.remotePlayers = new Map();
     this.serverClock = new ServerClock();
+    /** Lectores de las tablas binarias del world_tick (?protowasm); undefined: los de JS. */
+    this.unpack = undefined;
     this.tickDecoder = new WorldTickDecoder();
     /** Ficha para volver al mismo jugador tras un corte (socketTransport.js: también tras recargar la pestaña). */
     this.resume = createResumeStore();
@@ -101,15 +111,35 @@ export class NetworkManager {
     this.lastRenderTime = null;
     this.lastSendTime = 0;
     this._remoteEntityBuffer = [];
+    /** El canal UDP: cuando abre, por él van el world_tick y los pasos; lo demás sigue por el socket. */
+    this.channel = new WorldChannel({
+      socket: this.socket,
+      enabled: useChannel,
+      onTick: (raw) => this.applyWorldTick(raw),
+      onClose: (reply) => {
+        this._resendSteps = true;
+        if (reply) this.askAlive(reply);
+      }
+    });
 
     this.registerSocketEvents();
+  }
+
+  /**
+   * Cambia con qué se leen las tablas binarias: vale para el decodificador actual y para los de las reconexiones.
+   * Siempre con lectores de verdad: el decodificador actual no vuelve solo a los de JS.
+   * @param {NonNullable<NonNullable<ConstructorParameters<typeof WorldTickDecoder>[0]>['unpack']>} unpack
+   */
+  setUnpack(unpack) {
+    this.unpack = unpack;
+    this.tickDecoder.unpack = unpack;
   }
 
   registerSocketEvents() {
     const s = this.socket;
 
     // Conexión: con Wi-Fi inestable Socket.IO se reconecta solo, pero con OTRO id de socket. Se avisa y, al volver, se
-    // entra con la ficha de reanudación: el servidor devuelve el mismo jugador (server/connections.js). Si ya no lo
+    // entra con la ficha de reanudación: el servidor devuelve el mismo jugador (rust/cocora-server/src/red.rs). Si ya no lo
     // espera, se reingresa con el mismo nombre (si la partida sigue, como espectador hasta la siguiente ronda).
     s.on('disconnect', (reason) => {
       if (this.kicked) return;
@@ -122,13 +152,14 @@ export class NetworkManager {
       if (!this._lostConnection) return;
       this._lostConnection = false;
       this.serverClock.reset();
-      this.tickDecoder = new WorldTickDecoder();
+      this.tickDecoder = new WorldTickDecoder({ unpack: this.unpack });
+      this.channel.reset();
       if (this.lastJoinName !== undefined && !this.kicked) this.joinLobby(this.lastJoinName);
       this.callbacks.onConnectionChange?.({ connected: true });
     });
 
     s.on('connect_error', (err) => {
-      // Demasiadas conexiones (server/connections.js): Socket.IO no lo reintenta solo
+      // Demasiadas conexiones (rust/cocora-server/src/red.rs): Socket.IO no lo reintenta solo
       if (err?.message === 'lleno') {
         this.kicked = true;
         this.callbacks.onKicked?.({ reason: 'full' });
@@ -147,7 +178,7 @@ export class NetworkManager {
       this.callbacks.onNetworkInfo?.(data);
     });
 
-    // Cuenta del jugador (server/accounts.js): sus datos al entrar y al terminar cada partida
+    // Cuenta del jugador (rust/cocora-server/src/cuentas.rs): sus datos al entrar y al terminar cada partida
     s.on(S2C.ACCOUNT, (data) => {
       this.callbacks.onAccount?.(data);
     });
@@ -171,7 +202,7 @@ export class NetworkManager {
     // De vuelta en la partida tras un corte, con el mismo jugador y el mundo como está ahora
     s.on(S2C.RESUMED, (data) => {
       const sameMatch = this.matchId === data.matchId;
-      this.matchId = data.matchId;
+      this.setMatch(data.matchId);
       this.selfId = data.selfId;
       this.tickDecoder.seedPlayers(data.players);
       this.mergeSelf(data.players);
@@ -199,7 +230,7 @@ export class NetworkManager {
     });
 
     s.on(S2C.GAME_STARTED, (data) => {
-      this.matchId = data.matchId;
+      this.setMatch(data.matchId);
       this.tickDecoder.seedPlayers(data.players);
       this.mergeSelf(data.players);
       this.clearRemoteAvatars();
@@ -208,22 +239,14 @@ export class NetworkManager {
     });
 
     s.on(S2C.JOINED_MIDGAME, (data) => {
-      this.matchId = data.matchId;
+      this.setMatch(data.matchId);
       this.selfId = data.selfId;
       this.clearRemoteAvatars();
       this.callbacks.onJoinedMidgame?.(data);
     });
 
     s.on(S2C.WORLD_TICK, (raw) => {
-      // Mensaje compacto -> snapshot completo de siempre (ver shared/snapshotCodec.js)
-      this.snapshotArrivals.record(performance.now());
-      const snapshot = this.tickDecoder.decode(raw);
-      if (this.tickDecoder.needsKeyframe) this.requestKeyframe();
-      this.lastWorldTick = snapshot;
-      this.serverClock.observe(snapshot.t, performance.now());
-      this.syncSnapshotPlayers(snapshot.players || {}, snapshot.t);
-      if (snapshot.drones) this.callbacks.onDrones?.(snapshot);
-      this.callbacks.onWorldTick?.(snapshot);
+      if (this.channel.acceptFromSocket(raw)) this.applyWorldTick(raw);
     });
 
     s.on(S2C.PLAYER_SLID, (data) => {
@@ -255,12 +278,12 @@ export class NetworkManager {
       this.callbacks.onGiftOpened?.(data);
     });
 
-    // Drones (server/room/drones.js)
+    // Drones (rust/cocora-sala/src/drones.rs)
     // (los que vuelan van en el world_tick)
     s.on(S2C.DRONE_ITEMS, (data) => this.callbacks.onDroneItems?.(data));
     s.on(S2C.DRONE_DESTROYED, (data) => this.callbacks.onDroneDestroyed?.(data));
     s.on(S2C.DRONE_FIRED, (data) => this.callbacks.onDroneFired?.(data));
-    // Puentes (server/room/bridges.js): cayeron tramos
+    // Puentes (rust/cocora-sala/src/puentes.rs): cayeron tramos
     s.on(S2C.BRIDGE_DAMAGED, (data) => this.callbacks.onBridgeDamaged?.(data));
 
     s.on(S2C.AIRDROP_INBOUND, (data) => {
@@ -324,7 +347,7 @@ export class NetworkManager {
       this.callbacks.onShotFired?.(data);
     });
 
-    // Una bala con vuelo cayó en otro sitio del anunciado en SHOT_FIRED (server/room/bullets.js)
+    // Una bala con vuelo cayó en otro sitio del anunciado en SHOT_FIRED (rust/cocora-sala/src/balas.rs)
     s.on(S2C.BULLET_IMPACT, (data) => {
       this.callbacks.onBulletImpact?.(data);
     });
@@ -431,7 +454,7 @@ export class NetworkManager {
     });
 
     s.on(S2C.RETURNED_TO_LOBBY, () => {
-      this.matchId = null;
+      this.setMatch(null);
       this.clearRemoteAvatars();
       this.callbacks.onReturnedToLobby?.();
     });
@@ -449,8 +472,8 @@ export class NetworkManager {
     s.on(S2C.TEAM_REVIVED, (data) => {
       this.callbacks.onTeamRevived?.(data);
     });
-    // Modo Resurgimiento: marcador en vivo y reapariciones (server/room/resurgence.js)
-    // Modo Carrera de armas (server/room/gunGame.js)
+    // Modo Resurgimiento: marcador en vivo y reapariciones (rust/cocora-sala/src/resurgimiento.rs)
+    // Modo Carrera de armas (rust/cocora-sala/src/carrera.rs)
     s.on(S2C.GUN_GAME_STATE, (data) => {
       this.callbacks.onGunGameState?.(data);
     });
@@ -464,7 +487,7 @@ export class NetworkManager {
       this.callbacks.onResurgenceRespawn?.(data);
     });
 
-    // Campo de pruebas (server/room/testField.js)
+    // Campo de pruebas (rust/cocora-sala/src/campo.rs)
     s.on(S2C.TEST_FIELD_REPLY, (data) => this.callbacks.onTestFieldReply?.(data));
     s.on(S2C.TEST_FIELD_RESPAWN, (data) => this.callbacks.onTestFieldRespawn?.(data));
     s.on(S2C.TEST_FIELD_CLEARED, (data) => this.callbacks.onTestFieldCleared?.(data));
@@ -1024,6 +1047,29 @@ export class NetworkManager {
     return this.vehicleView?.aimDistance?.(origin, dir, best, ownVehicleId) ?? best;
   }
 
+  /** 'udp' con el canal abierto; si no, 'ws'. */
+  get transport() {
+    return this.channel.open ? 'udp' : 'ws';
+  }
+
+  /** @param {number | null} matchId */
+  setMatch(matchId) {
+    this.matchId = matchId;
+    this.channel.setMatch(matchId);
+  }
+
+  /** Un world_tick, por el camino que haya llegado: mensaje compacto -> snapshot completo de siempre (shared/snapshotCodec.js). */
+  applyWorldTick(raw) {
+    this.snapshotArrivals.record(performance.now());
+    const snapshot = this.tickDecoder.decode(raw);
+    if (this.tickDecoder.needsKeyframe) this.requestKeyframe();
+    this.lastWorldTick = snapshot;
+    this.serverClock.observe(snapshot.t, performance.now());
+    this.syncSnapshotPlayers(snapshot.players || {}, snapshot.t);
+    if (snapshot.drones) this.callbacks.onDrones?.(snapshot);
+    this.callbacks.onWorldTick?.(snapshot);
+  }
+
   clearRemoteAvatars() {
     for (const entry of this.remotePlayers.values()) {
       entry.avatar.root.removeFromParent();
@@ -1051,21 +1097,40 @@ export class NetworkManager {
     this.lastSendTime = now;
 
     if (!localPlayer.active || !localPlayer.alive) return;
+    const view = {
+      // Bailando, el cuerpo sigue mirando a donde empezó aunque la cámara orbite (player/emotes.js)
+      yaw: Math.round((localPlayer.netYaw ?? localPlayer.yaw) * 10000) / 10000,
+      pitch: Math.round(localPlayer.pitch * 10000) / 10000
+    };
+    if (this.channel.open) {
+      this.sendStepsByChannel(localPlayer, view);
+      return;
+    }
+    if (this._resendSteps) {
+      // El canal se cayó con pasos en camino: se repiten, y el servidor descarta los que sí recibió
+      this._resendSteps = false;
+      localPlayer.pendingNetSteps = localPlayer.unackedSteps.slice(-MAX_STEPS_RESENT);
+    }
 
     // Un fotograma lento (hasta 0.25 s = 15 pasos, core/loop.js) deja más pasos de los 12 que caben en un paquete
-    // (server/validation.js): se mandan en varios, hasta MAX_INPUT_PACKETS_PER_SEND, para que no se acumulen
+    // (rust/cocora-server/src/limpieza.rs): se mandan en varios, hasta MAX_INPUT_PACKETS_PER_SEND, para que no se acumulen
     for (let i = 0; i < MAX_INPUT_PACKETS_PER_SEND; i++) {
       const steps = localPlayer.flushPendingNetworkSteps?.();
       if (localPlayer.state !== PLAYER_STATE.PLANE && (!steps || steps.length === 0)) return;
 
       this.socket.emit(C2S.PLAYER_INPUT, {
-        // Bailando, el cuerpo sigue mirando a donde empezó aunque la cámara orbite (player/emotes.js)
-        yaw: Math.round((localPlayer.netYaw ?? localPlayer.yaw) * 10000) / 10000,
-        pitch: Math.round(localPlayer.pitch * 10000) / 10000,
+        ...view,
         steps: steps && steps.length > 0 ? steps : undefined
       });
       if (!steps || !localPlayer.pendingNetSteps?.length) return;
     }
+  }
+
+  sendStepsByChannel(localPlayer, view) {
+    const fresh = localPlayer.pendingNetSteps.length;
+    localPlayer.pendingNetSteps.length = 0;
+    if (fresh > 0) this.channel.sendSteps(view, localPlayer.unackedSteps, fresh);
+    else if (localPlayer.state === PLAYER_STATE.PLANE) this.channel.send(view);
   }
 
   sendSlideState(active) {
@@ -1144,9 +1209,18 @@ export class NetworkManager {
     });
   }
 
-  /** Pregunta al servidor y llama a `reply` cuando responde (ping del HUD: pingMeter.js). @returns {boolean} false sin conexión */
+  /**
+   * Pregunta al servidor y llama a `reply` cuando responde (ping del HUD: pingMeter.js). Con el canal UDP se mide el canal, y
+   * `reply` recibe los milisegundos.
+   * @param {(ms?: number) => void} reply
+   * @returns {boolean} false sin conexión
+   */
   askAlive(reply) {
     if (!this.socket.connected) return false;
+    if (this.channel.open) {
+      this.channel.askPing(reply);
+      return true;
+    }
     this.socket.emit(C2S.ALIVE, reply);
     return true;
   }
@@ -1215,12 +1289,12 @@ export class NetworkManager {
     if (targetId) this.socket.emit(C2S.TRANSFER_HOST, { targetId });
   }
 
-  /** Empezó la partida y este cliente arma su mapa: el avión espera su mapReady (server/room/mapLoad.js). */
+  /** Empezó la partida y este cliente arma su mapa: el avión espera su mapReady (rust/cocora-sala/src/vestibulo.rs). */
   mapLoading() {
     this.socket.emit(C2S.MAP_LOADING);
   }
 
-  /** El mapa de la partida ya está armado y en la GPU (server/room/mapLoad.js: el avión espera este aviso). */
+  /** El mapa de la partida ya está armado y en la GPU (rust/cocora-sala/src/vestibulo.rs: el avión espera este aviso). */
   mapReady() {
     this.socket.emit(C2S.MAP_READY);
   }
@@ -1310,7 +1384,7 @@ export class NetworkManager {
     if (lootId) this.socket.emit(C2S.CRATE_TAKE, { lootId, index });
   }
 
-  // Vehículos (server/room/vehicles.js)
+  // Vehículos (rust/cocora-sala/src/vehiculos.rs)
   vehicleEnter(vehicleId) {
     if (vehicleId) this.socket.emit(C2S.VEHICLE_ENTER, { vehicleId });
   }

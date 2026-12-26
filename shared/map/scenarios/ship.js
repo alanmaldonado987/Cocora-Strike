@@ -141,7 +141,7 @@ export function addShip({ colliders }, seaY) {
 }
 
 /**
- * Escaleras como rampas, solo para la malla de los bots (server/nav/navGeometry.js): cada una, sus cuatro esquinas.
+ * Escaleras como rampas, solo para la malla de los bots (rust/cocora-bots/src/geometria.rs): cada una, sus cuatro esquinas.
  * @param {number} seaY
  * @returns {number[][][]}
  */

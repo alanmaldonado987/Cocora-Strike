@@ -8,13 +8,11 @@
 //   base = los de siempre; hd = detallado de cerca; hdtodo = todos detallados. MS_POINT (9000) ms por cámara.
 //   Abre y cierra su propio servidor.
 import { chromium } from '@playwright/test';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { freeChromeLock, takeChromeLock } from '../lib/chromeLock.mjs';
+import { startGameServer } from '../lib/gameServer.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const out = path.resolve(process.argv[2] || 'capturas/contenedores');
 const calidad = process.argv[3] || 'alta';
 const MODES = ['base', 'hd', 'hdtodo'];
@@ -22,7 +20,7 @@ const PORT = Number(process.env.PORT || 3107);
 const MS = Number(process.env.MS_POINT || 9000);
 fs.mkdirSync(out, { recursive: true });
 
-const server = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', NAV: '0', ERROR_LOG_DIR: out }, stdio: 'ignore' });
+const server = startGameServer({ port: PORT });
 const up = async () => { try { return (await fetch(`http://localhost:${PORT}/health`)).ok; } catch { return false; } };
 for (let i = 0; i < 160 && !(await up()); i++) await new Promise((r) => setTimeout(r, 250));
 

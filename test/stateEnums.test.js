@@ -30,7 +30,7 @@ test('estados: no quedan strings sueltos de estado en comparaciones/asignaciones
       else if (rel.endsWith('.js')) files.push(rel);
     }
   };
-  ['client/js', 'shared', 'server'].forEach(walk);
+  ['client/js', 'shared'].forEach(walk);
   const offenders = [];
   const re = /\b(state|moveMode|phase|aiState|effectiveMode)\s*(===|!==|=|:)\s*'([a-z_]+)'/g;
   for (const file of files) {

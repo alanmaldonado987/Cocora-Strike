@@ -1,6 +1,6 @@
 # Prueba en la LAN: movimiento y servidor en Rust
 
-Con esta sesión el equipo decide si cierra las fases 1 a 4 de la migración a Rust. Se juegan 5 partidas entre 5 y 7 personas para las fases 1 y 2: las dos primeras en el servidor de siempre (Node) y las otras tres en el de Rust. Para la fase 3 son cuatro más, todas en el de Rust y con 7 personas o más («7. Las partidas de la fase 3»), y para la fase 4, dos («8. Las partidas de la fase 4»); pueden ser otro día. Se graban en el PC que hace de servidor, y cada navegador manda solo un resumen. Las tablas de decisión están en [MIGRACION_RUST.md](MIGRACION_RUST.md): «Cierre de la fase 1», «Tabla de salida de la fase 2» (en «Fase 2f»), «Tabla de salida de la fase 3» (en «Fase 3g») y «Tabla de salida de la fase 4» (en «Fase 4»).
+Con esta sesión el equipo decide si cierra las fases 1 a 4 de la migración a Rust. Se juegan 5 partidas entre 5 y 7 personas para las fases 1 y 2: las dos primeras en el servidor anterior (Node) y las otras tres en el de Rust. Para la fase 3 son cuatro más, todas en el de Rust y con 7 personas o más («7. Las partidas de la fase 3»), y para la fase 4, dos («8. Las partidas de la fase 4»); pueden ser otro día. Se graban en el PC que hace de servidor, y cada navegador manda solo un resumen. Las tablas de decisión están en [MIGRACION_RUST.md](MIGRACION_RUST.md): «Cierre de la fase 1», «Tabla de salida de la fase 2» (en «Fase 2f»), «Tabla de salida de la fase 3» (en «Fase 3g») y «Tabla de salida de la fase 4» (en «Fase 4»).
 
 Reserven unas dos horas para las cinco primeras, otra hora y media para las de la fase 3 y tres cuartos de hora para las de la fase 4: 5 partidas de entre 10 y 20 minutos, los cambios de servidor y la revisión, que se hace antes de que la gente se vaya.
 
@@ -39,10 +39,10 @@ No te saltes este paso aunque ya exista `shared\wasm` o el `.exe`: uno viejo no 
 
 ## 2. Comprobar que todos entran
 
-Se hace dos veces, una con cada servidor. Primero el de Node:
+Se hace dos veces, una con cada servidor. Primero el de Node (`npm start` ya es el de Rust):
 
 ```powershell
-npm start
+npm run start:node
 ```
 
 1. La consola muestra líneas `En tu Red Wi-Fi / LAN: http://<IP>:3000`. Esa es la dirección para los demás.
@@ -109,7 +109,7 @@ Para **cada** partida:
 1. Arranca un servidor nuevo que graba (así queda un archivo por partida). En las partidas 1, 2 y 6:
 
    ```powershell
-   $env:COCORA_GRABAR='1'; npm start
+   $env:COCORA_GRABAR='1'; npm run start:node
    ```
 
    En las partidas 3, 4 y 5:
@@ -206,7 +206,7 @@ El corte solo aparta esa línea de **Correcciones**. El resultado muestra cuále
 
 ## 6. Medir los FPS (un portátil)
 
-Con el servidor de Node sin grabar (cierra la ventana anterior o corre `Remove-Item Env:COCORA_GRABAR`, y luego `npm start`) y **solo el portátil conectado**. Ojalá no sea el PC del servidor.
+Con el servidor de Node sin grabar (cierra la ventana anterior o corre `Remove-Item Env:COCORA_GRABAR`, y luego `npm run start:node`) y **solo el portátil conectado**. Ojalá no sea el PC del servidor.
 
 1. Abre `http://<IP>:3000/?protowasm&calidad=baja`, elige **Práctica** en el Valle del Cocora y pulsa **JUGAR**.
 2. Al aterrizar, haz un recorrido de 2 minutos fácil de repetir, sin minimizar ni cambiar de pestaña.

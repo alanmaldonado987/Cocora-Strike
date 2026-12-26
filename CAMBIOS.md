@@ -1290,6 +1290,22 @@ El servidor de Rust ya hace todo lo que hace el de Node, y el programa de escrit
 
 Archivos nuevos: `rust/cocora-map/src/plano.rs`, `rust/cocora-sala/src/campo.rs`, `rust/cocora-server/src/{entorno,estado}.rs`, `desktop/server/serverProcess.js`, `tools/rust/{arrancar,vectoresEntorno,vectoresPlano}.mjs` y `test/helpers/campoScripts.mjs`. Pruebas nuevas: `salaRustCampo`, `rustServidorEntorno`, `serverProcess` y `arrancarRust`.
 
+## 66. Migración del servidor a Rust: fase 5b
+
+**`npm start` ya es el servidor de Rust,** en el puerto 3000 y abierto a la red, como el de Node. Pide [Rust](https://rustup.rs) instalado. El cambio se hizo sin haber jugado antes la sesión con personas que pedía el plan. Cómo volver y qué falta para retirar Node: [docs/CORTE_RUST.md](docs/CORTE_RUST.md).
+
+- **Volver a Node:** `npm run start:node`. Los navegadores abiertos vuelven solos a la sala.
+- **`npm run dev`** compila y reinicia el servidor cuando cambia el código de `rust/`. Para trabajar en `server/`, `npm run dev:node`.
+- **Un cambio en `server/` ya no se ve con `npm start`:** hay que llevarlo a Rust.
+- **`npm run start:rust` ya no existe:** es `npm start`.
+- **`cocora-server` sin `HOST` se abre a la red** (antes, solo este equipo). Las pruebas y las herramientas piden `127.0.0.1`.
+- **El canal UDP sigue apagado** hasta comparar las partidas 11 y 12 de la guía; se prende con `COCORA_CANAL=1`.
+- **`server/`, `client/` y `shared/` no cambiaron.**
+
+- **Pruebas del canal UDP:** a veces fallaban porque Windows reserva cientos de puertos UDP seguidos y el servidor de la prueba arrancaba sin canal. Ahora buscan un puerto que sirva en TCP y en UDP. Al jugar no pasaba: el puerto es fijo.
+
+Archivos nuevos: `docs/CORTE_RUST.md`, `tools/rust/vigilar.mjs` y las pruebas `vigilarFuentes` y `puertoCanal`.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.
@@ -1309,7 +1325,7 @@ Por decidir:
 
 Por hacer:
 
-- Sesión en la LAN ([docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md)) para cerrar las fases 1 a 4 de la migración a Rust (secciones 46, 47, 56, 63 y 64, y con ella empieza la 5b; las grabaciones ya son versión 5). Antes de ella solo se probó con clientes automáticos: faltan personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas.
+- Sesión en la LAN ([docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md)) para cerrar las fases 1 a 4 de la migración a Rust (secciones 46, 47, 56, 63 y 64, y con ella empieza a llenarse [docs/CORTE_RUST.md](docs/CORTE_RUST.md); las grabaciones ya son versión 5). Antes de ella solo se probó con clientes automáticos: faltan personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas.
 - La zona no empieza si el juego de alguien se congela en el aire y deja de mandar mensajes: espera a que todos aterricen (`server/room/storm.js`). Al corregirlo, llevarlo también a `rust/cocora-sala/src/tormenta.rs`.
 - Con `?simwasm`, un paso de cada subida a un vehículo lo da JavaScript: la copia del vehículo que usa la re-simulación (`_vehSnapRow` en `client/js/net/prediction.js`) empieza vacía, sin `wheelSpin`, y ese giro queda en NaN. No se nota en el juego.
 - Un carro que pega contra el borde de la orilla del río del Malecón sale lanzado hasta 17 m hacia arriba (física del vehículo en `shared/`, con puerto en Rust).

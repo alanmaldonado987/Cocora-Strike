@@ -1,6 +1,6 @@
 # Contexto del proyecto para cualquier chat
 
-Battle royale en el navegador, "Batalla en el Cocora". Node con Socket.IO en el servidor, Three.js sin empaquetador en el cliente y código compartido en `shared/`.
+Battle royale en el navegador, "Batalla en el Cocora". Servidor en Rust con Socket.IO (el anterior, en Node, sigue en `server/`), Three.js sin empaquetador en el cliente y código compartido en `shared/`.
 
 Lee esto antes de cambiar algo. Dice qué hay, qué depende de qué y qué se rompe.
 
@@ -23,7 +23,8 @@ Lee esto antes de cambiar algo. Dice qué hay, qué depende de qué y qué se ro
 
 | Para | Comando |
 |---|---|
-| Jugar (con gente, siempre este) | `npm start` (puerto 3000; otro con la variable `PORT`) |
+| Jugar (con gente, siempre este) | `npm start`: compila el servidor de Rust si hace falta y lo arranca (puerto 3000 y abierto a la red; otros con `PORT` y `HOST`, del sistema o de `.env`; `COCORA_CANAL=1` ofrece el canal UDP; `COCORA_GRABAR=1` graba para `npm run repetir`; los errores van a `logs/`) |
+| Volver al servidor de Node | `npm run start:node`, o `npm run dev:node` para que se reinicie al cambiar `server/` o `shared/`. Anotar por qué en [docs/CORTE_RUST.md](docs/CORTE_RUST.md) |
 | Revisar todo | `npm run check` (lint, tipos y pruebas; tarda varios minutos) |
 | Una prueba | `node --test test/maleconMap.test.js` |
 | Compilar Electron | `npm run dist:win` (la primera vez descarga de GitHub; el programa del servidor lleva el de Rust y pide `cargo`) |
@@ -31,7 +32,6 @@ Lee esto antes de cambiar algo. Dice qué hay, qué depende de qué y qué se ro
 | Repetir una grabación en el WASM (y en Rust nativo) | `npm run repetir:rust -- recordings/<archivo>.cocorarec.gz --nativo` (pide `npm run wasm`, y `cargo` para `--nativo`) |
 | Buscar qué cambió en una grabación que no se repite igual | `npm run repetir -- <archivo> --traza <tick>` (escribe el estado de ese tick junto a la grabación) |
 | Repetir en la sala de Rust una grabación de cualquier modo | `cargo build --release -p cocora-sala --manifest-path rust/Cargo.toml` y `rust/target/release/repetir <archivo> [--traza <tick>] [--avisos <archivo>]` (0: igual; 1: difiere; 2: usa algo que esa sala aún no juega) |
-| Servidor en Rust (todos los modos; aún no reemplaza a `npm start`) | `npm run start:rust`: compila si hace falta y arranca (puerto 3001 y solo este equipo; otros con `PORT` y `HOST`, del sistema o de `.env`; `npm run start:node` es el `npm start` de hoy; `COCORA_CANAL=1` ofrece el canal UDP; `COCORA_GRABAR=1` graba para `npm run repetir`; los errores van a `logs/`, como en Node) |
 | Probar el servidor en Rust | `node --test test/rustSocket.test.js test/rustServidor.test.js test/rustServidorHttp.test.js test/rustServidorRegistro.test.js test/rustServidorAdmin.test.js test/rustServidorEntorno.test.js test/rustServidorPartidas.test.js test/rustCanal.test.js` (se saltan sin el binario; la última también sin Chrome). Con dos navegadores: `npm run test:e2e` con `E2E_SERVIDOR=rust` (Battle Royale; con `E2E_MODO=resurgimiento`, Resurgimiento) |
 | Comparar lo que cuesta cada servidor | `node tools/rust/medirServidor.mjs rust` y luego `node` (uno a la vez, ~1 min; `--mapa carguero`, `--personas 30`, `--modo royale`; con `--red-mala`, la mitad juega con retardo y pausas, y con `--perdida 3`, con ese porcentaje de paquetes perdidos) |
 | Comparar el canal UDP con el WebSocket cuando se pierden paquetes | `node tools/rust/medirCanal.mjs --perdida 3` y luego con `--sin-canal` (Chrome, ~1,5 min; `--retardo 80`, `--mapa malecon_rio`, `--personas 30`) |
@@ -152,7 +152,8 @@ Cada prueba es `test/<nombre>.test.js`.
 ## Cosas que no se ven a simple vista
 
 - Si alguien reporta un cierre, un congelamiento o un error, mira primero `logs/errores-AAAA-MM-DD.log`: los navegadores de los jugadores avisan ahí (`client/js/core/errorLog.js`, `server/clientErrors.js`).
-- `npm run dev` usa `node --watch`: reinicia el servidor al cambiar un archivo de `server/` o `shared/` y, en Windows, a veces con solo abrirlo. Saca a todos de la partida. Antes de editar o leer esas carpetas, mira si hay alguien jugando en ese servidor.
+- **`npm start` no corre `server/`:** corre su puerto en `rust/`. Un cambio en `server/`, o en la simulación de `shared/`, no se ve al jugar hasta llevarlo a Rust (tabla de arriba); mientras tanto se prueba con `npm run dev:node`. `server/` sigue siendo la referencia de las pruebas de paridad hasta la etapa 5c.
+- `npm run dev` saca a todos de la partida cada vez que cambia el código de `rust/`, y `npm run dev:node` cuando cambia un archivo de `server/` o `shared/` (en Windows, a veces con solo abrirlo). Antes de editar o leer esas carpetas, mira si hay alguien jugando en ese servidor.
 - El servidor manda. Si algo solo se cambia en el cliente, al jugador lo devuelve a su sitio.
 - Lo que se mueve (puente, rueda, carrusel, parque) sale del reloj de atracciones compartido, no de un reloj del cliente.
 - El pasajero de la Luna del Río se guarda en el marco de la cabina. Moverlo en coordenadas del mundo trae de vuelta el temblor.

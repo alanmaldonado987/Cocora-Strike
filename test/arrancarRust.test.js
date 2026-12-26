@@ -1,6 +1,6 @@
 // test/arrancarRust.test.js
-// npm run start:rust (tools/rust/arrancar.mjs): compila si hace falta y arranca el servidor de Rust con el mismo entorno. Sin
-// Rust instalado dice qué instalar y cómo jugar mientras tanto. Fase 5a de docs/MIGRACION_RUST.md. Lo que compila se salta
+// npm start (tools/rust/arrancar.mjs): compila si hace falta y arranca el servidor de Rust con el mismo entorno. Sin
+// Rust instalado dice qué instalar y cómo jugar mientras tanto. Fase 5 de docs/MIGRACION_RUST.md. Lo que compila se salta
 // sin cargo o sin el binario (la primera compilación tarda varios minutos).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

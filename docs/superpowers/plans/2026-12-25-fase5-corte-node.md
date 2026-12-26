@@ -152,21 +152,23 @@ Lo que más fácil le daña el día a alguien y las pruebas de hoy no miran. Cad
 
 ### Task 6: `npm start` es Rust
 
+*Hecha el 26-12-2026 sin la puerta de la etapa: se pidió seguir sin haber jugado la sesión.*
+
 **Files:**
 - Modify: `package.json`, `rust/cocora-server/src/opciones.rs`, `rust/cocora-server/src/main.rs`, `.env.example`, `README.md`, `desktop/README.md`, `CLAUDE.md`, `CONTEXTO.md`, skills, `test/helpers/servidorRust.mjs`
 
-- [ ] **Step 1:** Prueba en `opciones.rs`: sin variables, puerto 3000 y `0.0.0.0`, como Node. Las pruebas y las herramientas piden `HOST=127.0.0.1` a propósito, para no abrir la red ni hacer preguntar al cortafuegos.
-- [ ] **Step 2:** `start` y `dev` corren `arrancar.mjs`. `start:node` queda para volver.
-- [ ] **Step 3:** `COCORA_CANAL` según la decisión 5; con `COCORA_CANAL=0` se apaga siempre. Anotar las cifras de las partidas 11 y 12 que la respaldan.
-- [ ] **Step 4:** Quitar «servidor de prueba» de la consola, y corregir en los documentos dónde se dice que Node es el servidor.
-- [ ] **Step 5:** Ensayar la vuelta atrás: parar Rust, `npm run start:node`, y que los navegadores abiertos vuelvan a entrar solos.
+- [x] **Step 1:** Prueba en `opciones.rs`: sin variables, puerto 3000 y `0.0.0.0`, como Node. Las pruebas y las herramientas piden `HOST=127.0.0.1` a propósito, para no abrir la red ni hacer preguntar al cortafuegos.
+- [x] **Step 2:** `start` y `dev` corren `arrancar.mjs`. `start:node` queda para volver. *(`dev` vigila `rust/` con `--vigilar`; `dev:node` es el `dev` de antes.)*
+- [ ] **Step 3:** `COCORA_CANAL` según la decisión 5; con `COCORA_CANAL=0` se apaga siempre. Anotar las cifras de las partidas 11 y 12 que la respaldan. *(Sin esas partidas no hay cifras: queda apagado.)*
+- [x] **Step 4:** Quitar «servidor de prueba» de la consola, y corregir en los documentos dónde se dice que Node es el servidor.
+- [x] **Step 5:** Ensayar la vuelta atrás: parar Rust, `npm run start:node`, y que los navegadores abiertos vuelvan a entrar solos.
 
 ### Task 7: Dos semanas de partidas
 
 **Files:**
 - Create: `docs/CORTE_RUST.md`
 
-- [ ] **Step 1:** La tabla, una fila por sesión y sin nombres: fecha, modo y mapa, cuántas personas, minutos, cierres del servidor, errores del servidor en `logs/`, desconexiones, ping p99 y qué notaron.
+- [x] **Step 1:** La tabla, una fila por sesión y sin nombres: fecha, modo y mapa, cuántas personas, minutos, cierres del servidor, errores del servidor en `logs/`, desconexiones, ping p99 y qué notaron.
 - [ ] **Step 2:** Se cierra cuando, en 14 días seguidos, se cumple todo:
 
 | Criterio | Pasa si |

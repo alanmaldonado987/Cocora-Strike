@@ -37,7 +37,7 @@ function startServer() {
   const port = 3300 + Math.floor(Math.random() * 600);
   // Playwright fija FORCE_COLOR; si el entorno trae NO_COLOR, Node avisa por stderr y la prueba lo tomaría por
   // un error del servidor. Se quita solo NO_COLOR del proceso hijo.
-  const env = { ...process.env, PORT: String(port) };
+  const env = { ...process.env, PORT: String(port), HOST: '127.0.0.1' };
   delete env.NO_COLOR;
   const [command, args] = RUST ? [serverBinary(), []] : [process.execPath, ['server/index.js']];
   const proc = spawn(command, args, {

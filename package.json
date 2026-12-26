@@ -5,10 +5,10 @@
   "type": "module",
   "main": "desktop/client/main.js",
   "scripts": {
-    "start": "node server/index.js",
-    "start:rust": "node tools/rust/arrancar.mjs",
+    "start": "node tools/rust/arrancar.mjs",
     "start:node": "node server/index.js",
-    "dev": "node --watch server/index.js",
+    "dev": "node tools/rust/arrancar.mjs --vigilar",
+    "dev:node": "node --watch server/index.js",
     "cliente": "electron desktop/client/main.js",
     "servidor": "electron desktop/server/main.js",
     "dist:cliente": "electron-builder --config electron-builder.cliente.json",

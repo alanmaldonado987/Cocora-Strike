@@ -24,6 +24,8 @@ Battle Royale multijugador en 3D con estética **Low-Poly Estilizada y Orgánica
 ## Requisitos
 
 - **Node.js 18.14 o superior** (recomendado 22 o 24 LTS) y npm.
+- **[Rust](https://rustup.rs)** (estable), para el servidor. En Windows pide las «Herramientas de compilación de Visual Studio»
+  con el desarrollo para escritorio con C++. Quien solo juega no necesita nada de esto: entra con el navegador.
 - Para generar los ejecutables: **Windows 10/11 x64** e Internet la primera vez (electron-builder descarga Electron y NSIS).
 
 ## Instalación
@@ -42,27 +44,23 @@ npm ci --omit=dev
 
 ## Ejecutar el servidor
 
-El juego es **servidor autoritativo + cliente web**: el servidor (Node, `server/index.js`) simula la partida y además
+El juego es **servidor autoritativo + cliente web**: el servidor (en Rust, `rust/cocora-server`) simula la partida y además
 entrega el juego al navegador o al cliente de escritorio. Se puede correr de dos formas.
 
 ### Modo 1 — Servidor local (tu PC, red local)
 
-**Con Node:**
+**Desde el código** (pide [Rust](https://rustup.rs)):
 
 ```bash
-npm start                 # http://localhost:3000
-npm run dev               # igual, pero se reinicia solo al cambiar archivos del servidor
-```
-
-**Con el servidor en Rust** (aún en prueba; pide [Rust](https://rustup.rs)):
-
-```bash
-npm run start:rust        # http://localhost:3001: compila si hace falta y arranca
+npm start                 # http://localhost:3000: compila si hace falta y arranca
+npm run dev               # igual, y se compila y reinicia solo al cambiar el código de rust/
 ```
 
 La primera compilación tarda unos 3 minutos en un PC de escritorio y ocupa cerca de 1 GB en `rust/target/`; si no cambió
-nada, menos de un segundo. Sin decir nada queda en el puerto 3001 y solo para este equipo; `PORT` y `HOST` lo cambian.
-`npm run start:node` es el `npm start` de hoy.
+nada, menos de un segundo. La primera vez, Windows pregunta si deja que `cocora-server` use la red.
+
+El servidor anterior, en Node, sigue a mano por si algo falla o no hay Rust: `npm run start:node` (y `npm run dev:node`).
+Cómo volver y qué falta para retirarlo: [docs/CORTE_RUST.md](docs/CORTE_RUST.md).
 
 **Con los ejecutables de escritorio** (ver [Compilar los ejecutables](#compilar-los-ejecutables-de-windows)):
 
@@ -84,11 +82,12 @@ abre el puerto TCP en el router hacia el PC anfitrión, o usa un túnel (Cloudfl
    ```bash
    cp .env.example .env
    ```
-3. Arranca: `npm start`. Para que siga vivo y se reinicie solo, usa un gestor de procesos:
+3. Compila: `npm run compilar:servidor` (pide Rust y un compilador de C++; vuelve a hacerlo al actualizar el código).
+4. Arranca: `npm start`. Para que siga vivo y se reinicie solo, usa un gestor de procesos con el ejecutable:
    ```bash
    # pm2
    npm install -g pm2
-   pm2 start server/index.js --name cocora
+   pm2 start rust/target/release/cocora-server --name cocora
    pm2 save && pm2 startup
    ```
    o un servicio de systemd (`/etc/systemd/system/cocora.service`):
@@ -99,15 +98,14 @@ abre el puerto TCP en el router hacia el PC anfitrión, o usa un túnel (Cloudfl
 
    [Service]
    WorkingDirectory=/opt/cocora
-   ExecStart=/usr/bin/node server/index.js
+   ExecStart=/opt/cocora/rust/target/release/cocora-server
    Restart=always
    User=cocora
-   Environment=NODE_ENV=production
 
    [Install]
    WantedBy=multi-user.target
    ```
-4. Abre el puerto en el firewall del VPS (o solo el 80/443 si usas proxy, paso siguiente).
+5. Abre el puerto en el firewall del VPS (o solo el 80/443 si usas proxy, paso siguiente).
 
 **Detrás de un proxy inverso con HTTPS (recomendado en Internet)**: deja el juego en `127.0.0.1` y que nginx o Caddy
 pongan el certificado. El proxy tiene que dejar pasar WebSocket:
@@ -148,14 +146,13 @@ Se leen al arrancar, del sistema o de un archivo `.env` en la raíz (las del sis
 | `ADMIN_USER` | `admin` | Usuario del panel web |
 | `ADMIN_ALLOWED_IPS` | vacío | IPs o redes que pueden abrir `/admin` (`203.0.113.7,192.168.1.0/24`); vacío = cualquiera con la contraseña |
 | `ADMIN_SESSION_HOURS` | `12` | Duración de la sesión del panel |
-| `PHYSICS` | — | `legacy` desactiva las colisiones Rapier (solo para diagnóstico) |
-| `NAV` | — | `0` desactiva la malla de navegación de los bots (solo para diagnóstico) |
+| `MAX_PLAYERS` | `24` | Personas en la sala |
+| `COCORA_CANAL` | `0` | `1` manda el estado del mundo por UDP, en el mismo número de puerto. Si el cortafuegos no lo deja pasar, o con `TRUST_PROXY=1`, se juega por WebSocket |
+| `COCORA_GRABAR` | `0` | `1` graba las partidas en `recordings/` (o en `COCORA_GRABAR_DIR`) |
+| `ERROR_LOG_DIR` | `logs` | Carpeta del registro de errores |
 
-El servidor en Rust (`npm run start:rust`, aún en prueba) lee las mismas, también del archivo `.env`, con dos diferencias:
-`PORT` es `3001` y `HOST`, `127.0.0.1`, si no se dicen; y `PHYSICS` y `NAV` no existen. Además
-los dos entienden `MAX_PLAYERS` (personas en la sala), `COCORA_GRABAR=1` y `ERROR_LOG_DIR`. Solo el de Rust entiende
-`COCORA_CANAL=1`: manda el estado del mundo por UDP, en el mismo número de puerto. Si el cortafuegos no lo deja pasar, o con
-`TRUST_PROXY=1`, se juega por WebSocket.
+El servidor de Node (`npm run start:node`) lee las mismas, menos `COCORA_CANAL`, y además `PHYSICS=legacy` y `NAV=0`, que
+apagan las colisiones de Rapier y la malla de los bots (solo para diagnóstico).
 
 #### Administración web (`/admin/`)
 
@@ -230,8 +227,8 @@ npm run test:e2e    # pruebas de navegador (Playwright; arranca su propio servid
 
 | Script | Qué hace |
 | --- | --- |
-| `npm start` / `npm run dev` | Servidor (dev: se reinicia al cambiar el código del servidor) |
-| `npm run start:rust` / `npm run start:node` | Servidor en Rust (en prueba) o en Node |
+| `npm start` / `npm run dev` | Servidor (dev: se compila y reinicia al cambiar el código de `rust/`) |
+| `npm run start:node` / `npm run dev:node` | El servidor anterior, en Node |
 | `npm run servidor` / `npm run cliente` | Apps de escritorio desde el código (el servidor pide `npm run compilar:servidor` antes) |
 | `npm run dist:win` | Instaladores de Windows del servidor y del cliente |
 | `npm run check` | Lint + tipos + pruebas |
@@ -288,8 +285,8 @@ de adaptadores virtuales como VirtualBox o Hyper-V se muestran al final, marcada
 2. En la computadora anfitriona, abre **Cocora Strike Servidor** (la sección «Cómo conectarse» muestra la IP y el
    puerto) o ejecuta `npm start`, que imprime en la terminal:
    ```text
-   -> En esta computadora:    http://localhost:3000
-   -> En tu Red Wi-Fi / LAN:  http://192.168.1.45:3000  (Wi-Fi)
+   escuchando en http://127.0.0.1:3000
+   en la red local: http://192.168.1.45:3000
    ```
    *(La misma dirección aparece arriba en la pantalla de la sala).*
 3. **Permiso en el Firewall de Windows (si otros equipos no conectan):**

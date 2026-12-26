@@ -22,7 +22,8 @@ Para temas específicos, carga también:
 1. Lee `CLAUDE.md`, sobre todo la tabla «Si tocas esto, revisa esto otro». Lo que se rompe al cambiar un archivo casi nunca está en ese mismo archivo.
 2. Revisa `git status`. Puede haber trabajo sin commit de otros chats: no lo toques ni lo reviertas (`checkout`, `restore`, `reset`, `stash`, `clean`).
 3. Vuelve a leer el archivo justo antes de editarlo; otro chat pudo cambiarlo.
-4. Si vas a tocar `server/` o `shared/` con `npm run dev` corriendo, mira si hay alguien jugando: `node --watch` reinicia el servidor y saca a todos.
+4. `npm start` corre el servidor de `rust/`, no el de `server/`. Una regla nueva se escribe en `server/`, se prueba con `npm run dev:node` y se lleva a Rust (skill `cocora-rust-paridad`).
+5. Si vas a tocar `rust/` con `npm run dev` corriendo, o `server/` o `shared/` con `npm run dev:node`, mira si hay alguien jugando: el servidor se reinicia y saca a todos.
 
 ## Convenciones de código
 

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 pub const USO: &str = "Uso: cocora-server [--puerto <n>] [--raiz <carpeta>] [--personas <n>]
   [--gracia <ms>] [--gracia-sala <ms>] [--relevo-ficha <ms>] [--panel] [--eco [--bytes-tick <n>]]
-Variables, en el sistema o en un archivo .env de la carpeta (las del sistema mandan): PORT, HOST (0.0.0.0 abre la red local), MAX_PLAYERS, PUBLIC_URL, LOG_CONNECTIONS=0,
+Variables, en el sistema o en un archivo .env de la carpeta (las del sistema mandan): PORT (3000), HOST (0.0.0.0, abierto a la red; 127.0.0.1 es solo este equipo), MAX_PLAYERS, PUBLIC_URL, LOG_CONNECTIONS=0,
   COCORA_CANAL=1 (el estado del mundo por UDP, en el mismo número de puerto), COCORA_GRABAR=1, COCORA_GRABAR_DIR, ERROR_LOG_DIR (la carpeta del registro de errores: logs), TRUST_PROXY=1 y,
   para el panel /admin, ADMIN_PASSWORD, ADMIN_USER, ADMIN_ALLOWED_IPS y ADMIN_SESSION_HOURS";
 
@@ -78,7 +78,8 @@ pub fn leer(
     let variable = |k: &str| entorno(k).filter(|v| !v.trim().is_empty());
     let numero = |k: &str| variable(k).and_then(|v| v.trim().parse::<u32>().ok());
     let direccion = match variable("HOST").as_deref() {
-        None | Some("localhost") => IpAddr::V4(Ipv4Addr::LOCALHOST),
+        None => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+        Some("localhost") => IpAddr::V4(Ipv4Addr::LOCALHOST),
         Some(h) => h.parse().map_err(|_| format!("HOST ilegible: {h}"))?,
     };
     let grabar = variable("COCORA_GRABAR").as_deref() == Some("1");
@@ -87,7 +88,7 @@ pub fn leer(
         puerto: numero("PORT")
             .and_then(|p| p.try_into().ok())
             .filter(|p| *p > 0)
-            .unwrap_or(3001),
+            .unwrap_or(3000),
         direccion,
         raiz: PathBuf::from("."),
         personas: numero("MAX_PLAYERS")
@@ -152,8 +153,17 @@ mod tests {
     #[test]
     fn lee_las_opciones_y_rechaza_lo_que_no_entiende() {
         let o = con(&[], &[]).unwrap();
-        assert_eq!((o.puerto, o.personas, o.bytes_tick), (3001, 24, 800));
-        assert!(o.direccion.is_loopback(), "sin pedirlo no se abre a la red");
+        assert_eq!((o.puerto, o.personas, o.bytes_tick), (3000, 24, 800));
+        assert_eq!(
+            o.direccion,
+            IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+            "como Node: abierto a la red"
+        );
+        assert!(!o.canal, "el canal UDP se pide");
+        for solo_aqui in ["localhost", "127.0.0.1"] {
+            let o = con(&[], &[("HOST", solo_aqui)]).unwrap();
+            assert!(o.direccion.is_loopback(), "{solo_aqui}");
+        }
         assert!(!o.eco && !o.panel && o.anotar && o.grabar_en.is_none());
         assert_eq!(o.registro_en, PathBuf::from("logs"));
         let o = con(

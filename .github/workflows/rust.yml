@@ -179,7 +179,7 @@ jobs:
       # El servidor completo: conexiones, archivos del juego, registro de errores, panel /admin y un minuto de partida con bots que Node
       # repite sin diferencias
       - run: node --test ../test/rustServidor.test.js ../test/rustServidorHttp.test.js ../test/rustServidorRegistro.test.js ../test/rustServidorAdmin.test.js ../test/rustServidorEntorno.test.js
-      # El servidor manejado por el programa de escritorio y por npm run start:rust
+      # El servidor manejado por el programa de escritorio y por npm start
       - run: node --test ../test/serverProcess.test.js ../test/desktopServer.test.js ../test/arrancarRust.test.js
       - run: node --test ../test/rustServidorPartidas.test.js
       # El canal UDP: los paquetes y el lado del navegador, y partidas por WebRTC con el Chrome de la máquina, que se maneja con
@@ -211,5 +211,5 @@ jobs:
       - run: cargo build --release --locked -p cocora-server -p cocora-sala --manifest-path rust/Cargo.toml
       - run: cargo test --locked -p cocora-server -p cocora-sala --manifest-path rust/Cargo.toml
       - run: node --test test/rustServidor.test.js test/rustServidorHttp.test.js test/rustServidorRegistro.test.js test/rustServidorAdmin.test.js test/rustServidorEntorno.test.js
-      - run: node --test test/serverProcess.test.js test/desktopServer.test.js test/arrancarRust.test.js
+      - run: node --test test/serverProcess.test.js test/desktopServer.test.js test/arrancarRust.test.js test/vigilarFuentes.test.js test/puertoCanal.test.js
       - run: node --test test/rustServidorPartidas.test.js

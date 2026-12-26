@@ -26,7 +26,7 @@ Es un battle royale en el navegador. El servidor es Node con Express y Socket.IO
 | Servidor | `server/` | `index.js` (Express y Socket.IO), `connections.js` (eventos), `validation.js` (limpieza y límites), `gameRoom.js` (la partida), `room/*.js` (un tema por archivo), `nav/` (malla de los bots), `recording/` (grabación) |
 | Cliente | `client/js/` | `main.js` une todo; `net/` red, predicción e interpolación; `player/` personaje, animación y cámara; `world/` lo que se dibuja; `ui/` pantallas y HUD; `core/` bucle, calidad, entrada y utilidades; `audio/` |
 | Herramientas | `tools/` | Horneado de datos, importadores y medición |
-| Migración | `rust/` | Puerto del servidor a Rust (skill `cocora-rust-paridad`) |
+| Servidor que se juega | `rust/` | Puerto de `server/` y de la simulación de `shared/`; es lo que corre `npm start` (skill `cocora-rust-paridad`). `server/` es su referencia hasta la etapa 5c |
 
 ## Patrones de diseño en uso
 

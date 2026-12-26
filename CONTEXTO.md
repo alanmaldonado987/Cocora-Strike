@@ -30,8 +30,8 @@
   - **ESLint:** `eslint` `^9.39.5`, `@eslint/js` `^9.39.5` y `globals` `^17.14.0` (`eslint.config.js` en formato Flat Config, ECMAScript 2023).
   - **Suite de Tests:** runner nativo `node:test` + `node:assert/strict` (`45` pruebas automatizadas distribuidas en `8` archivos bajo `test/`).
   - **Scripts NPM (`package.json`):**
-    - `npm start` -> `node server/index.js`
-    - `npm run dev` -> `node --watch server/index.js`
+    - `npm start` -> `node tools/rust/arrancar.mjs`: compila y arranca el servidor de Rust (`rust/cocora-server`). El de Node, que es el que describe este documento, corre con `npm run start:node`
+    - `npm run dev` -> lo mismo con `--vigilar`: se compila y reinicia al cambiar `rust/` (con Node, `npm run dev:node`)
     - `npm run lint` -> `eslint .`
     - `npm test` -> `node --test`
     - `npm run check` -> `npm run lint && npm test`

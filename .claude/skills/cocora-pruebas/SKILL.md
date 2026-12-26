@@ -45,7 +45,7 @@ Qué prueba va con qué archivo: la columna «Prueba» de la tabla de `CLAUDE.md
 
 Si el cambio se ve o se siente en el juego (dibujo, cámara, animación, HUD, movimiento), las pruebas no bastan.
 
-1. Arranca el servidor con la configuración `cocora` de `.claude/launch.json` (es local y no va a git; si no existe, créala con `npm start` en el puerto 3000). En la app de escritorio se usa `preview_start`. No lo lances con Bash.
+1. Arranca el servidor con la configuración `cocora` de `.claude/launch.json` (es local y no va a git; si no existe, créala con `npm start` en el puerto 3000 y `HOST=127.0.0.1`, para que Windows no pregunte por la red). Ese es el servidor de Rust: para ver un cambio de `server/`, usa `npm run start:node`. En la app de escritorio se usa `preview_start`. No lo lances con Bash.
 2. Herramientas para revisar:
    - `?debug` en la URL expone `window.__cocoro`;
    - `?sinrecorte` apaga el recorte del Malecón para comparar FPS;

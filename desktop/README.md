@@ -18,7 +18,8 @@ permiso de la versión anterior no le sirve.
 
 ## Servidor web (VPS / nube)
 
-El servidor es Node (`server/index.js`): en un VPS basta con `npm ci --omit=dev` y `npm start`. Se configura con
+El servidor es el mismo de `npm start` (`rust/cocora-server`): los pasos para un VPS están en el
+[README](../README.md#modo-2--servidor-en-un-vps-o-en-la-nube). Se configura con
 variables de entorno o un archivo `.env` en la raíz (ver [.env.example](../.env.example)): `PORT`, `HOST`,
 `PUBLIC_URL`, `TRUST_PROXY`, `LOG_CONNECTIONS`.
 

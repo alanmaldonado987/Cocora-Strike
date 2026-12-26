@@ -16,9 +16,9 @@ import { freePort, withGameFolder } from './helpers/servidorRust.mjs';
 const READ = ['PORT', 'HOST', 'MAX_PLAYERS', 'PUBLIC_URL', 'TRUST_PROXY', 'LOG_CONNECTIONS', 'ADMIN_USER', 'ADMIN_PASSWORD', 'ADMIN_ALLOWED_IPS', 'ADMIN_SESSION_HOURS', 'COCORA_CANAL', 'COCORA_GRABAR'];
 const CLEAN = Object.fromEntries(Object.entries(process.env).filter(([k]) => !READ.includes(k.toUpperCase())));
 
-/** Arranca el servidor en `root`, sin decirle el puerto, y espera a que diga dónde escucha. */
+/** Arranca el servidor en `root`, sin decirle el puerto y solo para este equipo, y espera a que diga dónde escucha. */
 async function launch(root, env, run) {
-  const child = spawn(serverBinary(), ['--raiz', root], { env: { ...CLEAN, ERROR_LOG_DIR: path.join(tmpdir(), 'cocora-registro-pruebas'), ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(serverBinary(), ['--raiz', root], { env: { ...CLEAN, HOST: '127.0.0.1', ERROR_LOG_DIR: path.join(tmpdir(), 'cocora-registro-pruebas'), ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   const gone = new Promise((resolve) => child.once('close', resolve));
   try {

@@ -4,8 +4,10 @@
 // su proceso, como un teléfono que se congela con la conexión abierta.
 
 import { execFile, fork, spawn } from 'node:child_process';
+import { createSocket } from 'node:dgram';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -70,27 +72,53 @@ export function serverBinary() {
 const TEST_LOG_DIR = path.join(tmpdir(), 'cocora-registro-pruebas');
 
 /**
- * Arranca el servidor en un puerto libre.
+ * Arranca el servidor en un puerto libre y solo para este equipo: por defecto se abre a la red, y Windows preguntaría por él.
  * @param {string[]} [args]
  * @param {{ env?: Record<string, string> }} [opts] variables de entorno de más
  * @returns {Promise<{ url: string, pid: number, output: () => string, stop: () => void }>} output: lo que ha escrito
  */
 export async function startServer(args = [], { env } = {}) {
-  for (let left = PORT_ATTEMPTS; ; left--) {
-    const server = await launchServer(args, env);
-    // El canal UDP usa el número del puerto TCP libre que tocó, y en UDP ese puede ser de otro programa (Chrome abre muchos)
-    if (left === 1 || !server.output().includes(NO_CHANNEL_PORT)) return server;
+  let server = await launchServer(args, env);
+  // El canal UDP usa el número del puerto TCP libre que tocó, y en UDP ese puede ser de otro programa (Chrome abre muchos)
+  for (let left = PORT_ATTEMPTS; left > 0 && server.output().includes(NO_CHANNEL_PORT); left--) {
     server.stop();
+    server = await launchServer(args, env, await freeInBoth());
   }
+  if (server.output().includes(NO_CHANNEL_PORT)) {
+    server.stop();
+    throw new Error('ningún puerto sirvió para el canal UDP');
+  }
+  return server;
 }
 
 const PORT_ATTEMPTS = 10;
+/** Windows reparte los puertos TCP en orden y puede tener cientos de UDP seguidos reservados: hay que buscar más allá. */
+const PORTS_TO_LOOK_AT = 5000;
+
+/** Un puerto libre en TCP y en UDP. */
+async function freeInBoth() {
+  for (let i = 0; i < PORTS_TO_LOOK_AT; i++) {
+    const tcp = createServer();
+    await new Promise((resolve) => tcp.listen(0, '127.0.0.1', () => resolve(null)));
+    const { port } = /** @type {import('node:net').AddressInfo} */ (tcp.address());
+    const udp = createSocket('udp4');
+    const free = await new Promise((resolve) => {
+      udp.once('error', () => resolve(false));
+      udp.bind({ port, address: '127.0.0.1', exclusive: true }, () => resolve(true));
+    });
+    udp.close();
+    await new Promise((resolve) => tcp.close(resolve));
+    if (free) return port;
+  }
+  throw new Error('no hay un puerto libre en TCP y en UDP');
+}
+
 /** Lo que escribe rust/cocora-server/src/main.rs antes de decir dónde escucha. */
 const NO_CHANNEL_PORT = 'canal UDP: no se pudo abrir';
 
-function launchServer(args, env) {
-  const child = spawn(serverBinary(), ['--puerto', '0', ...args], {
-    cwd: ROOT, env: { ...process.env, ERROR_LOG_DIR: TEST_LOG_DIR, ...env }, stdio: ['ignore', 'pipe', 'inherit']
+function launchServer(args, env, port = 0) {
+  const child = spawn(serverBinary(), ['--puerto', String(port), ...args], {
+    cwd: ROOT, env: { ...process.env, HOST: '127.0.0.1', ERROR_LOG_DIR: TEST_LOG_DIR, ...env }, stdio: ['ignore', 'pipe', 'inherit']
   });
   return new Promise((resolve, reject) => {
     child.once('error', reject);

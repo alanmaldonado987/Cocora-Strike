@@ -6,6 +6,7 @@
 
 use crate::conexiones::{reloj, Orden};
 use crate::consola::CONSOLA;
+use crate::estado::resumen;
 use crate::limpieza::numero_a_texto;
 use crate::opciones::Opciones;
 use crate::red::{Cable, Proxy};
@@ -491,7 +492,7 @@ fn para_compartir(d: &Datos, ip_publica: Option<&str>) -> Value {
     salen.into()
 }
 
-/// `getState(publicIp)` y `buildStatus()` de `server/index.js`.
+/// `getState(publicIp)` de `server/index.js`.
 async fn estado(p: Compartido) -> Result<Json<Value>, StatusCode> {
     let sala = preguntar(&p.sala).await?;
     let (d, acceso) = (&p.datos, &p.acceso);
@@ -506,8 +507,6 @@ async fn estado(p: Compartido) -> Result<Json<Value>, StatusCode> {
     let o = |v: String, vacio: &str| if v.is_empty() { vacio.into() } else { v };
     let publicada = d.publica.clone().unwrap_or_default();
     let horas = numero_a_texto(acceso.sesion.as_secs_f64() / 3600.0);
-    let memoria = memory_stats::memory_stats().map_or(0, |m| m.physical_mem);
-    let retraso = sala["tick"]["lateMs"]["p95"].as_f64().unwrap_or(0.0);
     Ok(Json(json!({
         "mode": "web",
         "caps": { "control": false, "editSettings": false, "logToFile": false, "logout": true },
@@ -533,15 +532,7 @@ async fn estado(p: Compartido) -> Result<Json<Value>, StatusCode> {
             { "name": "ADMIN_SESSION_HOURS", "value": horas },
         ],
         "addresses": para_compartir(d, publica.as_deref()),
-        "live": {
-            "type": "status",
-            "phase": sala["phase"],
-            "humans": sala["humans"],
-            "bots": sala["bots"],
-            // Aquí no hay bucle de eventos: lo que se atrasa es el tick
-            "eventLoopP95Ms": (retraso * 10.0).round() / 10.0,
-            "rssMb": (memoria as f64 / 1_048_576.0).round(),
-        },
+        "live": resumen(&sala),
         "publicIp": publica,
         "now": reloj(),
     })))

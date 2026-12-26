@@ -54,6 +54,16 @@ npm start                 # http://localhost:3000
 npm run dev               # igual, pero se reinicia solo al cambiar archivos del servidor
 ```
 
+**Con el servidor en Rust** (aún en prueba; pide [Rust](https://rustup.rs)):
+
+```bash
+npm run start:rust        # http://localhost:3001: compila si hace falta y arranca
+```
+
+La primera compilación tarda unos 3 minutos en un PC de escritorio y ocupa cerca de 1 GB en `rust/target/`; si no cambió
+nada, menos de un segundo. Sin decir nada queda en el puerto 3001 y solo para este equipo; `PORT` y `HOST` lo cambian.
+`npm run start:node` es el `npm start` de hoy.
+
 **Con los ejecutables de escritorio** (ver [Compilar los ejecutables](#compilar-los-ejecutables-de-windows)):
 
 - **Cocora Strike Servidor**: abre un panel para iniciar/detener el servidor, cambiar puerto y acceso (red local e
@@ -141,8 +151,8 @@ Se leen al arrancar, del sistema o de un archivo `.env` en la raíz (las del sis
 | `PHYSICS` | — | `legacy` desactiva las colisiones Rapier (solo para diagnóstico) |
 | `NAV` | — | `0` desactiva la malla de navegación de los bots (solo para diagnóstico) |
 
-El servidor en Rust (`rust/target/release/cocora-server`, aún en prueba) lee las mismas, con tres diferencias: solo del
-sistema, no del archivo `.env`; `PORT` es `3001` y `HOST`, `127.0.0.1`, si no se dicen; y `PHYSICS` y `NAV` no existen. Además
+El servidor en Rust (`npm run start:rust`, aún en prueba) lee las mismas, también del archivo `.env`, con dos diferencias:
+`PORT` es `3001` y `HOST`, `127.0.0.1`, si no se dicen; y `PHYSICS` y `NAV` no existen. Además
 los dos entienden `MAX_PLAYERS` (personas en la sala), `COCORA_GRABAR=1` y `ERROR_LOG_DIR`. Solo el de Rust entiende
 `COCORA_CANAL=1`: manda el estado del mundo por UDP, en el mismo número de puerto. Si el cortafuegos no lo deja pasar, o con
 `TRUST_PROXY=1`, se juega por WebSocket.
@@ -167,8 +177,8 @@ los cambios solo se aceptan en JSON.
 
 ## Compilar los ejecutables de Windows
 
-No hay paso de compilación para el juego en sí (el cliente y el servidor son JavaScript que se sirve tal cual). Lo que
-se "compila" son los **instaladores de escritorio** con electron-builder:
+El cliente es JavaScript que se sirve tal cual. El programa del servidor lleva el servidor en Rust, que se compila al
+empaquetar (pide [Rust](https://rustup.rs)); electron-builder arma los **instaladores de escritorio**:
 
 ```bash
 npm run check           # antes: lint + tipos + pruebas
@@ -221,7 +231,8 @@ npm run test:e2e    # pruebas de navegador (Playwright; arranca su propio servid
 | Script | Qué hace |
 | --- | --- |
 | `npm start` / `npm run dev` | Servidor (dev: se reinicia al cambiar el código del servidor) |
-| `npm run servidor` / `npm run cliente` | Apps de escritorio desde el código |
+| `npm run start:rust` / `npm run start:node` | Servidor en Rust (en prueba) o en Node |
+| `npm run servidor` / `npm run cliente` | Apps de escritorio desde el código (el servidor pide `npm run compilar:servidor` antes) |
 | `npm run dist:win` | Instaladores de Windows del servidor y del cliente |
 | `npm run check` | Lint + tipos + pruebas |
 | `npm run perf:drawcalls` | Medición de llamadas de dibujo |

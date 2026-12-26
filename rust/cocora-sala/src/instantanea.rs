@@ -333,6 +333,9 @@ impl Sala {
         if self.partida.is_none() {
             datos.remove("teams");
         }
+        if self.campo_de_pruebas {
+            datos.insert("testField".into(), json!(true));
+        }
         self.emitir("game_started", Value::Object(datos));
     }
 

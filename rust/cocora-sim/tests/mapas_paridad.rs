@@ -90,11 +90,16 @@ fn mapas_responden_como_en_node() {
     }
 }
 
-/// El campo de pruebas (`shared/map/flatMap.js`) es un Valle con una semilla reservada y solo existe en Node: aquí no
-/// es un mapa jugable, para que el cliente siga en JavaScript en vez de predecir sobre un Valle que no es.
+/// El campo de pruebas (`shared/map/flatMap.js`) es el Valle con una semilla reservada: con ella sale el mapa plano y no
+/// un Valle más. En los otros mapas esa semilla no quiere decir nada.
 #[test]
-fn el_campo_de_pruebas_no_es_jugable() {
+fn el_campo_de_pruebas_es_el_valle_con_su_semilla() {
     let campo = cocora_sim::config_datos::FLAT_TEST_MAP_SEED;
-    assert!(MapaJugable::generar("cocora", campo).is_none());
-    assert!(MapaJugable::generar("pueblo_atomico", campo).is_some());
+    let es_plano = |id: &str, seed: f64| match MapaJugable::generar(id, seed) {
+        Some(MapaJugable::Valle(m)) => m.ctx.plano,
+        otro => otro.is_none(),
+    };
+    assert!(es_plano("cocora", campo));
+    assert!(!es_plano("cocora", 7.0));
+    assert!(!es_plano("pueblo_atomico", campo));
 }

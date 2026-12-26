@@ -1,7 +1,7 @@
 // tools/rust/hornearMallas.mjs
-// Hornea para Rust las mallas de colisión de las edificaciones del Valle: las mismas que arma initPhysicsEngine
-// (shared/physics/rapierWorld.js) al leer los .glb, ya normalizadas y simplificadas. Las usa rust/cocora-rayos para que
-// un disparo dé en el mismo triángulo que en Node.
+// Hornea para Rust las mallas de colisión de las edificaciones del Valle y del campo de pruebas: las mismas que arma
+// initPhysicsEngine (shared/physics/rapierWorld.js) al leer los .glb, ya normalizadas y simplificadas. Las usa
+// rust/cocora-rayos para que un disparo dé en el mismo triángulo que en Node.
 //
 //   node tools/rust/hornearMallas.mjs              escribe rust/cocora-rayos/datos/edificaciones.bin
 //   node tools/rust/hornearMallas.mjs --comprobar  no escribe: sale con código 1 si no está al día
@@ -13,7 +13,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_MAP_SEED } from '../../shared/config.js';
+import { DEFAULT_MAP_SEED, FLAT_TEST_MAP_SEED } from '../../shared/config.js';
 import { generateMap } from '../../shared/map/mapRegistry.js';
 import { getEraCollisionMesh, initPhysicsEngine } from '../../shared/physics/rapierWorld.js';
 
@@ -32,9 +32,10 @@ const bytes = (a) => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
 
 async function generar() {
   await initPhysicsEngine({ loadAsset: (rel) => readFile(new URL(rel, MODELOS)) });
-  // Las edificaciones del Valle son las mismas con cualquier semilla: solo cambia dónde quedan
-  const map = /** @type {any} */ (generateMap(DEFAULT_MAP_SEED, 'cocora'));
-  const claves = [...new Set(map.eraStructures.map((/** @type {{ key: string }} */ e) => e.key))].sort();
+  // Las edificaciones del Valle son las mismas con cualquier semilla: solo cambia dónde quedan. El campo de pruebas las
+  // exhibe todas.
+  const mapas = [DEFAULT_MAP_SEED, FLAT_TEST_MAP_SEED].map((seed) => /** @type {any} */ (generateMap(seed, 'cocora')));
+  const claves = [...new Set(mapas.flatMap((map) => map.eraStructures.map((/** @type {{ key: string }} */ e) => e.key)))].sort();
   const partes = [Buffer.from('CCMALLA1', 'latin1'), u32(claves.length)];
   for (const clave of claves) {
     const malla = getEraCollisionMesh(clave);

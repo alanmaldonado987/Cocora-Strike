@@ -1,8 +1,9 @@
 // desktop/common/serverSettings.js
 // Configuración del servidor de escritorio (panel de desktop/server): puerto, acceso, dirección pública, proxy y
-// registro. Se traduce a las variables de entorno que lee server/index.js. Lógica pura: se prueba con node:test.
+// registro. Se traduce a las variables de entorno que lee el servidor (rust/cocora-server). Lógica pura: se prueba con node:test.
 
 import fs from 'node:fs';
+import path from 'node:path';
 export { lanAddressesFrom, shareAddresses } from '../../server/lanAddresses.js';
 
 export const ACCESS_MODES = Object.freeze(['all', 'local']);
@@ -84,16 +85,20 @@ export function bindHost(settings) {
 }
 
 /**
- * Variables de entorno para server/index.js.
+ * Variables de entorno para el servidor. El registro de errores y las grabaciones van a la carpeta de datos del programa: la de
+ * instalación puede ser de solo lectura y se borra al desinstalar.
  * @param {ReturnType<typeof sanitizeServerSettings>} settings
+ * @param {string} dataDir
  */
-export function serverEnv(settings) {
+export function serverEnv(settings, dataDir) {
   return {
     PORT: String(settings.port),
     HOST: bindHost(settings),
     PUBLIC_URL: settings.publicAddress,
     TRUST_PROXY: settings.trustProxy ? '1' : '0',
-    LOG_CONNECTIONS: settings.logConnections ? '1' : '0'
+    LOG_CONNECTIONS: settings.logConnections ? '1' : '0',
+    ERROR_LOG_DIR: path.join(dataDir, 'logs'),
+    COCORA_GRABAR_DIR: path.join(dataDir, 'recordings')
   };
 }
 

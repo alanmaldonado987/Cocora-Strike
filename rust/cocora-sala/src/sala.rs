@@ -32,7 +32,7 @@ use cocora_rules::resurgimiento::ConfigResurgimiento;
 use cocora_sim::config_datos::player_state;
 use cocora_sim::mapa::{MapaFisico, MapaJugable};
 use indexmap::{IndexMap, IndexSet};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::fmt;
 
 /// `TICK_MS`
@@ -163,6 +163,8 @@ pub struct Sala {
     pub navegacion: Option<Navegacion>,
     /// `_botCrowd`
     pub multitud: Option<MultitudBots>,
+    /// De qué mapa y semilla es la multitud.
+    pub(crate) multitud_de: (&'static str, f64),
     /// `navBudget()`: rutas que aún se pueden pedir en este tick.
     pub(crate) rutas_del_tick: u32,
     /// `nextBotStaggerIdx`: reparte la vista de los bots entre los ticks.
@@ -218,6 +220,9 @@ pub struct Sala {
     pub config_carrera: ConfigCarrera,
     /// `practice`: partida libre (`practica.rs`).
     pub practica: bool,
+    /// `testField` y `testFieldStorm`: el campo de pruebas (`campo.rs`) y si su zona se cierra.
+    pub campo_de_pruebas: bool,
+    pub(crate) tormenta_de_campo: bool,
     /// `practiceDummiesPlaced`
     pub(crate) munecos_puestos: bool,
     /// `allParticipants.length`: los que había al empezar el tick. Un muñeco recién puesto no empuja hasta el siguiente.
@@ -280,6 +285,7 @@ impl Sala {
             malecon: None,
             navegacion: None,
             multitud: None,
+            multitud_de: (DEFAULT_MAP_ID, DEFAULT_MAP_SEED),
             rutas_del_tick: 0,
             siguiente_desfase: 0,
             charla: Vec::new(),
@@ -312,6 +318,8 @@ impl Sala {
             config_equipos: EQUIPOS_DE_FABRICA,
             config_carrera: CARRERA_DE_FABRICA,
             practica: false,
+            campo_de_pruebas: false,
+            tormenta_de_campo: false,
             munecos_puestos: false,
             en_el_tick: 0,
             carros_pedidos: Vec::new(),
@@ -391,12 +399,7 @@ impl Sala {
                 }
             }
             "set_time_of_day" => self.poner_la_hora(id, texto("timeOfDay")),
-            // Sin el campo de pruebas, solo la respuesta
-            "test_field_cmd" => self.emitir_a(
-                id,
-                "test_field_reply",
-                json!({ "text": "No estás en el campo de pruebas.", "ok": false }),
-            ),
+            "test_field_cmd" => self.orden_de_campo(id, datos)?,
             "drone_use" => self.usar_dron(id, texto("type").unwrap_or("")),
             "drone_input" => self.mover_dron(id, datos),
             "drone_fire" => self.disparar_dron(id, datos),
@@ -465,6 +468,7 @@ impl Sala {
                     p.acaba_en += TICK_MS;
                 }
             }
+            self.avanzar_campo();
             self.avanzar_reloj();
         } else {
             self.mover_a_todos();
@@ -491,6 +495,7 @@ impl Sala {
     fn mover_a_todos(&mut self) {
         self.rutas_del_tick = NAV_PATHS_PER_TICK;
         self.avanzar_avion();
+        self.avanzar_campo();
         self.avanzar_reloj();
         let participantes: Vec<String> = self.jugadores.keys().cloned().collect();
         self.en_el_tick = participantes.len();
@@ -518,6 +523,9 @@ impl Sala {
         self.avanzar_recarga(i);
         self.recoger_al_pasar(i);
         if self.jugadores[i].es_bot {
+            if self.jugadores[i].quieto {
+                return;
+            }
             self.mover_bot(i);
         } else {
             self.correr_pasos(i);

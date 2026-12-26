@@ -140,7 +140,7 @@ impl Sala {
 
     /// `updateStorm(dt)`: cierra la zona y, cada segundo, daña a quien quedó afuera.
     pub(crate) fn avanzar_tormenta(&mut self, dt: f64) {
-        if self.practica {
+        if self.practica && !self.tormenta_de_campo {
             return; // la zona ni se cierra ni daña
         }
         if self.tormenta.ya_cayeron != Some(true) {
@@ -188,6 +188,9 @@ impl Sala {
         if self.partida.is_some() {
             self.revisar_ronda();
             return;
+        }
+        if self.campo_de_pruebas {
+            return; // no se acaba: quien cae reaparece
         }
         let mut vivos = (0..self.jugadores.len()).filter(|&i| self.jugadores[i].sigue_vivo());
         let primero = vivos.next();
@@ -263,7 +266,7 @@ impl Sala {
 impl Jugador {
     /// `resetForMatch(p)`, y lo que `startGame` le borra a un bot. `fullArsenal` no se toca: en Node tampoco, así que
     /// quien viene de un Resurgimiento con «Arsenal completo» sigue sin tope de armas.
-    fn empezar_royale(&mut self, practica: bool) {
+    pub(crate) fn empezar_royale(&mut self, practica: bool) {
         self.vivo = true;
         self.mirando = false;
         self.se_fue = false;

@@ -5,8 +5,8 @@
 //   2) sin desincronización permanente: parados, la posición predicha del cliente converge a la del servidor;
 //   3) presupuesto: tráfico WebSocket < 30 KB/s por cliente y frame time p99 estable.
 // Ejecutar: npm run test:e2e   (usa el Chrome instalado; PW_CHANNEL=chromium para el navegador de Playwright)
-// E2E_MODO=resurgimiento juega Resurgimiento (sin avión) en vez de Battle Royale; con E2E_SERVIDOR=rust, además, contra el
-// servidor de Rust (cargo build --release -p cocora-server --manifest-path rust/Cargo.toml), que solo tiene ese modo.
+// E2E_MODO=resurgimiento juega Resurgimiento (sin avión) en vez de Battle Royale; con E2E_SERVIDOR=rust, contra el servidor de
+// Rust (cargo build --release -p cocora-server --manifest-path rust/Cargo.toml).
 
 import { test, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
@@ -17,7 +17,7 @@ import { serverBinary } from '../../tools/rust/pruebaSocket.mjs';
 // E2E_ROOT permite correr la misma prueba contra otra copia del juego (p. ej. main) para comparar métricas
 const ROOT = process.env.E2E_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const RUST = process.env.E2E_SERVIDOR === 'rust';
-const RESURGENCE = RUST || process.env.E2E_MODO === 'resurgimiento';
+const RESURGENCE = process.env.E2E_MODO === 'resurgimiento';
 const ACTIVE_PLAY_MS = 30_000;
 // Presupuesto de red por cliente (KB/s). E2E_NET_BUDGET_KBPS permite medir otras configuraciones sin editar la prueba.
 const NET_BUDGET_KBPS = Number(process.env.E2E_NET_BUDGET_KBPS) || 30;

@@ -15,14 +15,64 @@
     "desktop/server/**/*",
     "desktop/common/**/*",
     "desktop/icon-servidor.png",
-    "server/**/*",
+    "server/admin/**/*",
+    "server/lanAddresses.js",
     "shared/**/*",
     "client/**/*",
     "Modelos 3D/*.js",
     "Modelos 3D/*.json",
-    "!**/*.md"
+    "!**/*.md",
+    "!node_modules/**/*"
   ],
   "extraResources": [
+    {
+      "from": "rust/target/release/cocora-server.exe",
+      "to": "app/cocora-server.exe"
+    },
+    {
+      "from": "node_modules/@dimforge/rapier3d-deterministic-compat/dist",
+      "to": "app/node_modules/@dimforge/rapier3d-deterministic-compat/dist"
+    },
+    {
+      "from": "node_modules/animouse/dist",
+      "to": "app/node_modules/animouse/dist"
+    },
+    {
+      "from": "node_modules/delaunator",
+      "to": "app/node_modules/delaunator"
+    },
+    {
+      "from": "node_modules/ferrsign/dist",
+      "to": "app/node_modules/ferrsign/dist"
+    },
+    {
+      "from": "node_modules/postprocessing/build",
+      "to": "app/node_modules/postprocessing/build"
+    },
+    {
+      "from": "node_modules/quarks.core/dist",
+      "to": "app/node_modules/quarks.core/dist"
+    },
+    {
+      "from": "node_modules/robust-predicates",
+      "to": "app/node_modules/robust-predicates"
+    },
+    {
+      "from": "node_modules/socket.io/client-dist",
+      "to": "app/node_modules/socket.io/client-dist"
+    },
+    {
+      "from": "node_modules/three-mesh-bvh/build",
+      "to": "app/node_modules/three-mesh-bvh/build"
+    },
+    {
+      "from": "node_modules/three.quarks/dist",
+      "to": "app/node_modules/three.quarks/dist"
+    },
+    {
+      "from": "node_modules/three/build",
+      "to": "app/node_modules/three/build"
+    },
     {
       "from": "node_modules/three/examples/jsm",
       "to": "app/node_modules/three/examples/jsm"

@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 pub const USO: &str = "Uso: cocora-server [--puerto <n>] [--raiz <carpeta>] [--personas <n>]
-  [--gracia <ms>] [--gracia-sala <ms>] [--relevo-ficha <ms>] [--eco [--bytes-tick <n>]]
-Variables: PORT, HOST (0.0.0.0 abre la red local), MAX_PLAYERS, PUBLIC_URL, LOG_CONNECTIONS=0,
+  [--gracia <ms>] [--gracia-sala <ms>] [--relevo-ficha <ms>] [--panel] [--eco [--bytes-tick <n>]]
+Variables, en el sistema o en un archivo .env de la carpeta (las del sistema mandan): PORT, HOST (0.0.0.0 abre la red local), MAX_PLAYERS, PUBLIC_URL, LOG_CONNECTIONS=0,
   COCORA_CANAL=1 (el estado del mundo por UDP, en el mismo número de puerto), COCORA_GRABAR=1, COCORA_GRABAR_DIR, ERROR_LOG_DIR (la carpeta del registro de errores: logs), TRUST_PROXY=1 y,
   para el panel /admin, ADMIN_PASSWORD, ADMIN_USER, ADMIN_ALLOWED_IPS y ADMIN_SESSION_HOURS";
 
@@ -40,6 +40,8 @@ pub struct Opciones {
     pub canal: bool,
     /// `ADMIN_*`
     pub admin: Acceso,
+    /// Lo maneja el programa de escritorio (`estado.rs`).
+    pub panel: bool,
     /// La sala de prueba de la conexión en vez de la del juego, y lo que ocupan sus ticks.
     pub eco: bool,
     pub bytes_tick: usize,
@@ -60,6 +62,12 @@ fn acceso(entorno: &impl Fn(&str) -> Option<String>) -> Acceso {
             .collect(),
         sesion: Duration::from_secs_f64(horas.min(MAX_HORAS_SESION) * 3600.0),
     }
+}
+
+/// La carpeta que se pidió con `--raiz`: hace falta antes que lo demás, porque ahí está el `.env`.
+pub fn raiz(argumentos: &[String]) -> PathBuf {
+    let mut desde = argumentos.iter().skip_while(|a| *a != "--raiz");
+    desde.nth(1).map_or_else(|| ".".into(), PathBuf::from)
 }
 
 /// Lee las opciones. Una que no se entiende es un error: arrancar en otro puerto confundiría más.
@@ -97,12 +105,17 @@ pub fn leer(
         proxy,
         canal: variable("COCORA_CANAL").as_deref() == Some("1") && !proxy.confia(),
         admin: acceso(&entorno),
+        panel: false,
         eco: false,
         bytes_tick: sala_prueba::BYTES_TICK,
     };
     while let Some(nombre) = argumentos.next() {
         if nombre == "--eco" {
             o.eco = true;
+            continue;
+        }
+        if nombre == "--panel" {
+            o.panel = true;
             continue;
         }
         let valor = argumentos
@@ -141,7 +154,7 @@ mod tests {
         let o = con(&[], &[]).unwrap();
         assert_eq!((o.puerto, o.personas, o.bytes_tick), (3001, 24, 800));
         assert!(o.direccion.is_loopback(), "sin pedirlo no se abre a la red");
-        assert!(!o.eco && o.anotar && o.grabar_en.is_none());
+        assert!(!o.eco && !o.panel && o.anotar && o.grabar_en.is_none());
         assert_eq!(o.registro_en, PathBuf::from("logs"));
         let o = con(
             &["--eco", "--bytes-tick", "9", "--puerto", "0"],
@@ -149,6 +162,12 @@ mod tests {
         );
         let o = o.unwrap();
         assert_eq!((o.puerto, o.bytes_tick, o.eco), (0, 9, true));
+        assert!(con(&["--panel"], &[]).unwrap().panel);
+        assert_eq!(
+            raiz(&["--panel", "--raiz", "a b"].map(String::from)),
+            PathBuf::from("a b")
+        );
+        assert_eq!(raiz(&["--raiz".to_string()]), PathBuf::from("."));
         assert!(con(&["--puerto"], &[]).is_err());
         assert!(con(&["--puerto", "70000"], &[]).is_err());
         assert!(con(&["--port", "3000"], &[]).is_err());

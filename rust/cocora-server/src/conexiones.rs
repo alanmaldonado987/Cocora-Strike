@@ -282,8 +282,6 @@ pub struct Conexiones {
     pedida: Option<Mapa>,
     malla: Option<Malla>,
     grabador: Option<Grabador>,
-    /// Cuántas veces se contestó que ese modo no se juega: hace único el id del mensaje.
-    negativas: u32,
 }
 
 /// `Date.now()`
@@ -311,7 +309,6 @@ impl Conexiones {
             pedida: None,
             malla: None,
             grabador,
-            negativas: 0,
         };
         c.pedir_malla();
         c
@@ -388,9 +385,6 @@ impl Conexiones {
         }
         match que.destino {
             Destino::Conexion => self.expulsar(&id, datos["targetId"].as_str().unwrap_or("")),
-            Destino::Anfitrion if que.ev == "start_game" && self.no_se_juega(&id, datos) => {
-                self.negar_modo(de);
-            }
             Destino::Juego | Destino::Anfitrion => self.aplicar(que.ev, &id, datos),
         }
     }
@@ -695,28 +689,6 @@ impl Conexiones {
                 let otros = self.de_jugador.iter().filter(|(id, _)| !ids.contains(id));
                 otros.map(|(_, cual)| cual).for_each(a);
             }
-        }
-    }
-
-    /// ¿Pide empezar un modo que este servidor no tiene? Se mira antes de tocar la sala.
-    fn no_se_juega(&self, id: &str, opciones: &Value) -> bool {
-        self.sala.fase != Fase::Jugando
-            && self.sala.es_anfitrion(id)
-            && !self.sala.se_juega(opciones)
-    }
-
-    fn negar_modo(&mut self, a: Sid) {
-        self.negativas += 1;
-        if let Some(c) = self.abiertas.get(&a) {
-            let aviso = json!({
-                "id": format!("srv{}", self.negativas),
-                "from": null,
-                "name": "Servidor",
-                "team": null,
-                "text": "Este servidor de prueba (Rust) no tiene el campo de pruebas. Elige otro modo para empezar.",
-                "t": reloj(),
-            });
-            c.mandar("lobby_chat_message", &Sobre::suelto(aviso));
         }
     }
 

@@ -315,6 +315,7 @@ pub mod ferris_ride {
 pub const TIPOS_VEHICULO: [TipoVehiculo; 12] = [
     TipoVehiculo {
         id: "bicycle",
+        name: "Bicicleta",
         length: 1.75,
         width: 0.6,
         height: 1.1,
@@ -343,6 +344,7 @@ pub const TIPOS_VEHICULO: [TipoVehiculo; 12] = [
     },
     TipoVehiculo {
         id: "moto",
+        name: "Moto TTR",
         length: 2.1,
         width: 0.8,
         height: 1.2,
@@ -371,6 +373,7 @@ pub const TIPOS_VEHICULO: [TipoVehiculo; 12] = [
     },
     TipoVehiculo {
         id: "hummer",
+        name: "Hummer",
         length: 4.7,
         width: 2.2,
         height: 1.9,
@@ -399,6 +402,7 @@ pub const TIPOS_VEHICULO: [TipoVehiculo; 12] = [
     },
     TipoVehiculo {
         id: "helicopter",
+        name: "Helicóptero AH-6",
         length: 6.2,
         width: 2.5,
         height: 2.7,
@@ -427,6 +431,7 @@ pub const TIPOS_VEHICULO: [TipoVehiculo; 12] = [
     },
     TipoVehiculo {
         id: "taxi_co",
+        name: "Taxi Urbano",
         length: 3.65,
         width: 1.66,
         height: 1.56,
@@ -455,6 +460,7 @@ pub const TIPOS_VEHICULO: [TipoVehiculo; 12] = [
     },
     TipoVehiculo {
         id: "spark_gt",
+        name: "Chevrolet Spark GT",
         length: 3.68,
         width: 1.66,
         height: 1.52,
@@ -483,6 +489,7 @@ pub const TIPOS_VEHICULO: [TipoVehiculo; 12] = [
     },
     TipoVehiculo {
         id: "tesla_m3",
+        name: "Tesla Model 3",
         length: 4.65,
         width: 1.88,
         height: 1.44,
@@ -511,6 +518,7 @@ pub const TIPOS_VEHICULO: [TipoVehiculo; 12] = [
     },
     TipoVehiculo {
         id: "suzuki_swift",
+        name: "Suzuki Swift",
         length: 3.88,
         width: 1.74,
         height: 1.5,
@@ -539,6 +547,7 @@ pub const TIPOS_VEHICULO: [TipoVehiculo; 12] = [
     },
     TipoVehiculo {
         id: "akt_nkd",
+        name: "AKT NKD 125",
         length: 2.02,
         width: 0.78,
         height: 1.12,
@@ -567,6 +576,7 @@ pub const TIPOS_VEHICULO: [TipoVehiculo; 12] = [
     },
     TipoVehiculo {
         id: "suzuki_gixxer",
+        name: "Suzuki Gixxer 150",
         length: 2.06,
         width: 0.8,
         height: 1.14,
@@ -595,6 +605,7 @@ pub const TIPOS_VEHICULO: [TipoVehiculo; 12] = [
     },
     TipoVehiculo {
         id: "suzuki_gsxr",
+        name: "Suzuki GSX-R",
         length: 2.08,
         width: 0.78,
         height: 1.15,
@@ -623,6 +634,7 @@ pub const TIPOS_VEHICULO: [TipoVehiculo; 12] = [
     },
     TipoVehiculo {
         id: "bajaj_boxer",
+        name: "Bajaj Boxer CT 100",
         length: 2.0,
         width: 0.77,
         height: 1.1,

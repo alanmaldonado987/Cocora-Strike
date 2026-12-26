@@ -66,8 +66,15 @@ pub struct Jugador {
     pub drones: Option<[f64; 2]>,
     /// `droneControl`: el dron que maneja.
     pub dron: Option<String>,
+    /// Ya no es `undefined` lo que Node manda como `control`: pasó por `resetDrones` o usó uno.
+    pub(crate) dron_dicho: bool,
     /// `leftMatch`
     pub se_fue: bool,
+    /// `godMode`, `testDeadAt` y `testPassive`, del campo de pruebas: nada lo hiere, desde cuándo está caído (0: no lo
+    /// está) y el bot que no se mueve.
+    pub dios: bool,
+    pub(crate) caido_en: f64,
+    pub(crate) quieto: bool,
 
     pub hp: f64,
     pub hp_max: f64,
@@ -205,7 +212,11 @@ impl Jugador {
             ausente: false,
             drones: None,
             dron: None,
+            dron_dicho: false,
             se_fue: false,
+            dios: false,
+            caido_en: 0.0,
+            quieto: false,
             hp: 100.0,
             hp_max: 100.0,
             blindaje: 0.0,

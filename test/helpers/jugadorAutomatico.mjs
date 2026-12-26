@@ -178,7 +178,7 @@ export class AutoPlayer {
 /**
  * Empieza una partida quien entró primero, y espera a que les llegue a todos.
  * @param {any[]} sockets
- * @param {{ mapId: string, mode?: 'resurgence' | 'royale' | 'teams' | 'gunGame' | 'practice', config?: Record<string, any> }} opts
+ * @param {{ mapId: string, mode?: 'resurgence' | 'royale' | 'teams' | 'gunGame' | 'practice' | 'testField', config?: Record<string, any> }} opts
  *   config: la del modo; en Battle Royale va en `start_game` (`botCount`, `botDifficulty`)
  */
 export async function startMode([host, ...rest], { mapId, mode = 'resurgence', config = {} }) {
@@ -193,7 +193,7 @@ export async function startMode([host, ...rest], { mapId, mode = 'resurgence', c
 /**
  * Entran `sockets.length` personas, en dos bandos si el modo los tiene, y empieza la partida (`startMode`).
  * @param {any[]} sockets
- * @param {{ mapId: string, config?: Record<string, any>, royale?: Record<string, any>, mode?: 'teams' | 'gunGame' | 'practice' }} opts
+ * @param {{ mapId: string, config?: Record<string, any>, royale?: Record<string, any>, mode?: 'teams' | 'gunGame' | 'practice' | 'testField' }} opts
  *   config: la del modo; royale: con ella se juega Battle Royale; sin `royale` ni `mode`, Resurgimiento
  * @returns {Promise<AutoPlayer[]>}
  */

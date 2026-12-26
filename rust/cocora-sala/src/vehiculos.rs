@@ -457,6 +457,9 @@ impl Sala {
         let de_la_practica = self.practica.then_some(DE_LA_PRACTICA);
         let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
         let puestos: Vec<(String, [f64; 3])> = match mapa {
+            _ if self.campo_de_pruebas => Sala::plazas_del_hangar()
+                .map(|(tipo, en)| (tipo.to_string(), en))
+                .collect(),
             MapaJugable::Valle(_) => { APARICIONES_VALLE.iter() }
                 .map(|&(tipo, x, z, rumbo)| (tipo.to_string(), [x, z, rumbo]))
                 .chain(

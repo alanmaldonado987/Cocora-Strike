@@ -337,26 +337,34 @@ describe('la sala de Rust con su red', { skip: serverBinary() ? false : 'falta c
     });
   });
 
-  test('un modo que Rust no juega no empieza, y quien lo pidió recibe el motivo en el chat', async () => {
+  test('el campo de pruebas lo abre quien es anfitrión y está a solas, y solo esa persona usa su consola', async () => {
     await withServer([], async ({ client, health }) => {
       const [host, s] = [await client(), await client()];
+      const command = async (socket, cmd, ...args) => {
+        const reply = socket.next('test_field_reply');
+        socket.emit('test_field_cmd', { cmd, args });
+        return reply;
+      };
       await join(host, 'Ana');
       await join(s, 'Beto');
-      for (const mode of [{ testField: true }, { testField: true, resurgence: true }]) {
-        const answer = host.next('lobby_chat_message');
-        host.emit('start_game', mode);
-        const { text, name } = await answer;
-        assert.match(text, /no tiene el campo de pruebas/);
-        assert.equal(name, 'Servidor');
-        await wait(550); // hasta dos por segundo
-      }
-      s.emit('start_game', { teams: true }); // no es el anfitrión: nada
-      await wait(60);
-      assert.equal((await health()).phase, 'lobby');
-      assert.equal(s.all('lobby_chat_message').length, 0);
+      host.emit('start_game', { testField: true });
+      await wait(550); // hasta dos por segundo
+      assert.equal((await health()).phase, 'lobby', 'con dos personas no se abre');
+      assert.deepEqual(await command(host, 'dios'), { text: 'No estás en el campo de pruebas.', ok: false });
+      const alone = host.next('lobby_state', (d) => d.players.filter((p) => !p.isBot).length === 1);
+      s.disconnect();
+      await alone;
       const started = host.next('game_started');
-      host.emit('start_game', RESURGENCE);
-      assert.equal((await started).mapId, 'pueblo_atomico');
+      host.emit('start_game', { testField: true });
+      const { testField, practice, plane, mapId } = await started;
+      assert.deepEqual([testField, practice, plane, mapId], [true, true, null, 'cocora']);
+      assert.deepEqual(await command(host, 'tp', 'arena'), { text: 'Piso 3 · Arena de bots y fauna.', ok: true });
+      const watcher = await client();
+      await join(watcher, 'Caro');
+      assert.equal((await command(watcher, 'dios')).ok, false, 'quien mira no manda');
+      const back = host.next('returned_to_lobby');
+      host.emit('player_forfeit');
+      await back;
     });
   });
 

@@ -150,6 +150,8 @@ export const CLAVES_MAPA = Object.freeze([
   'logPiles', 'doors', 'windows', 'interiorItems', 'cocoraMonument', 'helicopterWreck', 'christmasTree', 'blastCrater',
   'props', 'lootSpawns', 'wildlifeSpawns', 'colliders', 'exclusion'
 ]);
+/** La del campo de pruebas (tools/rust/vectoresPlano.mjs). En el Valle falta, y una clave que falta no deja sección. */
+const CLAVE_PLANO = 'kind';
 
 /**
  * Secciones del mapa armado: cada clave de CLAVES_MAPA, con los índices espaciales por su contenido y `props` partido
@@ -157,13 +159,13 @@ export const CLAVES_MAPA = Object.freeze([
  * @param {any} map
  */
 export function seccionesMapa(map) {
-  const extra = Object.keys(map).filter((k) => typeof map[k] !== 'function' && !CLAVES_MAPA.includes(k));
+  const extra = Object.keys(map).filter((k) => typeof map[k] !== 'function' && k !== CLAVE_PLANO && !CLAVES_MAPA.includes(k));
   if (extra.length) throw new Error(`el mapa trae datos nuevos: ${extra.join(', ')} (agrégalos a CLAVES_MAPA y a Rust)`);
   const listas = Object.keys(map.props).filter((k) => !LISTAS_PROPS.includes(k));
   if (listas.length) throw new Error(`props trae listas nuevas: ${listas.join(', ')} (agrégalas a LISTAS_PROPS y a Rust)`);
   /** @type {Record<string, any>} */
   const out = {};
-  for (const k of CLAVES_MAPA) if (k !== 'props') out[k] = map[k];
+  for (const k of [...CLAVES_MAPA, CLAVE_PLANO]) if (k !== 'props') out[k] = map[k];
   out.colliders = map.colliders.allColliders;
   out.exclusion = { buckets: map.exclusion.buckets, large: map.exclusion.large };
   for (const k of LISTAS_PROPS) out[`props.${k}`] = map.props[k];
@@ -173,7 +175,7 @@ export function seccionesMapa(map) {
 /**
  * Respuestas de las consultas del mapa (rust/cocora-map/src/mapa.rs, `Mapa::consultas`, genera los mismos puntos):
  * 50 en el centro exacto de colisionadores al azar, 2.950 mezclando colisionadores, arbustos de sigilo, el río y
- * puntos sueltos, y 500 de `getBlock`.
+ * puntos sueltos, y 500 de `getBlock`. Sin arbustos (campo de pruebas), los suyos pasan a ser del río.
  * @param {any} map
  * @returns {string[]}
  */
@@ -182,6 +184,7 @@ export function consultasMapa(map) {
   const u = (a, b) => a + (b - a) * rng();
   const flag = (b) => (b ? '1' : '0');
   const cols = map.colliders.allColliders;
+  const hayArbustos = map.props.stealthBushes.length > 0;
   const centro = (c) => (c.type === 'cylinder' ? [c.x, c.z] : [(c.minX + c.maxX) / 2, (c.minZ + c.maxZ) / 2]);
   /** @type {string[]} */
   const lineas = [];
@@ -208,7 +211,7 @@ export function consultasMapa(map) {
       const c = cols[Math.floor(rng() * cols.length)];
       const [cx, cz] = centro(c);
       consulta(cx + u(-2, 2), c.maxY + u(-1.5, 0.5), cz + u(-2, 2));
-    } else if (t < 0.6) {
+    } else if (t < 0.6 && hayArbustos) {
       const b = map.props.stealthBushes[Math.floor(rng() * map.props.stealthBushes.length)];
       consulta(b.x + u(-1.6, 1.6), b.y + u(-0.5, 1), b.z + u(-1.6, 1.6));
     } else if (t < 0.75) {

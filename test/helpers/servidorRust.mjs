@@ -1,7 +1,15 @@
 // test/helpers/servidorRust.mjs
 // El servidor de Rust (rust/cocora-server) con clientes de Socket.IO de verdad, para test/rustServidor*.test.js. Lo que
 // pasa en la sala solo se ve como lo ve un navegador: por sus mensajes y por /health.
+import { mkdir, mkdtemp, rm, symlink, unlink } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { connect, startServer } from '../../tools/rust/pruebaSocket.mjs';
+
+const ROOT = path.resolve(import.meta.dirname, '..', '..');
+/** Lo que el servidor lee de la carpeta del juego. */
+const GAME_FOLDERS = ['client', 'shared', 'node_modules', 'Modelos 3D', 'server'];
 
 export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -55,6 +63,36 @@ export async function withServer(args, run, { env } = {}) {
     for (const s of clients) s.disconnect();
     server.stop();
   }
+}
+
+/**
+ * Una carpeta del juego aparte, con espacios, eñe y enlaces a las de verdad: ahí se puede dejar un `.env` sin tocar el del
+ * proyecto.
+ * @param {(root: string) => Promise<void>} run
+ */
+export async function withGameFolder(run) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'cocora-carpeta-'));
+  const root = path.join(dir, 'Juegos de Señal', 'Cocora Strike');
+  await mkdir(root, { recursive: true });
+  const links = GAME_FOLDERS.map((name) => path.join(root, name));
+  for (const link of links) await symlink(path.join(ROOT, path.basename(link)), link, 'junction');
+  try {
+    await run(root);
+  } finally {
+    // Los enlaces, uno a uno y antes que la carpeta: lo de verdad no se toca
+    for (const link of links) await unlink(link);
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** Un puerto TCP libre de este equipo. @returns {Promise<number>} */
+export function freePort() {
+  return new Promise((resolve) => {
+    const probe = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = /** @type {import('node:net').AddressInfo} */ (probe.address());
+      probe.close(() => resolve(port));
+    });
+  });
 }
 
 /** Entra en la sala (o vuelve, con su ficha). @returns {Promise<any>} lobby_joined */

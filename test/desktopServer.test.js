@@ -46,15 +46,36 @@ test('servidor: guardar y leer el archivo', () => {
 });
 
 test('servidor: variables de entorno para server/index.js', () => {
-  assert.deepEqual(serverEnv(sanitizeServerSettings({})), {
+  const data = path.join('datos', 'del programa');
+  const folders = { ERROR_LOG_DIR: path.join(data, 'logs'), COCORA_GRABAR_DIR: path.join(data, 'recordings') };
+  assert.deepEqual(serverEnv(sanitizeServerSettings({}), data), {
     PORT: '3000',
     HOST: '0.0.0.0',
     PUBLIC_URL: '',
     TRUST_PROXY: '0',
-    LOG_CONNECTIONS: '1'
+    LOG_CONNECTIONS: '1',
+    ...folders
   });
-  const env = serverEnv(sanitizeServerSettings({ port: 4000, access: 'local', publicAddress: 'x.ddns.net', trustProxy: true, logConnections: false }));
-  assert.deepEqual(env, { PORT: '4000', HOST: '127.0.0.1', PUBLIC_URL: 'x.ddns.net', TRUST_PROXY: '1', LOG_CONNECTIONS: '0' });
+  const env = serverEnv(sanitizeServerSettings({ port: 4000, access: 'local', publicAddress: 'x.ddns.net', trustProxy: true, logConnections: false }), data);
+  assert.deepEqual(env, { PORT: '4000', HOST: '127.0.0.1', PUBLIC_URL: 'x.ddns.net', TRUST_PROXY: '1', LOG_CONNECTIONS: '0', ...folders });
+});
+
+test('servidor: el instalador lleva el ejecutable de Rust y todo lo que ese sirve', () => {
+  const root = path.resolve(import.meta.dirname, '..');
+  const config = JSON.parse(fs.readFileSync(path.join(root, 'electron-builder.servidor.json'), 'utf8'));
+  const table = fs.readFileSync(path.join(root, 'rust', 'cocora-server', 'src', 'archivos.rs'), 'utf8').split('#[cfg(test)]')[0];
+  const served = [...table.matchAll(/"(node_modules\/[^"]+)"/g)].map((m) => m[1].replace(/\/[^/]+\.js$/, ''));
+  const packed = config.extraResources.filter((r) => r.from.startsWith('node_modules/'));
+  assert.deepEqual(packed.map((r) => r.from).sort(), served.sort(), 'una librería que sirve archivos.rs va en extraResources');
+  for (const { from, to } of packed) {
+    assert.equal(to, `app/${from}`);
+    assert.ok(fs.existsSync(path.join(root, from)), from);
+  }
+  for (const folder of ['client', 'shared']) assert.ok(config.files.includes(`${folder}/**/*`), folder);
+  assert.ok(config.extraResources.some((r) => r.from === 'rust/target/release/cocora-server.exe' && r.to === 'app/cocora-server.exe'));
+  // electron-builder no falla si falta un archivo de la lista: armaría el instalador sin servidor
+  const { scripts } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  for (const name of ['dist:servidor', 'dist:portable:servidor']) assert.match(scripts[name], /^npm run compilar:servidor && /, name);
 });
 
 test('servidor: direcciones para compartir según el acceso', () => {

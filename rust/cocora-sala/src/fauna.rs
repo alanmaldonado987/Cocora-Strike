@@ -196,7 +196,7 @@ impl Animal {
     /// Corre hacia su presa: cruza el río por los puentes y vados, y si se atasca salta y gira.
     fn perseguir(&mut self, mapa: &mut dyn MapaFisico, presa: [f64; 2]) {
         let c = &self.cuerpo;
-        let por = cruce_del_rio([c.x, c.z], presa);
+        let por = cruce_del_rio(mapa, [c.x, c.z], presa);
         let hacia = js::atan2(por[0] - c.x, por[1] - c.z);
         let (yaw, salta) = self.rodear(mapa, hacia, 3.2);
         self.cuerpo.yaw = yaw;
@@ -221,7 +221,10 @@ impl Animal {
 }
 
 /// `resolveRiverCrossingWaypoint(x, z, goalX, goalZ)`: si la meta está al otro lado del río, el paso que más conviene.
-pub(crate) fn cruce_del_rio([x, z]: [f64; 2], meta: [f64; 2]) -> [f64; 2] {
+pub(crate) fn cruce_del_rio(mapa: &dyn MapaFisico, [x, z]: [f64; 2], meta: [f64; 2]) -> [f64; 2] {
+    if !mapa.hay_cruces() {
+        return meta;
+    }
     let lado = x - river_center_x(z);
     let lado_meta = meta[0] - river_center_x(meta[1]);
     let cruces = BRIDGE_Z_COORDS.iter().chain(&FORD_Z_COORDS);
@@ -246,34 +249,42 @@ pub(crate) fn cruce_del_rio([x, z]: [f64; 2], meta: [f64; 2]) -> [f64; 2] {
 impl Sala {
     /// `spawnInitialWildlife(rng)`
     pub(crate) fn poblar_fauna(&mut self, azar: &mut Mulberry32) {
-        self.fauna.clear();
-        self.siguiente_animal = 1;
+        self.sin_fauna();
         let mapa = &self.campo.as_ref().expect("sin mapa").mapa;
         let MapaJugable::Valle(valle) = mapa else {
             return;
         };
         for sitio in valle.ctx.fauna.clone() {
-            self.crear_animal(sitio.species, [sitio.x, sitio.y, sitio.z], azar);
+            if let Some(e) = especie(sitio.species) {
+                let azar = [(); 5].map(|()| azar.next_f64());
+                self.crear_animal(e, [sitio.x, sitio.y, sitio.z], azar);
+            }
         }
     }
 
-    /// `spawnAnimal(species, x, y, z, rng)`
-    fn crear_animal(&mut self, id: &str, [x, y, z]: V3, azar: &mut Mulberry32) {
-        let Some(e) = especie(id) else {
-            return;
-        };
+    pub(crate) fn sin_fauna(&mut self) {
+        self.fauna.clear();
+        self.siguiente_animal = 1;
+    }
+
+    /// `spawnAnimal(species, x, y, z, rng)`: `azar`, lo que pide el literal de JavaScript, en su orden.
+    pub(crate) fn crear_animal(
+        &mut self,
+        e: &'static Especie,
+        [x, y, z]: V3,
+        [giro, fase, angulo, radio, decide]: [f64; 5],
+    ) {
         let vuela = e.id == "condor";
         let mut cuerpo = EstadoJugador::nuevo();
         (cuerpo.x, cuerpo.y, cuerpo.z) = (x, y, z);
         cuerpo.vy = 0.0;
         cuerpo.on_ground = !vuela;
-        // Los literales de JavaScript piden el azar en este orden
-        cuerpo.yaw = azar.next_f64() * PI * 2.0;
+        cuerpo.yaw = giro * PI * 2.0;
         #[allow(clippy::approx_constant)] // es el literal de JavaScript, no TAU
-        let fase = azar.next_f64() * 6.28;
-        let angulo = azar.next_f64() * PI * 2.0;
-        let radio = 55.0 + azar.next_f64() * 45.0;
-        let decide_en = self.ahora + 1500.0 + azar.next_f64() * 3000.0;
+        let fase = fase * 6.28;
+        let angulo = angulo * PI * 2.0;
+        let radio = 55.0 + radio * 45.0;
+        let decide_en = self.ahora + 1500.0 + decide * 3000.0;
         let animal = Animal {
             especie: e,
             vivo: true,

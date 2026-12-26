@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { register } from 'node:module';
-import { SIM_DT, PLAYER_INPUT_BUTTONS as B, PLAYER_STATE, MOVE_MODE } from '../shared/config.js';
+import { SIM_DT, PLAYER_INPUT_BUTTONS as B, PLAYER_STATE, MOVE_MODE, FLAT_TEST_MAP_SEED } from '../shared/config.js';
 import { createRNG } from '../shared/math.js';
 import { generateMap } from '../shared/map/mapRegistry.js';
 import { destroyContainers } from '../shared/map/containers.js';
@@ -66,7 +66,7 @@ function entradas(semilla, n) {
 
 test('wasmSim: el orden de los colisionadores de Rust es el de allColliders, con enabled, minY y maxY iguales bit a bit', SKIP, async () => {
   const wasm = await cargar();
-  for (const [id, seed] of [['cocora', 202699], ['malecon_rio', 202699], ['carguero', 7], ['pueblo_atomico', 7]]) {
+  for (const [id, seed] of [['cocora', 202699], ['cocora', FLAT_TEST_MAP_SEED], ['malecon_rio', 202699], ['carguero', 7], ['pueblo_atomico', 7]]) {
     const map = mapa(id, seed);
     const sim = new wasm.SimCliente(id, seed);
     const rust = sim.colisionadores();
@@ -85,7 +85,7 @@ test('wasmSim: el orden de los colisionadores de Rust es el de allColliders, con
 
 test('wasmSim: los recorridos por el puente dan las mismas líneas que stepPlayer, sin pasos en JS', SKIP, async (t) => {
   const wasm = await cargar();
-  for (const [id, seed] of [['cocora', 202699], ['carguero', 7]]) {
+  for (const [id, seed] of [['cocora', 202699], ['cocora', FLAT_TEST_MAP_SEED], ['carguero', 7]]) {
     const map = mapa(id, seed);
     // (el tiempo de cada paso solo: el recorrido también calcula la huella de cada uno)
     let msJs = 0;

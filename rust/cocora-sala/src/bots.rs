@@ -585,10 +585,8 @@ impl Sala {
     /// `resolveRiverCrossingWaypoint` desde el bot: en el Valle, el puente o el vado que toca antes de `meta`.
     pub(crate) fn por_el_rio(&self, i: usize, meta: [f64; 2]) -> [f64; 2] {
         let c = &self.jugadores[i].cuerpo;
-        match self.campo.as_ref().expect("sin mapa").mapa {
-            MapaJugable::Valle(_) => cruce_del_rio([c.x, c.z], meta),
-            _ => meta,
-        }
+        let mapa = &self.campo.as_ref().expect("sin mapa").mapa;
+        cruce_del_rio(mapa, [c.x, c.z], meta)
     }
 
     /// Sin arma, herido o sin balas: el botín más cercano que lo arregle. `None`, si no hay o acaba de desistir de él.
@@ -848,9 +846,14 @@ impl Sala {
         mapa.piso_bajo(x, y, z)
     }
 
-    /// `botCrowdFor(nav)`
+    /// `botCrowdFor(nav)`: la misma mientras no cambie la malla.
     fn multitud(&mut self) -> Option<&mut MultitudBots> {
         let malla = self.navegacion.as_ref()?.malla();
+        let mapa = (self.map_id, self.seed);
+        if self.multitud_de != mapa {
+            self.multitud = None;
+            self.multitud_de = mapa;
+        }
         let nueva = || MultitudBots::nueva(malla.clone());
         Some(self.multitud.get_or_insert_with(nueva))
     }

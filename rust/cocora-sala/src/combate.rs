@@ -137,6 +137,9 @@ impl Sala {
         if d.causa != "quit" && v.en_gracia(self.ahora) {
             return;
         }
+        if v.dios && d.causa != "quit" {
+            return;
+        }
         v.cortar_gesto(); // un golpe corta el baile (y el pedido)
         let de_otro = d.atacante.as_ref().filter(|a| a.id != v.id);
         if let Some(partida) = &self.partida {
@@ -275,6 +278,8 @@ impl Sala {
             }
             // Sin caja: vuelve en la ronda que sigue
             Some(Tipo::Equipos(_)) => self.soltar_al_muerto(victima),
+            // En el campo de pruebas se reaparece con todo
+            None if self.campo_de_pruebas => {}
             // Quien abandona desde el avión no deja nada
             None if en_avion && d.causa == "quit" => {}
             None => {

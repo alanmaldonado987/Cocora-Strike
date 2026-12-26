@@ -1,9 +1,9 @@
-//! Servidor de partidas de CocoraStrike en Rust (fases 2 y 3 de docs/MIGRACION_RUST.md). Juega todos
-//! los modos en los cuatro mapas con el cliente de hoy, menos el campo de pruebas, que sigue en `server/index.js`.
+//! Servidor de partidas de CocoraStrike en Rust (docs/MIGRACION_RUST.md). Juega todos los modos en los cuatro mapas, y el
+//! campo de pruebas, con el cliente de hoy.
 //!
 //! `archivos` (con `pagina` y `comprimidos`) y `web` son lo que se pide por HTTP, `red` recibe y limpia los mensajes, `canal` es el estado del mundo por UDP, `ritmo` es el hilo de la sala (`cocora-sala`), `conexiones` sabe quién es quién y
 //! `mallas` arma el mapa y la navegación de los bots en otro hilo. `registro` guarda los errores en `logs/` y `red_local` da las
-//! direcciones de este equipo. `admin` es el panel `/admin` y `consola` guarda lo último que se escribió, para él. Con `--eco` abre en su lugar la sala de prueba de la
+//! direcciones de este equipo. `entorno` lee el archivo `.env` y `estado` le cuenta al programa de escritorio cómo va. `admin` es el panel `/admin` y `consola` guarda lo último que se escribió, para él. Con `--eco` abre en su lugar la sala de prueba de la
 //! conexión, la de `test/rustSocket.test.js`. Las opciones están en `opciones`.
 
 mod admin;
@@ -12,8 +12,10 @@ mod canal;
 mod comprimidos;
 mod conexiones;
 mod consola;
+mod entorno;
 mod entregas;
 mod envio;
+mod estado;
 mod fichas;
 mod informe;
 mod limpieza;
@@ -106,8 +108,20 @@ fn abrir_sala(
     Ok(ordenes)
 }
 
-/// Espera Ctrl+C (o el cierre del sistema) y cierra bien la grabación.
-async fn esperar_cierre(sala: Sender<Orden>) {
+/// Espera Ctrl+C, el cierre del sistema o el del programa de escritorio, y cierra bien la grabación.
+async fn esperar_cierre(sala: Sender<Orden>, panel: bool) {
+    tokio::select! {
+        () = pedido_del_sistema() => {}
+        () = estado::entrada_cerrada(), if panel => {}
+    }
+    let (responder, respuesta) = oneshot::channel();
+    sala.send(Orden::Parar(responder)).ok();
+    if let Ok(Some(ruta)) = respuesta.await {
+        CONSOLA.decir(&format!("[grabación] guardada: {}", ruta.display()));
+    }
+}
+
+async fn pedido_del_sistema() {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{signal, SignalKind};
@@ -119,11 +133,6 @@ async fn esperar_cierre(sala: Sender<Orden>) {
     }
     #[cfg(not(unix))]
     tokio::signal::ctrl_c().await.ok();
-    let (responder, respuesta) = oneshot::channel();
-    sala.send(Orden::Parar(responder)).ok();
-    if let Ok(Some(ruta)) = respuesta.await {
-        CONSOLA.decir(&format!("[grabación] guardada: {}", ruta.display()));
-    }
 }
 
 /// El canal UDP, si se pidió. Sin él se juega por el WebSocket: que no abra no es motivo para no arrancar.
@@ -190,7 +199,7 @@ async fn arrancar(o: Opciones) -> Result<(), String> {
         panel,
         capa,
     );
-    CONSOLA.decir("Batalla en el Cocora, servidor en Rust (sin el campo de pruebas)");
+    CONSOLA.decir("Batalla en el Cocora, servidor en Rust");
     CONSOLA.decir(&format!("escuchando en http://127.0.0.1:{puerto}"));
     if hay_canal {
         CONSOLA.decir(&format!("canal UDP: abierto en el puerto {puerto}"));
@@ -203,16 +212,21 @@ async fn arrancar(o: Opciones) -> Result<(), String> {
     } else {
         "administración: desactivada (define ADMIN_PASSWORD)".to_string()
     });
+    if o.panel {
+        tokio::spawn(estado::contar(sala.clone()));
+    }
     tokio::select! {
         r = red::servir(escucha, rutas) => r.map_err(|e| e.to_string()),
-        () = esperar_cierre(sala) => Ok(()),
+        () = esperar_cierre(sala, o.panel) => Ok(()),
     }
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let entorno = |k: &str| std::env::var(k).ok();
-    let opciones = match opciones::leer(std::env::args().skip(1), entorno) {
+    let argumentos: Vec<String> = std::env::args().skip(1).collect();
+    let leidas = entorno::buscador(&opciones::raiz(&argumentos))
+        .and_then(|entorno| opciones::leer(argumentos.into_iter(), entorno));
+    let opciones = match leidas {
         Ok(opciones) => opciones,
         Err(error) => {
             eprintln!("{error}\n{}", opciones::USO);

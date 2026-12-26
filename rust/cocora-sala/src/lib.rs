@@ -22,6 +22,7 @@ mod bots_conducir;
 mod bots_equipo;
 mod bots_tacticas;
 mod bots_ver;
+pub mod campo;
 mod carrera;
 pub mod casas;
 pub mod codificador;

@@ -243,13 +243,21 @@ Cada una sigue los pasos de las partidas 3, 4 y 5 (paso 4), con su propio servid
 - **En la 9,** que alguien caiga abatido y lo levanten.
 - **Con teléfonos, si los hay,** en la 7 o la 10. En su enlace agrega `&perf`: cada tres segundos sale en la consola del servidor un renglón `[perf]` con su nombre, sus FPS y su red. Anota si entra, si puede jugar hasta el final y si vuelve solo a la partida después de bloquear la pantalla unos segundos.
 
+**La 10, con el programa de escritorio.** Es el que van a usar después para alojar, y corre el mismo servidor de Rust. En vez del comando de siempre:
+
+```powershell
+$env:COCORA_GRABAR='1'; npm run servidor
+```
+
+En el panel pon el puerto 3000 y el acceso para la red local e Internet, y enciéndelo. La grabación y el registro quedan en `%APPDATA%\Cocora Strike Servidor\` (`recordings` y `logs`), no en la carpeta del juego: usa esas rutas al revisarlas.
+
 **El panel, si se quiere.** Para mirar quién está conectado sin ir a la consola, arranca el servidor con una contraseña que elijas para ese día, y abre `http://127.0.0.1:3000/admin/` con el usuario `admin`:
 
 ```powershell
 $env:ADMIN_PASSWORD='<la que elijas>'
 ```
 
-El servidor de Rust no lee el archivo `.env`: solo las variables puestas en esa consola.
+También sirve ponerla en el archivo `.env` de la carpeta del juego: los dos servidores lo leen.
 
 Al terminar, revisa las grabaciones como en el paso 5. Para los informes corre el comando una vez por partida, con su hora de inicio y de fin, y mira solo `Por mapa` y los avisos de los navegadores (`Correcciones` no va a pasar, porque le faltan los otros mapas):
 

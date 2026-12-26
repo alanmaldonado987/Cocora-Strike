@@ -62,9 +62,7 @@ impl Sala {
     }
 
     /// `placePracticeDummies(anchor)`: los crea, o mueve los que ya hay, frente a quien los pide y mirándolo.
-    fn poner_munecos(&mut self, i: usize) {
-        let c = &self.jugadores[i].cuerpo;
-        let (ancla, yaw) = ([c.x, c.z], o_cero(c.yaw));
+    pub(crate) fn poner_munecos(&mut self, ancla: [f64; 2], yaw: f64) {
         let sitios = if self.plano.salidas.is_empty() {
             en_filas(ancla, yaw)
         } else {
@@ -92,6 +90,12 @@ impl Sala {
         self.munecos_puestos = true;
     }
 
+    /// `placePracticeDummies(p)`
+    pub(crate) fn poner_munecos_ante(&mut self, i: usize) {
+        let c = &self.jugadores[i].cuerpo;
+        self.poner_munecos([c.x, c.z], o_cero(c.yaw));
+    }
+
     fn crear_muneco(&mut self, n: usize) -> usize {
         let sufijo: String = base36(self.azar.pedir()).chars().skip(2).take(5).collect();
         let id = format!("dummy_{n}_{sufijo}");
@@ -105,7 +109,7 @@ impl Sala {
     pub(crate) fn estrenar_munecos(&mut self, i: usize) {
         let p = &self.jugadores[i];
         if self.practica && !self.munecos_puestos && p.cuerpo.state == player_state::GROUND {
-            self.poner_munecos(i);
+            self.poner_munecos_ante(i);
         }
     }
 
@@ -116,7 +120,7 @@ impl Sala {
         };
         let p = &self.jugadores[i];
         if self.practica && !p.es_bot && p.en_tierra() {
-            self.poner_munecos(i);
+            self.poner_munecos_ante(i);
         }
     }
 
@@ -129,6 +133,7 @@ impl Sala {
     /// `this.practice = false` y `removePracticeDummies()`, al pasar a otro modo o a la sala.
     pub(crate) fn dejar_la_practica(&mut self) {
         self.practica = false;
+        self.cerrar_campo();
         self.quitar_munecos();
     }
 

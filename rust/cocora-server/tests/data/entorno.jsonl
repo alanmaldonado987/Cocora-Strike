@@ -1,0 +1,59 @@
+{"texto":"# Cocora Strike — servidor (server/index.js). Copia este archivo como .env en la raíz del proyecto (o define las\n# variables en el sistema, Docker, pm2 o systemd: esas mandan sobre el archivo). Se leen al arrancar.\n\n# ── Red ─────────────────────────────────────────────────────────────────────────────────────────────────────────\n# Puerto TCP del juego (HTTP + WebSocket)\nPORT=3000\n# Interfaz: 0.0.0.0 = red local e Internet (todas); 127.0.0.1 = solo este equipo (p. ej. detrás de nginx o un túnel local)\nHOST=0.0.0.0\n# Dirección para compartir con los jugadores: IP pública, DDNS o URL del proxy/túnel (solo informativa)\nPUBLIC_URL=\n# 1 si hay un proxy inverso o túnel delante (nginx, Caddy, Cloudflare Tunnel): IP real y HTTPS por X-Forwarded-*\nTRUST_PROXY=0\n\n# ── Registro ────────────────────────────────────────────────────────────────────────────────────────────────────\n# 1 = anotar cada jugador que entra o sale (el panel /admin lo cambia en caliente)\nLOG_CONNECTIONS=1\n\n# ── Administración web (/admin) ─────────────────────────────────────────────────────────────────────────────────\n# Sin ADMIN_PASSWORD el panel no existe. Usa una contraseña larga y, en Internet, sirve el juego por HTTPS.\nADMIN_USER=admin\nADMIN_PASSWORD=\n# IPs o redes que pueden abrir /admin, separadas por comas (vacío = cualquiera con la contraseña)\n# Ejemplo: ADMIN_ALLOWED_IPS=203.0.113.7,192.168.1.0/24\nADMIN_ALLOWED_IPS=\n# Horas que dura la sesión\nADMIN_SESSION_HOURS=12\n","pares":[["ADMIN_ALLOWED_IPS",""],["ADMIN_PASSWORD",""],["ADMIN_SESSION_HOURS","12"],["ADMIN_USER","admin"],["HOST","0.0.0.0"],["LOG_CONNECTIONS","1"],["PORT","3000"],["PUBLIC_URL",""],["TRUST_PROXY","0"]]}
+{"texto":"# Cocora Strike — servidor (server/index.js). Copia este archivo como .env en la raíz del proyecto (o define las\r\n# variables en el sistema, Docker, pm2 o systemd: esas mandan sobre el archivo). Se leen al arrancar.\r\n\r\n# ── Red ─────────────────────────────────────────────────────────────────────────────────────────────────────────\r\n# Puerto TCP del juego (HTTP + WebSocket)\r\nPORT=3000\r\n# Interfaz: 0.0.0.0 = red local e Internet (todas); 127.0.0.1 = solo este equipo (p. ej. detrás de nginx o un túnel local)\r\nHOST=0.0.0.0\r\n# Dirección para compartir con los jugadores: IP pública, DDNS o URL del proxy/túnel (solo informativa)\r\nPUBLIC_URL=\r\n# 1 si hay un proxy inverso o túnel delante (nginx, Caddy, Cloudflare Tunnel): IP real y HTTPS por X-Forwarded-*\r\nTRUST_PROXY=0\r\n\r\n# ── Registro ────────────────────────────────────────────────────────────────────────────────────────────────────\r\n# 1 = anotar cada jugador que entra o sale (el panel /admin lo cambia en caliente)\r\nLOG_CONNECTIONS=1\r\n\r\n# ── Administración web (/admin) ─────────────────────────────────────────────────────────────────────────────────\r\n# Sin ADMIN_PASSWORD el panel no existe. Usa una contraseña larga y, en Internet, sirve el juego por HTTPS.\r\nADMIN_USER=admin\r\nADMIN_PASSWORD=\r\n# IPs o redes que pueden abrir /admin, separadas por comas (vacío = cualquiera con la contraseña)\r\n# Ejemplo: ADMIN_ALLOWED_IPS=203.0.113.7,192.168.1.0/24\r\nADMIN_ALLOWED_IPS=\r\n# Horas que dura la sesión\r\nADMIN_SESSION_HOURS=12\r\n","pares":[["ADMIN_ALLOWED_IPS",""],["ADMIN_PASSWORD",""],["ADMIN_SESSION_HOURS","12"],["ADMIN_USER","admin"],["HOST","0.0.0.0"],["LOG_CONNECTIONS","1"],["PORT","3000"],["PUBLIC_URL",""],["TRUST_PROXY","0"]]}
+{"texto":"﻿# Cocora Strike — servidor (server/index.js). Copia este archivo como .env en la raíz del proyecto (o define las\n# variables en el sistema, Docker, pm2 o systemd: esas mandan sobre el archivo). Se leen al arrancar.\n\n# ── Red ─────────────────────────────────────────────────────────────────────────────────────────────────────────\n# Puerto TCP del juego (HTTP + WebSocket)\nPORT=3000\n# Interfaz: 0.0.0.0 = red local e Internet (todas); 127.0.0.1 = solo este equipo (p. ej. detrás de nginx o un túnel local)\nHOST=0.0.0.0\n# Dirección para compartir con los jugadores: IP pública, DDNS o URL del proxy/túnel (solo informativa)\nPUBLIC_URL=\n# 1 si hay un proxy inverso o túnel delante (nginx, Caddy, Cloudflare Tunnel): IP real y HTTPS por X-Forwarded-*\nTRUST_PROXY=0\n\n# ── Registro ────────────────────────────────────────────────────────────────────────────────────────────────────\n# 1 = anotar cada jugador que entra o sale (el panel /admin lo cambia en caliente)\nLOG_CONNECTIONS=1\n\n# ── Administración web (/admin) ─────────────────────────────────────────────────────────────────────────────────\n# Sin ADMIN_PASSWORD el panel no existe. Usa una contraseña larga y, en Internet, sirve el juego por HTTPS.\nADMIN_USER=admin\nADMIN_PASSWORD=\n# IPs o redes que pueden abrir /admin, separadas por comas (vacío = cualquiera con la contraseña)\n# Ejemplo: ADMIN_ALLOWED_IPS=203.0.113.7,192.168.1.0/24\nADMIN_ALLOWED_IPS=\n# Horas que dura la sesión\nADMIN_SESSION_HOURS=12\n","pares":[["ADMIN_ALLOWED_IPS",""],["ADMIN_PASSWORD",""],["ADMIN_SESSION_HOURS","12"],["ADMIN_USER","admin"],["HOST","0.0.0.0"],["LOG_CONNECTIONS","1"],["PORT","3000"],["PUBLIC_URL",""],["TRUST_PROXY","0"]]}
+{"texto":"﻿# Cocora Strike — servidor (server/index.js). Copia este archivo como .env en la raíz del proyecto (o define las\r\n# variables en el sistema, Docker, pm2 o systemd: esas mandan sobre el archivo). Se leen al arrancar.\r\n\r\n# ── Red ─────────────────────────────────────────────────────────────────────────────────────────────────────────\r\n# Puerto TCP del juego (HTTP + WebSocket)\r\nPORT=3000\r\n# Interfaz: 0.0.0.0 = red local e Internet (todas); 127.0.0.1 = solo este equipo (p. ej. detrás de nginx o un túnel local)\r\nHOST=0.0.0.0\r\n# Dirección para compartir con los jugadores: IP pública, DDNS o URL del proxy/túnel (solo informativa)\r\nPUBLIC_URL=\r\n# 1 si hay un proxy inverso o túnel delante (nginx, Caddy, Cloudflare Tunnel): IP real y HTTPS por X-Forwarded-*\r\nTRUST_PROXY=0\r\n\r\n# ── Registro ────────────────────────────────────────────────────────────────────────────────────────────────────\r\n# 1 = anotar cada jugador que entra o sale (el panel /admin lo cambia en caliente)\r\nLOG_CONNECTIONS=1\r\n\r\n# ── Administración web (/admin) ─────────────────────────────────────────────────────────────────────────────────\r\n# Sin ADMIN_PASSWORD el panel no existe. Usa una contraseña larga y, en Internet, sirve el juego por HTTPS.\r\nADMIN_USER=admin\r\nADMIN_PASSWORD=\r\n# IPs o redes que pueden abrir /admin, separadas por comas (vacío = cualquiera con la contraseña)\r\n# Ejemplo: ADMIN_ALLOWED_IPS=203.0.113.7,192.168.1.0/24\r\nADMIN_ALLOWED_IPS=\r\n# Horas que dura la sesión\r\nADMIN_SESSION_HOURS=12\r\n","pares":[["ADMIN_ALLOWED_IPS",""],["ADMIN_PASSWORD",""],["ADMIN_SESSION_HOURS","12"],["ADMIN_USER","admin"],["HOST","0.0.0.0"],["LOG_CONNECTIONS","1"],["PORT","3000"],["PUBLIC_URL",""],["TRUST_PROXY","0"]]}
+{"texto":"","pares":[]}
+{"texto":"\n\n\n","pares":[]}
+{"texto":"   \n\t\n","pares":[]}
+{"texto":"PORT=3100","pares":[["PORT","3100"]]}
+{"texto":"PORT=3100\n","pares":[["PORT","3100"]]}
+{"texto":"PORT=3100\r\nHOST=0.0.0.0\r\n","pares":[["HOST","0.0.0.0"],["PORT","3100"]]}
+{"texto":"﻿PORT=3100\r\nHOST=0.0.0.0\r\n","pares":[["HOST","0.0.0.0"],["﻿PORT","3100"]]}
+{"texto":"  PORT  =  3100  \n","pares":[["PORT","3100"]]}
+{"texto":"\tPORT\t=\t3100\t\n","pares":[["PORT","3100"]]}
+{"texto":"A=\nB=2","pares":[["A",""],["B","2"]]}
+{"texto":"A=","pares":[["A",""]]}
+{"texto":"A=   \nB=2","pares":[["A","B=2"]]}
+{"texto":"A=1\nA=2\n","pares":[["A","2"]]}
+{"texto":"A=\"con espacios\"\nB='simples'\nC=`invertidas`","pares":[["A","con espacios"],["B","simples"],["C","invertidas"]]}
+{"texto":"A=\"  bordes  \"\nB='  bordes  '","pares":[["A","  bordes  "],["B","  bordes  "]]}
+{"texto":"A=\"\"\nB=''\nC=3","pares":[["A",""],["B",""],["C","3"]]}
+{"texto":"A=uno # comentario\nB=dos#pegado\n#C=3\nD=4","pares":[["A","uno"],["B","dos"],["D","4"]]}
+{"texto":"A=\"uno # dentro\" # fuera\nB='dos#dentro'#fuera","pares":[["A","uno # dentro"],["B","dos#dentro"]]}
+{"texto":"# solo un comentario","pares":[]}
+{"texto":"# comentario con = igual\nA=1","pares":[["A","1"]]}
+{"texto":"   # comentario con sangría\nA=1","pares":[["A","1"]]}
+{"texto":"export A=1\nexport   B=\"2\"\nexportC=3","pares":[["A","1"],["B","2"],["exportC","3"]]}
+{"texto":"A=b=c=d\nURL=https://juego.ejemplo/?a=1&b=2","pares":[["A","b=c=d"],["URL","https://juego.ejemplo/?a=1&b=2"]]}
+{"texto":"A=\"primera\\nsegunda\"\nB='primera\\nsegunda'\nC=primera\\nsegunda","pares":[["A","primera\nsegunda"],["B","primera\\nsegunda"],["C","primera\\nsegunda"]]}
+{"texto":"A=\"varias\nlíneas\"\nB=2","pares":[["A","varias\nlíneas"],["B","2"]]}
+{"texto":"A=\"sin cerrar\nB=2","pares":[["A","\"sin cerrar"],["B","2"]]}
+{"texto":"A='sin cerrar\nB=2\nC=3","pares":[["A","'sin cerrar"],["B","2"],["C","3"]]}
+{"texto":"A=\"con \\\"escape\\\"\"\nB=2","pares":[["A","con \\"],["B","2"]]}
+{"texto":"A=\"con 'simples' dentro\"\nB='con \"dobles\" dentro'","pares":[["A","con 'simples' dentro"],["B","con \"dobles\" dentro"]]}
+{"texto":"A=con \"dobles\" en medio\nB=it's","pares":[["A","con \"dobles\" en medio"],["B","it's"]]}
+{"texto":"A=\"cerrada\" y algo más\nB=2","pares":[["A","cerrada"],["B","2"]]}
+{"texto":"sin igual\nA=1","pares":[["A","1"]]}
+{"texto":"=sin clave\nA=1","pares":[["A","1"]]}
+{"texto":"A 1\nB=2","pares":[["B","2"]]}
+{"texto":"A=1\n\n\n   \nB=2\n\n","pares":[["A","1"],["B","2"]]}
+{"texto":"CLAVE=señal ñandú\nOTRA=\"Bogotá, D. C.\"","pares":[["CLAVE","señal ñandú"],["OTRA","Bogotá, D. C."]]}
+{"texto":"A=$B\nB=${A}\nC=\"$A\"","pares":[["A","$B"],["B","${A}"],["C","$A"]]}
+{"texto":"A.b-c=1\n1A=2\nA B=3","pares":[["1A","2"],["A B","3"],["A.b-c","1"]]}
+{"texto":"A=1\\\nB=2","pares":[["A","1\\"],["B","2"]]}
+{"texto":"A=1\rB=2\rC=3","pares":[["A","1B=2C=3"]]}
+{"texto":"A:1\nB: 2\nC=3","pares":[["C","3"]]}
+{"texto":"ADMIN_ALLOWED_IPS=203.0.113.7, 192.168.1.0/24 # la oficina\nADMIN_SESSION_HOURS= 12","pares":[["ADMIN_ALLOWED_IPS","203.0.113.7, 192.168.1.0/24"],["ADMIN_SESSION_HOURS","12"]]}
+{"texto":"A=\"sin cerrar","pares":[["A","\"sin cerrar"]]}
+{"texto":"A='sin cerrar # nota","pares":[["A","'sin cerrar # nota"]]}
+{"texto":"A=   ","pares":[["A",""]]}
+{"texto":"A=1 # al final","pares":[["A","1"]]}
+{"texto":"A= # solo nota\nB=2","pares":[["A",""],["B","2"]]}
+{"texto":"A=#nota\nB=2","pares":[["A",""],["B","2"]]}
+{"texto":"=1","pares":[]}
+{"texto":"export =1\nB=2","pares":[["B","2"],["export","1"]]}
+{"texto":"  A=1\n\n   sin igual\n  # nota\n  B=2\n\tC=\"3\"\n  D=4","pares":[["A","1"],["B","2"],["C","3"],["D","4"]]}
+{"texto":"A=  \"con espacio antes\"\nB=\n  C=3","pares":[["A","con espacio antes"],["B",""],["C","3"]]}
+{"texto":"A=\"uno\"B=\"dos\"\nC=3","pares":[["A","uno"],["C","3"]]}
+{"texto":"A=``\nB=`x\ny` z\nC=1","pares":[["A",""],["B","x\ny"],["C","1"]]}
+{"texto":"sin igual","pares":[]}

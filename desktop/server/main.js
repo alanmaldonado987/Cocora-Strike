@@ -1,12 +1,12 @@
 // desktop/server/main.js
 // Cocora Strike Servidor (Electron): servidor dedicado con un panel para encenderlo, apagarlo y configurarlo.
-// - El servidor del juego (server/index.js) corre en su propio proceso (utilityProcess). Manda su estado al panel cada
-//   segundo por el canal interno de Electron (process.parentPort): jugadores conectados, fase, memoria.
+// - El servidor del juego (rust/cocora-server) corre en su propio proceso y manda su estado al panel cada segundo, sin abrir
+//   nada en la red (serverProcess.js): jugadores conectados, fase, memoria.
 // - El panel (server/admin/, el mismo de la administración web /admin) configura puerto, acceso (red local e Internet o solo este equipo), dirección pública
 //   (WAN, DDNS o la URL de un proxy/túnel), proxy inverso y registro; muestra las direcciones para dar a los jugadores.
 // - Los jugadores entran con el cliente (desktop/client) o con el navegador en http://IP:puerto.
 
-import { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, shell, utilityProcess } from 'electron';
+import { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, shell } from 'electron';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -22,6 +22,7 @@ import {
   shareAddresses,
   validateServerSettings
 } from '../common/serverSettings.js';
+import { findServerExe, startServerProcess } from './serverProcess.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const SERVER_BOOT_TIMEOUT_MS = 90000;
@@ -39,7 +40,7 @@ const settingsFile = path.join(userData, 'server-settings.json');
 const logFile = path.join(userData, 'server.log');
 let settings = loadServerSettings(settingsFile);
 
-/** @type {Electron.UtilityProcess | null} */
+/** @type {ReturnType<typeof startServerProcess> | null} */
 let child = null;
 /** @type {BrowserWindow | null} */
 let win = null;
@@ -105,17 +106,6 @@ function log(line) {
   win?.webContents.send('server:log', stamped);
 }
 
-/** Corta la salida del proceso en líneas (un trozo puede traer media línea). */
-function lineReader() {
-  let rest = '';
-  return (chunk) => {
-    rest += chunk.toString();
-    const parts = rest.split(/\r?\n/);
-    rest = parts.pop() ?? '';
-    for (const p of parts) if (p.trim()) log(p);
-  };
-}
-
 // ── Proceso del servidor ────────────────────────────────────────────────────────────────────────────────────
 
 function portFree(port, host) {
@@ -149,40 +139,42 @@ async function startServer() {
   state.error = '';
   state.live = null;
   pushState();
-  if (!(await portFree(s.port, bindHost(s)))) {
+  const exe = findServerExe(ROOT);
+  const busy = !(await portFree(s.port, bindHost(s)));
+  if (!exe || busy) {
     state.status = 'error';
-    state.error = `El puerto ${s.port} está ocupado (¿otro servidor abierto?). Cierra ese programa o cambia el puerto.`;
+    state.error = exe
+      ? `El puerto ${s.port} está ocupado (¿otro servidor abierto?). Cierra ese programa o cambia el puerto.`
+      : 'Falta el servidor compilado: npm run compilar:servidor';
     log(state.error);
     pushState();
     return;
   }
   log(`Iniciando en el puerto ${s.port} (${s.access === 'local' ? 'solo este equipo' : 'red local e Internet'})…`);
-  const proc = utilityProcess.fork(path.join(ROOT, 'server', 'index.js'), [], {
-    env: { ...process.env, ...serverEnv(s) },
-    stdio: 'pipe',
-    serviceName: 'Cocora Strike - servidor'
+  const proc = startServerProcess({
+    exe,
+    root: ROOT,
+    env: { ...process.env, ...serverEnv(s, userData) },
+    onLine: log,
+    onStatus: (status) => {
+      state.live = status;
+      pushState();
+    },
+    onExit: (code) => {
+      child = null;
+      state.live = null;
+      if (stopping || quitting) {
+        state.status = 'stopped';
+        log('Servidor detenido.');
+      } else {
+        state.status = 'error';
+        state.error = `El servidor se cerró inesperadamente (código ${code}). Mira el registro.`;
+        log(state.error);
+      }
+      pushState();
+    }
   });
   child = proc;
-  proc.stdout?.on('data', lineReader());
-  proc.stderr?.on('data', lineReader());
-  proc.on('message', (msg) => {
-    if (msg?.type !== 'status') return;
-    state.live = msg;
-    pushState();
-  });
-  proc.once('exit', (code) => {
-    if (child === proc) child = null;
-    state.live = null;
-    if (stopping || quitting) {
-      state.status = 'stopped';
-      log('Servidor detenido.');
-    } else {
-      state.status = 'error';
-      state.error = `El servidor se cerró inesperadamente (código ${code}). Mira el registro.`;
-      log(state.error);
-    }
-    pushState();
-  });
   try {
     await waitForServer(s.port);
     state.status = 'running';
@@ -194,22 +186,17 @@ async function startServer() {
     state.status = 'error';
     state.error = String(err?.message || err);
     log(state.error);
-    proc.kill();
+    await stopServer();
+    state.status = 'error';
   }
   pushState();
 }
 
-function stopServer() {
-  const proc = child;
-  if (!proc) return Promise.resolve();
+async function stopServer() {
+  if (!child) return;
   stopping = true;
-  return new Promise((resolve) => {
-    proc.once('exit', () => {
-      stopping = false;
-      resolve();
-    });
-    proc.kill();
-  });
+  await child.stop();
+  stopping = false;
 }
 
 async function restartServer() {
@@ -327,7 +314,7 @@ app.on('second-instance', () => {
 
 app.on('before-quit', () => {
   quitting = true;
-  child?.kill();
+  child?.stop(); // sin esperar: al cerrarse este programa termina de guardar y se cierra solo
   closeLogFile();
 });
 

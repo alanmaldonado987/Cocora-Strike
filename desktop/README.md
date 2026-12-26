@@ -10,6 +10,12 @@ Cocora Strike se reparte en dos programas que se ejecutan por separado:
 `npm run dist:win` genera los dos. El cliente carga el juego desde el servidor al que se conecta, así que siempre van
 en la misma versión. También se puede jugar desde un navegador en `http://IP:puerto`.
 
+El servidor que corre por dentro es el de Rust. `npm run dist:servidor` lo compila solo; antes de `npm run servidor` hay que
+correr `npm run compilar:servidor`.
+
+La primera vez que se abre a la red, Windows pregunta si deja pasar a `cocora-server`: es otro programa para el firewall, y el
+permiso de la versión anterior no le sirve.
+
 ## Servidor web (VPS / nube)
 
 El servidor es Node (`server/index.js`): en un VPS basta con `npm ci --omit=dev` y `npm start`. Se configura con
@@ -28,13 +34,16 @@ Detrás de nginx/Caddy/Cloudflare Tunnel: `TRUST_PROXY=1`, `HOST=127.0.0.1` si e
 
 - `server/admin/`: panel (HTML, CSS y JS) compartido por la app de escritorio y la web. `web.js` lo conecta a la API
   de `server/adminWeb.js`; en la app de escritorio lo conecta el preload por IPC.
-- `desktop/server/`: proceso principal del servidor de escritorio (lanza `server/index.js` con `utilityProcess`).
+- `desktop/server/`: proceso principal del servidor de escritorio y `serverProcess.js`, que
+  corre `cocora-server` con `--panel`: recibe su estado cada segundo por la salida estándar y, al cerrarle la entrada, guarda la
+  grabación y se cierra. Si el programa se cae, el servidor se cierra solo.
 - `desktop/client/`: proceso principal del cliente, pantalla de conexión y preload (`window.cocoraDesktop`).
 - `desktop/common/`: ajustes del cliente y del servidor, dirección del servidor e identidad de cada app.
-- `electron-builder.servidor.json` / `electron-builder.cliente.json`: empaquetado de cada uno.
+- `electron-builder.servidor.json` / `electron-builder.cliente.json`: empaquetado de cada uno. Una librería nueva que sirva
+  `rust/cocora-server/src/archivos.rs` va también en `extraResources` (lo revisa `test/desktopServer.test.js`).
 
 Datos de cada app: `%APPDATA%/Cocora Strike/` (ajustes del cliente) y `%APPDATA%/Cocora Strike Servidor/`
-(`server-settings.json`, `server.log`).
+(`server-settings.json`, `server.log`, `logs/` con los errores y, con `COCORA_GRABAR=1`, `recordings/`).
 
 ## Fotogramas (cliente)
 

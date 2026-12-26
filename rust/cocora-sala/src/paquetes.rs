@@ -65,6 +65,14 @@ impl Paquetes {
             },
         }
     }
+
+    /// Los del campo de pruebas: solo los que se piden (`airdropTimer = Infinity`).
+    pub(crate) fn solo_pedidos() -> Self {
+        Paquetes {
+            faltan: f64::INFINITY,
+            ..Paquetes::de(true)
+        }
+    }
 }
 
 impl Sala {
@@ -88,9 +96,8 @@ impl Sala {
         sitio
     }
 
-    /// `launchAirdrop(now)`
-    fn lanzar_paquete(&mut self) {
-        let en = self.donde_cae_el_paquete();
+    /// `launchAirdrop(now, rng, at)`
+    pub(crate) fn lanzar_paquete(&mut self, en: Punto) {
         let rumbo = self.azar.pedir() * PI * 2.0;
         let (dx, dz) = (js::sin(rumbo), js::cos(rumbo));
         let suelta = (config::APPROACH_DIST / config::PLANE_SPEED) * 1000.0;
@@ -142,7 +149,8 @@ impl Sala {
         if alguien && self.paquetes.lanzados < maximo {
             self.paquetes.faltan -= TICK_DT;
             if self.paquetes.faltan <= 0.0 {
-                self.lanzar_paquete();
+                let en = self.donde_cae_el_paquete();
+                self.lanzar_paquete(en);
                 self.paquetes.faltan = cada;
             }
         }

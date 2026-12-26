@@ -88,6 +88,7 @@ pub struct Vuelo {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TipoVehiculo {
     pub id: &'static str,
+    pub name: &'static str,
     pub length: f64,
     pub width: f64,
     pub height: f64,

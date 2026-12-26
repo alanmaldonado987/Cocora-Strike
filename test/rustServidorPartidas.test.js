@@ -159,6 +159,39 @@ describe('partidas por la red en el servidor de Rust, repetidas en Node', { skip
     }
   });
 
+  test('el campo de pruebas: una persona pelea con bots, cae, reaparece y lo rehace', { timeout: 180_000 }, async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'cocora-red-'));
+    try {
+      const seen = {};
+      await withServer([], async ({ server, client }) => {
+        const host = await client();
+        const players = await startAutoMatch([host], { mapId: 'cocora', mode: 'testField' });
+        const type = (line) => {
+          const [cmd, ...args] = line.split(' ');
+          host.emit('test_field_cmd', { cmd, args });
+        };
+        for (const floor of ['arena', 'barrio', 'pista']) {
+          for (const line of ['reiniciar', `tp ${floor}`, 'dificultad dificil', 'bot 6', 'animal jaguar', 'vehiculo hummer', 'airdrop', 'tormenta on']) {
+            type(line);
+            await wait(150);
+          }
+          await wait(PLAY_MS / 3);
+        }
+        for (const p of players) p.stop();
+        seen.bad = host.all('test_field_reply').filter((r) => !r.ok);
+        for (const ev of ['test_field_respawn', 'player_damaged', 'shot_fired', 'airdrop_inbound']) seen[ev] = host.all(ev).length;
+        await wait(FLUSH_MS);
+        assert.doesNotMatch(server.output(), /error/i);
+      }, { env: { COCORA_GRABAR: '1', COCORA_GRABAR_DIR: dir } });
+      const { bad, ...events } = seen;
+      assert.ok(bad.every((r) => r.text.startsWith('Estás caído')), JSON.stringify(bad));
+      for (const [ev, n] of Object.entries(events)) assert.ok(n > 0, `nadie vio ${ev}`);
+      await sameInNode(dir);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   test('un modo tras otro en la misma sala, volviendo a la sala entre uno y otro', { timeout: 180_000 }, async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'cocora-red-'));
     try {

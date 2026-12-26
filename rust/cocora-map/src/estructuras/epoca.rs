@@ -106,6 +106,17 @@ pub fn modelo_era(key: &str) -> Option<ModeloEra> {
         .or_else(|| fijo(&FIJOS))
 }
 
+/// Las claves de `ERA_STRUCTURE_MODELS`, sin orden.
+pub fn claves_era() -> Vec<String> {
+    let d = datos::estructuras();
+    let fijas = FIJOS.iter().chain(&FINALES).map(|(k, ..)| k.to_string());
+    fijas
+        .chain(d.casas.iter().map(|(k, _)| k.clone()))
+        .chain(d.puentes.iter().map(|(k, _)| k.clone()))
+        .chain(d.eventos.iter().map(|(k, _)| k.clone()))
+        .collect()
+}
+
 /// `eraStructureSize`: medidas en metros (ancho X, alto, fondo Z) sin girar.
 pub fn tamano_era(key: &str) -> (f64, f64, f64) {
     let m = modelo_era(key).unwrap_or_else(|| panic!("modelo de época desconocido: {key}"));
@@ -422,7 +433,9 @@ pub(super) fn colocar(ctx: &mut Contexto, e: &mut Estructuras) {
         });
     }
 
-    for (poi_key, key) in PLAN {
+    // En el campo de pruebas solo van las fijas: su contexto no trae estos puntos de interés
+    let plan = if ctx.plano { &[][..] } else { &PLAN[..] };
+    for &(poi_key, key) in plan {
         let Some(poi) = poi(poi_key) else { continue };
         let (w, h, dd) = tamano_era(key);
         let quarter = js::floor(rng.siguiente() * 4.0);

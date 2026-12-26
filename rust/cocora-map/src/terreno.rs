@@ -277,6 +277,15 @@ impl Terreno {
         t
     }
 
+    /// Una malla plana de pasto a `suelo` m (el campo de pruebas).
+    pub(crate) fn plano(suelo: f64) -> Terreno {
+        Terreno {
+            heights: vec![suelo as f32; V * V],
+            surfaces: vec![sup::GRASS_VALLEY; V * V],
+            nucleos: Vec::new(),
+        }
+    }
+
     fn generar_sin_suavizar(seed: f64) -> Terreno {
         let trails = senderos();
         let mut heights = vec![0.0f32; V * V];

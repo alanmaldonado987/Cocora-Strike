@@ -10,7 +10,7 @@ on:
             'shared/map/eraCollisionProxy.data.js', 'shared/map/casas3d.data.js', 'shared/map/eventos3d.data.js',
             'shared/regalos.data.js', 'client/assets/models/structures/**',
             'shared/map/props.js', 'shared/map/rockShape.js', 'shared/map/natureColliders.js', 'shared/mapGen.js',
-            'shared/map/mapRegistry.js', 'shared/maps.js', 'shared/physics/collision.js', 'shared/sights.js',
+            'shared/map/mapRegistry.js', 'shared/map/flatMap.js', 'shared/maps.js', 'shared/physics/collision.js', 'shared/sights.js',
             'shared/suppressor.js', 'shared/physics/**', 'shared/shield.js', 'shared/armor.js', 'shared/downed.js',
             'shared/weaponGroups.js', 'shared/vehicles.js', 'shared/weapons.js', 'shared/weaponVariants.js', 'shared/fireModes.js',
             'shared/spread.js', 'shared/ballistics.js', 'shared/bulletSim.js', 'shared/hitbox.js', 'shared/grenade.js',
@@ -33,6 +33,8 @@ on:
             'server/connections.js', 'server/staticFiles.js', 'server/buildId.js', 'server/index.js', 'server/adminWeb.js',
             'server/admin/**', 'server/perfReport.js',
             'shared/text.js', 'shared/loadout.js', 'shared/testField.js', 'shared/gunGameMode.js',
+            'desktop/server/**', 'desktop/common/**', 'electron-builder.servidor.json', 'package.json', 'test/desktopServer.test.js',
+            'test/serverProcess.test.js', 'test/arrancarRust.test.js',
             '.gitattributes', '.github/workflows/rust.yml']
   pull_request:
     paths: ['rust/**', 'tools/rust/**', 'test/cocoraWasm.test.js', 'shared/math.js', 'shared/detMath.js', 'shared/config.js',
@@ -42,7 +44,7 @@ on:
             'shared/map/eraCollisionProxy.data.js', 'shared/map/casas3d.data.js', 'shared/map/eventos3d.data.js',
             'shared/regalos.data.js', 'client/assets/models/structures/**',
             'shared/map/props.js', 'shared/map/rockShape.js', 'shared/map/natureColliders.js', 'shared/mapGen.js',
-            'shared/map/mapRegistry.js', 'shared/maps.js', 'shared/physics/collision.js', 'shared/sights.js',
+            'shared/map/mapRegistry.js', 'shared/map/flatMap.js', 'shared/maps.js', 'shared/physics/collision.js', 'shared/sights.js',
             'shared/suppressor.js', 'shared/physics/**', 'shared/shield.js', 'shared/armor.js', 'shared/downed.js',
             'shared/weaponGroups.js', 'shared/vehicles.js', 'shared/weapons.js', 'shared/weaponVariants.js', 'shared/fireModes.js',
             'shared/spread.js', 'shared/ballistics.js', 'shared/bulletSim.js', 'shared/hitbox.js', 'shared/grenade.js',
@@ -65,6 +67,8 @@ on:
             'server/connections.js', 'server/staticFiles.js', 'server/buildId.js', 'server/index.js', 'server/adminWeb.js',
             'server/admin/**', 'server/perfReport.js',
             'shared/text.js', 'shared/loadout.js', 'shared/testField.js', 'shared/gunGameMode.js',
+            'desktop/server/**', 'desktop/common/**', 'electron-builder.servidor.json', 'package.json', 'test/desktopServer.test.js',
+            'test/serverProcess.test.js', 'test/arrancarRust.test.js',
             '.gitattributes', '.github/workflows/rust.yml']
 
 jobs:
@@ -92,6 +96,8 @@ jobs:
       # falla. Con --traza las pruebas de estructuras y de props señalan la primera mutación distinta
       - run: node ../tools/rust/vectoresValle.mjs rio terreno nivelar espacial estructuras formas props mapa derrumbe --traza
       - run: node ../tools/rust/huellaValle.mjs muestras datos
+      # El campo de pruebas (shared/map/flatMap.js), que es el Valle con una semilla reservada
+      - run: node ../tools/rust/vectoresPlano.mjs --detalle
       # Lo mismo con los escenarios pequeños (Pueblo atómico y Carguero): sus datos horneados y sus vectores, con las
       # líneas de cada sección para que la prueba diga la primera hoja distinta
       - run: node ../tools/rust/hornearEscenarios.mjs --comprobar
@@ -129,7 +135,7 @@ jobs:
       # Las pruebas siguientes cargan el servidor, que pide las dependencias de npm (sin las de desarrollo)
       - run: npm ci --omit=dev --ignore-scripts
         working-directory: .
-      # Las mallas de choque de las edificaciones del Valle (cocora-rayos), sacadas de los .glb con Rapier
+      # Las mallas de choque de las edificaciones del Valle y del campo de pruebas (cocora-rayos), sacadas de los .glb con Rapier
       - run: node ../tools/rust/hornearMallas.mjs --comprobar
       # Las reglas de combate y los rayos contra el mapa (cocora-rules y cocora-rayos), vueltos a sacar de shared/: si
       # cambian, alguien tocó una regla en JS sin volver a generar los vectores ni portarla a Rust
@@ -153,7 +159,7 @@ jobs:
       # Las grabaciones en Rust (npm run repetir:rust): partidas guionizadas con el WASM y, como hay cargo, también con
       # Rust nativo (--nativo)
       - run: node --test ../test/replayRust.test.js
-      # La sala sin red (cocora-sala): graba partidas de todos los modos menos el campo de pruebas en Node, con bots y sin ellos, en
+      # La sala sin red (cocora-sala): graba partidas de todos los modos en Node, con bots y sin ellos, en
       # los escenarios pequeños, el Valle y el Gran Malecón; las repite en Rust y compara el estado y los avisos de
       # cada tick. Si alguien cambia server/room/ o server/nav/ sin portarlo, falla aquí
       - run: cargo build --release --locked -p cocora-sala
@@ -165,12 +171,16 @@ jobs:
       # Equipos, Carrera de armas y Práctica en los cuatro mapas, y los cinco modos seguidos en la misma sala
       - run: node --test ../test/salaRustEquipos.test.js ../test/salaRustEquiposMapas.test.js ../test/salaRustEquiposBots.test.js
       - run: node --test ../test/salaRustCarrera.test.js ../test/salaRustPractica.test.js ../test/salaRustModosPartidas.test.js ../test/salaRustModosAzar.test.js
+      # El campo de pruebas: los 16 comandos de su consola, la reaparición por piso, la tormenta y la vuelta a la sala
+      - run: node --test ../test/salaRustCampo.test.js
       # El cliente de Socket.IO del navegador contra el servidor de Rust
       - run: cargo build --release --locked -p cocora-server -p cocora-recast-paridad
       - run: node --test ../test/rustSocket.test.js
       # El servidor completo: conexiones, archivos del juego, registro de errores, panel /admin y un minuto de partida con bots que Node
       # repite sin diferencias
-      - run: node --test ../test/rustServidor.test.js ../test/rustServidorHttp.test.js ../test/rustServidorRegistro.test.js ../test/rustServidorAdmin.test.js
+      - run: node --test ../test/rustServidor.test.js ../test/rustServidorHttp.test.js ../test/rustServidorRegistro.test.js ../test/rustServidorAdmin.test.js ../test/rustServidorEntorno.test.js
+      # El servidor manejado por el programa de escritorio y por npm run start:rust
+      - run: node --test ../test/serverProcess.test.js ../test/desktopServer.test.js ../test/arrancarRust.test.js
       - run: node --test ../test/rustServidorPartidas.test.js
       # El canal UDP: los paquetes y el lado del navegador, y partidas por WebRTC con el Chrome de la máquina, que se maneja con
       # Playwright (dependencia de desarrollo)
@@ -181,3 +191,25 @@ jobs:
       # Recast nativo da lo mismo que el WASM del paquete instalado (avisa si se actualizó sin traer su C++)
       - run: node ../tools/rust/escenaRecast.mjs carguero
       - run: ./target/release/cocora-recast-paridad cocora-recast-paridad/escenas/carguero.bin.gz
+
+  # El ejecutable que se juega es el de Windows: lo que toca el sistema (red, archivos, procesos) se prueba también allí
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --omit=dev --ignore-scripts
+      - run: cargo build --release --locked -p cocora-server -p cocora-sala --manifest-path rust/Cargo.toml
+      - run: cargo test --locked -p cocora-server -p cocora-sala --manifest-path rust/Cargo.toml
+      - run: node --test test/rustServidor.test.js test/rustServidorHttp.test.js test/rustServidorRegistro.test.js test/rustServidorAdmin.test.js test/rustServidorEntorno.test.js
+      - run: node --test test/serverProcess.test.js test/desktopServer.test.js test/arrancarRust.test.js
+      - run: node --test test/rustServidorPartidas.test.js

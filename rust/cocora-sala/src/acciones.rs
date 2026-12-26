@@ -766,6 +766,9 @@ impl Sala {
         if self.fase == Fase::Sala || p.es_bot || p.mirando {
             return;
         }
+        if self.campo_de_pruebas && self.fase == Fase::Jugando {
+            return self.a_la_sala(true); // salir es cerrarlo
+        }
         p.se_fue = true;
         if self.fase == Fase::Jugando {
             if p.vivo {

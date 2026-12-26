@@ -190,6 +190,17 @@ pub fn construir(
     e
 }
 
+/// Las estructuras del campo de pruebas: las `fijas` de sus pisos y las casas del barrio.
+pub(crate) fn construir_plano(ctx: &mut Contexto, fijas: Vec<EraFija>) -> Estructuras {
+    let mut e = Estructuras {
+        fixed_era: Some(fijas),
+        ..Estructuras::default()
+    };
+    epoca::colocar(ctx, &mut e);
+    casas::colocar(ctx, &mut e);
+    e
+}
+
 /// Pasada final: roca de acantilado donde la pendiente pasa de 0,68 (salvo en las cuevas) y `surfaceHeights` con la
 /// altura redondeada de cada celda, ya con todas las nivelaciones.
 fn acantilados(ctx: &mut Contexto) {

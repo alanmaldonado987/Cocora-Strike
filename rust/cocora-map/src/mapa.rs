@@ -2,17 +2,21 @@
 //! `shared/mapGen.js`), con sus datos y las consultas que agrega `assembleMap`. `huella` da el hash del mapa entero,
 //! el mismo que `hashMapa` de `tools/rust/huellaValle.mjs`. Pruebas: `tests/mapa_paridad.rs`.
 
-use crate::consultas::{bandera as flag, hash_mapa, hx, ConsultasMapa};
+use crate::consultas::{
+    bandera as flag, bloque_del_valle, en_agua_del_valle, hash_mapa, hx, ConsultasMapa,
+};
 use crate::contexto::Contexto;
 use crate::espacial::{Forma, IndiceColisiones, RejillaExclusion};
 use crate::estructuras::{self, altura_suelo, Estructuras};
 use crate::huella::{AHuella, Valor};
+use crate::plano::{self, pisos, SEMILLA_PLANO};
 use crate::props::{self, Props};
 use crate::rio::river_center_x;
 use crate::terreno::senderos;
 use crate::valle_datos::{
-    Poi, BODEGA_RIO, BRIDGE_Z_COORDS, CASERIO_ESTE, FINCA_OCASO, FINCA_PALMA, FORD_Z_COORDS,
-    LUMBER_CAMP, MIRADOR, MOUNTAIN_PEAKS, MOUNTAIN_RUINS, PUESTO_NORTE, PUESTO_SUR, SALENTO,
+    Poi, BLOCK_AIR, BODEGA_RIO, BRIDGE_Z_COORDS, CASERIO_ESTE, FINCA_OCASO, FINCA_PALMA,
+    FORD_Z_COORDS, LUMBER_CAMP, MIRADOR, MOUNTAIN_PEAKS, MOUNTAIN_RUINS, PUESTO_NORTE, PUESTO_SUR,
+    SALENTO,
 };
 use cocora_math::{js, Mulberry32};
 use std::collections::BTreeMap;
@@ -82,8 +86,16 @@ pub struct Mapa {
 }
 
 impl Mapa {
-    /// `generateMap(seed, 'cocora')`.
+    /// `generateMap(seed, 'cocora')`: el Valle o, con `FLAT_TEST_MAP_SEED`, el campo de pruebas.
     pub fn generar(seed: f64) -> Mapa {
+        if seed == SEMILLA_PLANO {
+            let (ctx, estructuras) = plano::construir(seed);
+            return Mapa {
+                ctx,
+                estructuras,
+                props: Props::default(),
+            };
+        }
         let mut ctx = Contexto::nuevo(seed, false);
         let estructuras = estructuras::construir(&mut ctx, &mut |_, _, _| {});
         let props = props::construir(&mut ctx, &estructuras);
@@ -104,20 +116,23 @@ impl Mapa {
                 .filter(|(k, _)| DE_ESTRUCTURAS.contains(k))
                 .map(|(k, v)| (k.to_string(), v))
                 .collect();
-        let landmarks = LANDMARKS
-            .iter()
-            .map(|p| {
-                Valor::objeto([
-                    ("name", t(p.name)),
-                    ("x", n(p.x)),
-                    ("z", n(p.z)),
-                    ("radius", n(p.radius)),
-                ])
-            })
-            .collect();
-        let peaks = MOUNTAIN_PEAKS
-            .iter()
-            .map(|p| {
+        let lugar = |nombre: &str, x: f64, z: f64, radio: f64| {
+            Valor::objeto([
+                ("name", t(nombre)),
+                ("x", n(x)),
+                ("z", n(z)),
+                ("radius", n(radio)),
+            ])
+        };
+        let (mut peaks, mut trails, mut crossings) = (Vec::new(), Vec::new(), Vec::new());
+        let landmarks = if self.ctx.plano {
+            out.push(("kind".to_string(), t("flat")));
+            pisos()
+                .iter()
+                .map(|p| lugar(p.nombre, p.x, p.z, p.radio))
+                .collect()
+        } else {
+            peaks.extend(MOUNTAIN_PEAKS.iter().map(|p| {
                 Valor::objeto([
                     ("name", t(p.name)),
                     ("x", n(p.x)),
@@ -125,16 +140,18 @@ impl Mapa {
                     ("radius", n(p.radius)),
                     ("addHeight", n(p.add_height)),
                 ])
-            })
-            .collect();
-        let cruce = |tipo: &str, z: f64| {
-            Valor::objeto([("type", t(tipo)), ("x", n(river_center_x(z))), ("z", n(z))])
+            }));
+            trails.extend(senderos().iter().map(|s| Valor::numeros(s)));
+            let cruce = |tipo: &str, z: f64| {
+                Valor::objeto([("type", t(tipo)), ("x", n(river_center_x(z))), ("z", n(z))])
+            };
+            crossings.extend(BRIDGE_Z_COORDS.iter().map(|&z| cruce("bridge", z)));
+            crossings.extend(FORD_Z_COORDS.iter().map(|&z| cruce("ford", z)));
+            LANDMARKS
+                .iter()
+                .map(|p| lugar(p.name, p.x, p.z, p.radius))
+                .collect()
         };
-        let crossings = BRIDGE_Z_COORDS
-            .iter()
-            .map(|&z| cruce("bridge", z))
-            .chain(FORD_Z_COORDS.iter().map(|&z| cruce("ford", z)))
-            .collect();
         let interior = INTERIOR_ITEMS
             .iter()
             .map(|k| (k.to_string(), Valor::Arreglo(Vec::new())))
@@ -144,10 +161,7 @@ impl Mapa {
             ("mapId".to_string(), t("cocora")),
             ("landmarks".to_string(), Valor::Arreglo(landmarks)),
             ("mountainPeaks".to_string(), Valor::Arreglo(peaks)),
-            (
-                "trailSegments".to_string(),
-                Valor::Arreglo(senderos().iter().map(|s| Valor::numeros(s)).collect()),
-            ),
+            ("trailSegments".to_string(), Valor::Arreglo(trails)),
             ("riverCrossings".to_string(), Valor::Arreglo(crossings)),
             ("buildings".to_string(), Valor::Arreglo(Vec::new())),
             ("ruinedHouses".to_string(), Valor::Arreglo(Vec::new())),
@@ -219,7 +233,7 @@ impl Mapa {
             let (x, y, z) = if t < 0.45 {
                 let (cx, cz, max_y) = al_azar(self, u(0.0, 1.0));
                 (cx + u(-2.0, 2.0), max_y + u(-1.5, 0.5), cz + u(-2.0, 2.0))
-            } else if t < 0.6 {
+            } else if t < 0.6 && !self.props.stealth_bushes.is_empty() {
                 let lista = &self.props.stealth_bushes;
                 let b = lista[js::floor(u(0.0, 1.0) * lista.len() as f64) as usize];
                 (b.x + u(-1.6, 1.6), b.y + u(-0.5, 1.0), b.z + u(-1.6, 1.6))
@@ -270,5 +284,19 @@ impl ConsultasMapa for Mapa {
 
     fn terreno(&self, wx: f64, wz: f64) -> f64 {
         self.ctx.altura(wx, wz)
+    }
+
+    /// `isInWater`: el campo de pruebas no tiene agua.
+    fn en_agua(&self, wx: f64, wy: f64, wz: f64) -> bool {
+        !self.ctx.plano && en_agua_del_valle(wx, wy, wz)
+    }
+
+    /// `getBlock`: en el campo de pruebas todo es aire.
+    fn bloque(&self, gx: f64, gy: f64, gz: f64) -> u8 {
+        if self.ctx.plano {
+            BLOCK_AIR
+        } else {
+            bloque_del_valle(gx, gy, gz)
+        }
     }
 }

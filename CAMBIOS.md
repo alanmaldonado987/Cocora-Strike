@@ -1276,6 +1276,20 @@ El estado del mundo y los pasos del jugador pueden ir por UDP, para que un paque
 
 Archivos nuevos: `rust/cocora-server/src/{canal,paquete,entregas}.rs`, `client/js/net/{channelPackets,rtcChannel,worldChannel}.js` y `tools/rust/{medirCanal,redMalaUdp,vectoresCanal}.mjs`. Pruebas nuevas: `rustCanal`, `channelPackets`, `worldChannel` y `redMalaUdp`.
 
+## 65. Migración del servidor a Rust: fase 5a
+
+El servidor de Rust ya hace todo lo que hace el de Node, y el programa de escritorio para alojar partidas lo usa por dentro. `npm start` sigue en Node: cambiarlo espera la sesión con personas ([docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md)). Detalle y medidas en [docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 5a».
+
+- **Campo de pruebas en Rust,** igual al de Node en cada tick, con toda su consola.
+- **`npm run start:rust`** compila si hace falta y arranca. `npm run start:node` es el `npm start` de hoy.
+- **El `.env`** se lee igual en los dos servidores.
+- **Programa de escritorio (`npm run servidor`):** mismo panel, con el servidor de Rust. El registro de errores y las grabaciones quedan en la carpeta de datos del programa. Al cerrarlo a mitad de partida, la grabación queda completa.
+- **Para empaquetarlo hace falta Rust:** `npm run dist:servidor` compila el servidor antes. La primera vez que se abra a la red, Windows preguntará por `cocora-server`.
+- **CI:** las pruebas del servidor de Rust corren también en Windows.
+- **`server/`, `client/` y `shared/` no cambiaron.**
+
+Archivos nuevos: `rust/cocora-map/src/plano.rs`, `rust/cocora-sala/src/campo.rs`, `rust/cocora-server/src/{entorno,estado}.rs`, `desktop/server/serverProcess.js`, `tools/rust/{arrancar,vectoresEntorno,vectoresPlano}.mjs` y `test/helpers/campoScripts.mjs`. Pruebas nuevas: `salaRustCampo`, `rustServidorEntorno`, `serverProcess` y `arrancarRust`.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.
@@ -1295,7 +1309,7 @@ Por decidir:
 
 Por hacer:
 
-- Sesión en la LAN ([docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md)) para cerrar las fases 1 a 4 de la migración a Rust (secciones 46, 47, 56, 63 y 64; las grabaciones ya son versión 5). Antes de ella solo se probó con clientes automáticos: faltan personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas.
+- Sesión en la LAN ([docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md)) para cerrar las fases 1 a 4 de la migración a Rust (secciones 46, 47, 56, 63 y 64, y con ella empieza la 5b; las grabaciones ya son versión 5). Antes de ella solo se probó con clientes automáticos: faltan personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas.
 - La zona no empieza si el juego de alguien se congela en el aire y deja de mandar mensajes: espera a que todos aterricen (`server/room/storm.js`). Al corregirlo, llevarlo también a `rust/cocora-sala/src/tormenta.rs`.
 - Con `?simwasm`, un paso de cada subida a un vehículo lo da JavaScript: la copia del vehículo que usa la re-simulación (`_vehSnapRow` en `client/js/net/prediction.js`) empieza vacía, sin `wheelSpin`, y ese giro queda en NaN. No se nota en el juego.
 - Un carro que pega contra el borde de la orilla del río del Malecón sale lanzado hasta 17 m hacia arriba (física del vehículo en `shared/`, con puerto en Rust).
@@ -1307,7 +1321,8 @@ Por hacer:
 - En una segunda Práctica en la misma sala, los carros de la consola desaparecen antes de llegar al tope de 10: la lista `devVehicles` (`server/room/vehicles.js`) no se vacía entre partidas. Al corregirlo, llevarlo también a `rust/cocora-sala/src/practica.rs`.
 - En el panel de administración de Node, una red sin número en `ADMIN_ALLOWED_IPS` (`10.0.0.0/`) deja entrar a cualquiera con la contraseña: `ipAllowed` (`server/adminWeb.js`) la lee como `/0`. En Rust no deja entrar a nadie.
 - Con `TRUST_PROXY=1`, los dos servidores creen en la primera dirección de `X-Forwarded-For`. Si el proxy la agrega al final en vez de reemplazar la cabecera, quien se conecta puede inventar la suya y saltarse `ADMIN_ALLOWED_IPS` y el bloqueo por intentos.
-- El servidor de Rust no lee el archivo `.env` (Node sí): decidirlo en la fase 5.
+- Dos rarezas de Node al leer el `.env`, que Rust copia: si el archivo empieza con BOM (Bloc de notas, «UTF-8 con BOM»), la primera línea no cuenta; y una variable con solo espacios (`X=   `) toma como valor la línea siguiente. Se evitan empezando el archivo con un comentario y dejando `X=` sin espacios.
+- En la consola del campo de pruebas, `vehiculo constructor` o `vehiculo __proto__` pasan la revisión de Node (`server/room/testField.js` mira si el nombre existe en el objeto, y esos los heredan todos).
 - Los demás edificios del modelo (restaurantes, comercios y bodegas del Norte y el Central) chocan con cuadrados sin girar: se choca con el aire en sus esquinas y en las terrazas. El recorte de la sección 49 solo quita el lado que tocaba el pabellón.
 - Prueba «por defecto la ronda empieza saltando del avión» (`teamMode`): falla cerca de 1 de cada 60, porque mira a los 45 s y a veces la ronda ya terminó y la siguiente empezó en el avión. Mirar solo la primera ronda.
 - Huecos en la piel: ya no queda ningún personaje que deje ver el fondo (sección «Personajes sin huecos en la piel»). Falta mirarlo jugando. Queda por decidir la tela de dentro que se ve en los de dos caras: en la falda de maga y el vestido de la novia sale como manchas oscuras. Para un cuerpo nuevo: probar primero `node tools/close_skin_seams.mjs <id>` y mirar `skinStretch`; si estira demasiado, añadirlo a `OPEN_SEAMS` y correr `node tools/ajustes_skins_p2.mjs <id>`.

@@ -102,7 +102,7 @@ const CAMPOS_VUELO = Object.freeze([
 /** VEHICLE_TYPES como arreglo de `TipoVehiculo` (`cocora-sim/src/vehiculo.rs`), en su orden. */
 function tiposVehiculo() {
   const tipos = Object.entries(VEHICLE_TYPES).map(([id, t]) => {
-    const c = [`id: ${texto(id)}`];
+    const c = [`id: ${texto(id)}`, `name: ${texto(t.name)}`];
     for (const k of CAMPOS_TIPO) c.push(`${modulo(k)}: ${num(id, k, t[k])}`);
     c.push(`max_hp: ${t.maxHp === null ? 'None' : `Some(${num(id, 'maxHp', t.maxHp)})`}`);
     c.push(`seats: &[${t.seats.map((s) => asiento(id, s)).join(', ')}]`);

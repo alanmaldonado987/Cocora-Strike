@@ -50,10 +50,6 @@ pub fn limpiar_mapa(id: &str) -> &'static str {
 }
 
 /// ¿Este mapa se juega aquí? El Valle, el Gran Malecón y los escenarios pequeños; los sectores sueltos del Malecón, no.
-fn se_arma(mapa: &str) -> bool {
-    matches!(mapa, "cocora" | "malecon_rio") || IdEscenario::desde(mapa).is_some()
-}
-
 impl Sala {
     /// `isHost(socketId)`
     pub fn es_anfitrion(&self, id: &str) -> bool {
@@ -505,7 +501,7 @@ impl Sala {
 
     /// `endMatchIfNoHumans()`
     pub(crate) fn terminar_sin_personas(&mut self) {
-        if self.fase != Fase::Jugando {
+        if self.fase != Fase::Jugando || self.campo_de_pruebas {
             return;
         }
         let Some(partida) = &self.partida else {
@@ -544,29 +540,9 @@ impl Sala {
         }
     }
 
-    /// El mapa y la semilla de la próxima partida, para que la red los arme antes, con su malla: el elegido en la sala o,
-    /// si ese no se juega aquí, el de Resurgimiento.
+    /// El mapa y la semilla de la próxima partida, para que la red los arme antes, con su malla.
     pub fn proximo_mapa(&self) -> (&'static str, f64) {
-        let elegido = self.mapa_elegido();
-        let juega = if se_arma(elegido) {
-            elegido
-        } else {
-            self.config_resurgimiento.map_id
-        };
-        (juega, self.semilla_siguiente)
-    }
-
-    /// ¿Esta sala sabe jugar lo que se pide en `start_game`? todo menos el campo de pruebas, que sigue
-    /// en Node.
-    pub fn se_juega(&self, opciones: &Value) -> bool {
-        let pide = |k: &str| opciones[k] == true;
-        if pide("testField") {
-            return false;
-        }
-        if pide("resurgence") || pide("gunGame") {
-            return true;
-        }
-        se_arma(self.mapa_pedido(opciones))
+        (self.mapa_elegido(), self.semilla_siguiente)
     }
 
     /// `startGame(opts)`
@@ -574,11 +550,11 @@ impl Sala {
         if self.fase == Fase::Jugando {
             return Ok(());
         }
-        if !self.se_juega(opciones) {
-            let motivo = "el campo de pruebas o ese mapa";
-            return Err(NoEntra(motivo.into()));
-        }
         self.elegir_cielo(opciones);
+        if opciones["testField"] == true {
+            self.abrir_campo()?;
+            return Ok(());
+        }
         for p in self.jugadores.values_mut() {
             p.gesto = Gesto::default(); // los bailes de la sala no siguen en la partida
         }
@@ -603,10 +579,16 @@ impl Sala {
 
     /// `beginMatchMap()`
     pub(crate) fn armar_mapa(&mut self) -> Result<(), NoEntra> {
+        self.armar_este_mapa(self.mapa_siguiente)
+    }
+
+    /// `beginMatchMap({ mapId })`
+    pub(crate) fn armar_este_mapa(&mut self, id: &'static str) -> Result<(), NoEntra> {
         self.fase = Fase::Jugando;
         self.dano_tormenta = 0.0;
+        let anterior = (self.map_id, self.seed);
         self.seed = self.semilla_siguiente;
-        self.map_id = self.mapa_siguiente;
+        self.map_id = id;
         let mapa = (self.map_id, self.seed);
         let listo = self.campo_listo.take().filter(|(de, _)| *de == mapa);
         let campo = match listo {
@@ -616,8 +598,9 @@ impl Sala {
         let campo = campo.ok_or_else(|| NoEntra(format!("el mapa {}", self.map_id)))?;
         self.plano = Plano::de(&campo.mapa);
         self.campo = Some(campo);
-        self.navegacion = None;
-        self.multitud = None;
+        if mapa != anterior {
+            self.navegacion = None; // la del campo de pruebas sirve al rehacerlo
+        }
         self.avion = None;
         self.fauna.clear();
         self.vehiculos.clear();

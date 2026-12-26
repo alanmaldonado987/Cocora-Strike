@@ -1,7 +1,6 @@
 //! `placeDestructibleHouses` (`shared/map/destructibleHouses.js`): casas destructibles junto a sus POIs, partidas en
 //! fragmentos con su colisión, con sus puertas, vidrios y contraventanas y el botín de adentro.
 
-use super::epoca::poi;
 use super::Estructuras;
 use crate::ayudantes::{
     colocar_proxy, cuartos, girar_cuartos, rango_alturas_huella, restar_caja, Lcg,
@@ -379,8 +378,10 @@ pub(super) fn colocar(ctx: &mut Contexto, e: &mut Estructuras) {
     };
     for i in 0..total {
         let (type_key, tipo) = (&tipos[i % tipos.len()].0, &tipos[i % tipos.len()].1);
-        let (Some(poi), Some(proxy)) = (poi(HOUSE_POIS[i % HOUSE_POIS.len()]), d.modelo(type_key))
-        else {
+        let (Some(poi), Some(proxy)) = (
+            ctx.poi(HOUSE_POIS[i % HOUSE_POIS.len()]),
+            d.modelo(type_key),
+        ) else {
             continue;
         };
         let rejilla = Rejilla::de(&tipo.dims);

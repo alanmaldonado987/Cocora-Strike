@@ -63,11 +63,7 @@ pub trait ConsultasMapa {
 
     /// `isInWater`: el río del Valle, también en los escenarios (su suelo queda por encima o lejos de él).
     fn en_agua(&self, wx: f64, wy: f64, wz: f64) -> bool {
-        if wy > WATER_LEVEL + 0.3 {
-            return false;
-        }
-        let wp = water_profile_at(wx, wz);
-        wp.active && wp.dist_from_edge < -0.12
+        en_agua_del_valle(wx, wy, wz)
     }
 
     /// `isConcealedInBush`.
@@ -84,12 +80,7 @@ pub trait ConsultasMapa {
 
     /// `getBlock`.
     fn bloque(&self, gx: f64, gy: f64, gz: f64) -> u8 {
-        let wp = water_profile_at(grid_to_world(gx), grid_to_world(gz));
-        if gy == 2.0 && wp.active && wp.dist_from_edge < 0.0 {
-            BLOCK_WATER
-        } else {
-            BLOCK_AIR
-        }
+        bloque_del_valle(gx, gy, gz)
     }
 
     /// `getTerrainNormalAt` de `createGroundQueries`, sobre `terreno()`.
@@ -114,6 +105,25 @@ pub trait ConsultasMapa {
         let hx = self.terreno(wx + d, wz) - self.terreno(wx - d, wz);
         let hz = self.terreno(wx, wz + d) - self.terreno(wx, wz - d);
         js::hypot(&[hx, hz]) / (2.0 * d)
+    }
+}
+
+/// `isInWater` con el río del Valle.
+pub(crate) fn en_agua_del_valle(wx: f64, wy: f64, wz: f64) -> bool {
+    if wy > WATER_LEVEL + 0.3 {
+        return false;
+    }
+    let wp = water_profile_at(wx, wz);
+    wp.active && wp.dist_from_edge < -0.12
+}
+
+/// `getBlock` con el río del Valle.
+pub(crate) fn bloque_del_valle(gx: f64, gy: f64, gz: f64) -> u8 {
+    let wp = water_profile_at(grid_to_world(gx), grid_to_world(gz));
+    if gy == 2.0 && wp.active && wp.dist_from_edge < 0.0 {
+        BLOCK_WATER
+    } else {
+        BLOCK_AIR
     }
 }
 

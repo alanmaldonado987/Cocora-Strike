@@ -133,6 +133,7 @@ impl Sala {
         for p in self.jugadores.values_mut() {
             p.drones = Some([0.0; 2]);
             p.dron = None;
+            p.dron_dicho = true;
         }
     }
 
@@ -146,9 +147,11 @@ impl Sala {
         let suyos = self.drones.values().filter(|d| d.dueno == id);
         let activos: Map<_, _> = suyos.map(|d| (d.tipo().id().into(), json!(d.id))).collect();
         let mut datos = json!({ "items": {}, "active": activos, "message": mensaje });
-        // Quien entra a mitad no tiene `droneItems` ni `droneControl`
+        // Quien entra a mitad no tiene `droneItems` ni `droneControl`, hasta que gana o usa uno
         if let Some([atlas, halcon]) = p.drones {
             datos["items"] = json!({ "atlas": atlas, "halcon": halcon });
+        }
+        if p.dron_dicho {
             datos["control"] = json!(p.dron);
         }
         self.emitir_a(&id, "drone_items", datos);
@@ -231,6 +234,7 @@ impl Sala {
         self.drones.insert(id_dron.clone(), d);
         let p = &mut self.jugadores[i];
         p.dron = Some(id_dron);
+        p.dron_dicho = true;
         p.cortar_gesto(); // manejar el dron corta el baile (y el pedido)
         let mensaje = match tipo {
             TipoDron::Atlas => ATLAS_EN_EL_AIRE,

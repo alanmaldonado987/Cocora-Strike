@@ -4,6 +4,7 @@
 use chrono::Local;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
+use std::io::{stderr, stdout, Write};
 use std::sync::{Mutex, PoisonError};
 
 /// `max`: líneas que se guardan.
@@ -31,13 +32,13 @@ impl Consola {
 
     /// `console.log`
     pub fn decir(&self, texto: &str) {
-        println!("{texto}");
+        writeln!(stdout(), "{texto}").ok(); // (falla si quien la leía ya se cerró: `println!` pararía la partida)
         self.guardar(texto);
     }
 
     /// `console.error`
     pub fn avisar(&self, texto: &str) {
-        eprintln!("{texto}");
+        writeln!(stderr(), "{texto}").ok();
         self.guardar(texto);
     }
 

@@ -8,6 +8,7 @@ use cocora_map::espacial::{IndiceColisiones, RejillaExclusion};
 use cocora_map::malecon::sur::levadizo::{Fase, MandoLevadizo};
 use cocora_map::malecon::unido::mapa::MapaUnido;
 use cocora_map::mapa::{Mapa, LANDMARKS};
+use cocora_map::plano::pisos;
 
 /// El mapa visto desde `shared/physics/`.
 pub trait MapaFisico {
@@ -17,6 +18,10 @@ pub trait MapaFisico {
     fn nivel_agua(&self) -> Option<f64>;
     /// `map.worldHalf` (`None` si el mapa no lo declara)
     fn medio_ancho(&self) -> Option<f64>;
+    /// ¿Tiene `map.riverCrossings`? Solo el Valle: los puentes y vados por donde se cruza el río.
+    fn hay_cruces(&self) -> bool {
+        false
+    }
     /// `map.colliders`
     fn colisiones(&mut self) -> &mut IndiceColisiones;
     /// `map.colliders`, solo para mirar
@@ -54,6 +59,9 @@ pub trait MapaFisico {
 impl MapaFisico for Mapa {
     fn map_id(&self) -> &str {
         "cocora"
+    }
+    fn hay_cruces(&self) -> bool {
+        !self.ctx.plano
     }
     fn colisionadores(&self) -> &IndiceColisiones {
         &self.ctx.colisiones
@@ -206,11 +214,10 @@ pub enum MapaJugable {
 }
 
 impl MapaJugable {
-    /// `generateMap(seed, mapId)`; `None` si `map_id` no es un mapa jugable o si es el campo de pruebas
-    /// (`FLAT_TEST_MAP_SEED`, `shared/map/flatMap.js`), que solo existe en Node.
+    /// `generateMap(seed, mapId)`; `None` si `map_id` no es un mapa jugable. `cocora` con `FLAT_TEST_MAP_SEED` es el
+    /// campo de pruebas.
     pub fn generar(map_id: &str, seed: f64) -> Option<MapaJugable> {
         Some(match map_id {
-            "cocora" if seed == crate::config_datos::FLAT_TEST_MAP_SEED => return None,
             "cocora" => MapaJugable::Valle(Box::new(Mapa::generar(seed))),
             "malecon_rio" => MapaJugable::Malecon(Box::new(MapaUnido::generar(seed))),
             _ => MapaJugable::Escenario(Box::new(Escenario::generar(
@@ -283,6 +290,7 @@ impl MapaJugable {
     /// vehículos: nadie los usa.
     pub fn lugares(&self) -> Vec<[f64; 2]> {
         match self {
+            MapaJugable::Valle(m) if m.ctx.plano => pisos().iter().map(|p| [p.x, p.z]).collect(),
             MapaJugable::Valle(_) => LANDMARKS.iter().map(|l| [l.x, l.z]).collect(),
             MapaJugable::Escenario(_) => Vec::new(),
             MapaJugable::Malecon(m) => m.lugares(),
@@ -354,6 +362,9 @@ impl MapaJugable {
 impl MapaFisico for MapaJugable {
     fn map_id(&self) -> &str {
         self.interno_ref().map_id()
+    }
+    fn hay_cruces(&self) -> bool {
+        self.interno_ref().hay_cruces()
     }
     fn colisionadores(&self) -> &IndiceColisiones {
         self.interno_ref().colisionadores()

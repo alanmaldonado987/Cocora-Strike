@@ -7,9 +7,11 @@
 
 use crate::ayudantes::cajas_orientadas;
 use crate::espacial::{IndiceColisiones, RejillaExclusion};
+use crate::estructuras::epoca::poi;
 use crate::huella::{AHuella, Valor};
+use crate::plano::poi_del_barrio;
 use crate::terreno::{senderos, Terreno};
-use crate::valle_datos::GRID_SIZE;
+use crate::valle_datos::{Poi, GRID_SIZE};
 use cocora_math::js;
 
 /// Un punto de `lootSpawns`.
@@ -72,6 +74,8 @@ pub struct Contexto {
     pub arbustos: RejillaExclusion,
     /// `wildlifeSpawns`.
     pub fauna: Vec<Fauna>,
+    /// El campo de pruebas (`plano.rs`): suelo plano que no se nivela, sin agua ni puntos de interés del Valle.
+    pub plano: bool,
     /// Traza de mutaciones, si se pidió.
     pub traza: Option<Vec<String>>,
 }
@@ -107,7 +111,34 @@ impl Contexto {
             botin: Vec::new(),
             arbustos: RejillaExclusion::nueva(6.0),
             fauna: Vec::new(),
+            plano: false,
             traza: con_traza.then(Vec::new),
+        }
+    }
+
+    /// El `ctx` del campo de pruebas (`buildFlatTestMapSteps`): todo a la altura `suelo`, sin senderos.
+    pub fn plano(seed: f64, suelo: f64) -> Contexto {
+        let g = GRID_SIZE as usize;
+        Contexto {
+            seed,
+            terreno: Terreno::plano(suelo),
+            surface_heights: vec![suelo as u8; g * g],
+            colisiones: IndiceColisiones::nuevo(10.0, 2.0),
+            exclusion: RejillaExclusion::nueva(8.0),
+            botin: Vec::new(),
+            arbustos: RejillaExclusion::nueva(6.0),
+            fauna: Vec::new(),
+            plano: true,
+            traza: None,
+        }
+    }
+
+    /// `ctx[poiKey]`: un punto de interés del Valle o, en el campo de pruebas, del barrio.
+    pub(crate) fn poi(&self, clave: &str) -> Option<Poi> {
+        if self.plano {
+            poi_del_barrio(clave)
+        } else {
+            poi(clave)
         }
     }
 
@@ -122,7 +153,7 @@ impl Contexto {
         self.terreno.altura(wx, wz)
     }
 
-    /// `levelRectPlatform`.
+    /// `levelRectPlatform` (en el campo de pruebas no hay nada que nivelar).
     #[allow(clippy::too_many_arguments)]
     pub fn nivelar(
         &mut self,
@@ -135,6 +166,9 @@ impl Contexto {
         raise_only: bool,
         surf_override: Option<u8>,
     ) {
+        if self.plano {
+            return;
+        }
         self.anotar(|| {
             let surf = surf_override.map_or(-1, i32::from);
             let nums = hexs(&[cx, cz, half_w, half_d, target_y, blend_margin]);

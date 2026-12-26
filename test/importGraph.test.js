@@ -1,6 +1,6 @@
 // test/importGraph.test.js
 // Guardia de la Fase 5 (modularización): cada import/export estático con ruta relativa o absoluta del servidor
-// ('/shared/...', '/Modelos%203D/...') debe resolver a un archivo existente y cada nombre importado debe estar
+// ('/shared/...') debe resolver a un archivo existente y cada nombre importado debe estar
 // exportado por el módulo destino. Así detectamos rutas rotas del cliente sin necesidad de abrir el navegador.
 
 import test from 'node:test';
@@ -27,7 +27,6 @@ function listJsFiles(dir, out = []) {
 // Traduce un especificador a ruta de disco (null = paquete npm o import map, no se valida aquí)
 function resolveSpecifier(fromFile, spec) {
   if (spec.startsWith('/shared/')) return path.join(ROOT, spec);
-  if (spec.startsWith('/Modelos%203D/')) return path.join(ROOT, 'Modelos 3D', spec.slice('/Modelos%203D/'.length));
   if (spec.startsWith('.')) return path.resolve(path.dirname(fromFile), spec);
   return null;
 }
@@ -60,7 +59,7 @@ function exportedNames(file, seen = new Set()) {
 }
 
 test('grafo de imports: todas las rutas locales existen y los nombres importados están exportados', () => {
-  const files = ['client', 'shared', 'test', 'Modelos 3D'].flatMap((d) => listJsFiles(path.join(ROOT, d)));
+  const files = ['client', 'shared', 'test'].flatMap((d) => listJsFiles(path.join(ROOT, d)));
   const problems = [];
   for (const file of files) {
     const src = stripComments(fs.readFileSync(file, 'utf8'));

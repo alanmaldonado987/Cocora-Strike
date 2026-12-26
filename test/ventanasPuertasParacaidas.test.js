@@ -298,7 +298,7 @@ test('Bloque 4 y 5: puertas en las fincas y prioridad [E] en puertas', async () 
 
 test('Texturas arquitectónicas con relieve de casas y selector de paracaídas en el lobby mantienen consolidación GPU', async () => {
   setupMockDom();
-  const { getColonialHouseMaterials, applyArchitecturalBoxUVs } = await import('../Modelos 3D/cocoraModels.js');
+  const { getColonialHouseMaterials, applyArchitecturalBoxUVs } = await import('../client/js/models/cocoraModels.js');
   const { consolidationKey } = await import('../client/js/world/materialConsolidation.js');
   const { createParachuteRig, createParachutePortraitModel, disposeParachuteRig } = await import(
     '../client/js/player/parachuteModel.js'

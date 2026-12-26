@@ -3,7 +3,7 @@
 // y la caché de materiales/geometrías compartidas (sharedMaterials/sharedGeometries) que disposeObjectTree respeta.
 
 import * as THREE from 'three';
-import { MODEL_TEX } from '/Modelos%203D/cocoraModels.js';
+import { MODEL_TEX } from '../models/cocoraModels.js';
 import { getSharedToonGradient } from '../player/avatar.js';
 import { usesCheapMaterials } from '../core/textureBudget.js';
 import {

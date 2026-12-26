@@ -38,9 +38,9 @@ Pasa estas preguntas, en orden:
 4. **¿Dónde corre?**
    - En `tools/` o `test/`: basta instalarla con `-D`.
    - En el servidor: es una crate, en el `Cargo.toml` de la que la usa.
-   - En `client/`: no hay empaquetador. Hay que servirla desde `rust/cocora-server/src/archivos.rs` (y en `extraResources` de `electron-builder.servidor.json`) y agregarla al import map de `client/index.html`. Debe traer una versión ESM lista para el navegador.
+   - En `client/`: no hay empaquetador. Hay que servirla desde `rust/cocora-server/src/archivos.rs` y agregarla al import map de `client/index.html`. Debe traer una versión ESM lista para el navegador.
    - En `shared/`: corre en los dos lados y debe ser **determinista**, sin `Math.random`, sin trigonometría nativa y sin depender del motor. Casi siempre la respuesta es no; si es sí, pide revisión.
-5. **¿Afecta a Electron?** Revisa `electron-builder.*.json` si el paquete tiene binarios nativos.
+5. **¿Afecta a Electron?** Revisa `electron-builder.cliente.json` si el paquete tiene binarios nativos.
 
 ## Al agregarla o actualizarla
 

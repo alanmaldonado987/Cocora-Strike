@@ -20,7 +20,7 @@ use tokio::sync::OnceCell;
 
 /// `RECHECK_UNWATCHED_MS`: cada cuánto se vuelve a mirar, como mucho, si algo cambió.
 const CADA_REVISION: Duration = Duration::from_millis(1500);
-/// `encodeURI` de una carpeta: de las que se sirven, solo una tiene espacios.
+/// `encodeURI` de una carpeta: hoy ninguna de las que se sirven tiene espacios.
 const EN_DIRECCION: &AsciiSet = &CONTROLS.add(b' ');
 
 static IMPORTMAP: LazyLock<Regex> =

@@ -2,13 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { DEFAULT_MAP_SEED, generateCocoraMap } from '../shared/mapData.js';
-import { buildAC130Transport } from '../Modelos 3D/ac130Transport.js';
-import { buildCH47Transport } from '../Modelos 3D/ch47Transport.js';
-import { buildAH64ApacheWreckSite } from '../Modelos 3D/ah64Wreck.js';
+import { buildAC130Transport } from '../client/js/models/ac130Transport.js';
+import { buildCH47Transport } from '../client/js/models/ch47Transport.js';
+import { buildAH64ApacheWreckSite } from '../client/js/models/ah64Wreck.js';
 import {
   isSharedAircraftGeometry,
   isSharedAircraftMaterial
-} from '../Modelos 3D/avionesShared.js';
+} from '../client/js/models/avionesShared.js';
 
 function assertValidAircraftHierarchy(root, label) {
   let meshCount = 0;

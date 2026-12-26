@@ -10,7 +10,7 @@ import { dcos, dsin } from '../detMath.js';
 
 /**
  * Puntos del contorno (convexo) del canto rodado del cauce con escala 1 (createRiverCobblePrototypeGeo de
- * Modelos 3D/cocoraModels.js: base en y=0, 0.68 m de alto). Medidos en el cliente.
+ * client/js/models/cocoraModels.js: base en y=0, 0.68 m de alto). Medidos en el cliente.
  */
 export const COBBLE_HULL = [
   [-0.119, 0.679, -0.18], [-0.114, 0.652, 0.076], [0.287, 0.563, 0.3], [-0.33, 0.627, -0.041], [0.248, 0.606, -0.123],

@@ -5,7 +5,7 @@ import {
   createArmasV1WeaponMesh,
   isSharedArmasV1Geometry,
   isSharedArmasV1Material
-} from '../Modelos 3D/armasV1.js';
+} from '../client/js/models/armasV1.js';
 
 test('Armas v1: catálogo completo de 7 armas de fuego configurado en slots y botín', () => {
   assert.deepEqual(WEAPON_SLOTS, [

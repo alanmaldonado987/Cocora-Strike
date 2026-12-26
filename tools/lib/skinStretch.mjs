@@ -24,7 +24,7 @@ const POSES = [
   { name: 'arrastrarse', warm: 0.6, len: 1.2, mode: 'prone_crawl', speed: 1.1 },
   { name: 'nadar', warm: 0.6, len: 1.4, mode: 'swim', state: 'swimming', speed: 3 },
   { name: 'saltar', warm: 0.1, len: 0.8, mode: 'jump' },
-  // Obstáculos y abatido: eran los estados que más estiraban la piel y no se medían (AUDITORIA_INDIVIDUAL_SKINS.md)
+  // Obstáculos y abatido: eran los estados que más estiraban la piel y no se medían (docs/personajes/AUDITORIA_INDIVIDUAL_SKINS.md)
   { name: 'vault', warm: 0, len: 0.9, mode: 'vault', speed: 3 },
   { name: 'trepar', warm: 0, len: 1.2, mode: 'vault_climb', speed: 2 },
   { name: 'abatido', warm: 0.6, len: 1.2, mode: 'prone_crawl', speed: 1.1, downed: true },

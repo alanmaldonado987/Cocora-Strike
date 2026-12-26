@@ -1,17 +1,17 @@
-# Ejecutables de escritorio y servidor web
+# Apps de escritorio y servidor web
 
 Cocora Strike se reparte en dos programas que se ejecutan por separado:
 
 | Programa | Qué es | Desde el código | Instalador |
 | --- | --- | --- | --- |
-| **Cocora Strike Servidor** | Servidor dedicado con un panel: encender, apagar, puerto, acceso, dirección pública, proxy, jugadores conectados y registro | `npm run servidor` | `npm run dist:servidor` → `dist/servidor/CocoraStrike-Servidor-Setup-<versión>.exe` |
+| **Cocora Strike Servidor** | Servidor dedicado con un panel: encender, apagar, puerto, acceso, dirección pública, proxy, jugadores conectados y registro | `npm run servidor` | No tiene: corre desde el código |
 | **Cocora Strike** (cliente) | Solo el juego. Al abrir busca un servidor en este equipo (`localhost:3000`); si no hay, pide la IP, el nombre o la URL y el puerto (red local, Internet, proxy o túnel) | `npm run cliente` | `npm run dist:cliente` → `dist/cliente/CocoraStrike-Setup-<versión>.exe` |
 
-`npm run dist:win` genera los dos. El cliente carga el juego desde el servidor al que se conecta, así que siempre van
+`npm run dist:win` hace lo mismo que `dist:cliente`. El cliente carga el juego desde el servidor al que se conecta, así que siempre van
 en la misma versión. También se puede jugar desde un navegador en `http://IP:puerto`.
 
-El servidor que corre por dentro es el de Rust. `npm run dist:servidor` lo compila solo; antes de `npm run servidor` hay que
-correr `npm run compilar:servidor`.
+El servidor que corre por dentro es el de Rust, y Electron no lo empaqueta ni lo compila: antes de `npm run servidor` hay que
+correr `npm run compilar:servidor`. Sin panel de escritorio, basta `npm start`.
 
 La primera vez que se abre a la red, Windows pregunta si deja pasar a `cocora-server`: es otro programa para el firewall, y el
 permiso de la versión anterior no le sirve.
@@ -40,8 +40,7 @@ Detrás de nginx/Caddy/Cloudflare Tunnel: `TRUST_PROXY=1`, `HOST=127.0.0.1` si e
   grabación y se cierra. Si el programa se cae, el servidor se cierra solo.
 - `desktop/client/`: proceso principal del cliente, pantalla de conexión y preload (`window.cocoraDesktop`).
 - `desktop/common/`: ajustes del cliente y del servidor, dirección del servidor e identidad de cada app.
-- `electron-builder.servidor.json` / `electron-builder.cliente.json`: empaquetado de cada uno. Una librería nueva que sirva
-  `rust/cocora-server/src/archivos.rs` va también en `extraResources` (lo revisa `test/desktopServer.test.js`).
+- `electron-builder.cliente.json`: empaquetado del cliente, el único que se empaqueta.
 
 Datos de cada app: `%APPDATA%/Cocora Strike/` (ajustes del cliente) y `%APPDATA%/Cocora Strike Servidor/`
 (`server-settings.json`, `server.log`, `logs/` con los errores y, con `COCORA_GRABAR=1`, `recordings/`).

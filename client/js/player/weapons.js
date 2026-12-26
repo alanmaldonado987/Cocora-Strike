@@ -4,7 +4,7 @@
 // Los métodos se mezclan en LocalPlayerController.prototype.
 
 import * as THREE from 'three';
-import { createArmasV1WeaponMesh } from '/Modelos%203D/armasV1.js';
+import { createArmasV1WeaponMesh } from '../models/armasV1.js';
 import { DEFAULT_WEAPON_SKINS, WEAPON_VARIANTS, getWeaponVariant } from '/shared/weaponVariants.js';
 import { createWeaponVariantMesh } from './weaponVariants.js';
 import {

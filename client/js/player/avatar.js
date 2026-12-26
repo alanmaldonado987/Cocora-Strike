@@ -4,8 +4,8 @@
 // La pose por fotograma (animate) vive en ./animation.js.
 
 import * as THREE from 'three';
-import { isSharedArmasV1Geometry } from '/Modelos%203D/armasV1.js';
-import { buildExternalCharacterRig } from '/Modelos%203D/cocoraModels.js';
+import { isSharedArmasV1Geometry } from '../models/armasV1.js';
+import { buildExternalCharacterRig } from '../models/cocoraModels.js';
 import { isSharedCocoraResource } from '../world/cocoraAssets.js';
 import { createParachuteRig, disposeParachuteRig } from './parachuteModel.js';
 import {

@@ -110,7 +110,7 @@ describe('servidor de Rust para el programa de escritorio', { skip: serverBinary
       const { server, url } = await launch({ root });
       try {
         await until('estar en línea', () => fetch(`${url}/health`).then((r) => r.ok, () => false));
-        for (const file of ['/', '/js/main.js', '/shared/config.js', '/vendor/three/three.module.js', '/Modelos%203D/armasV1.js']) {
+        for (const file of ['/', '/js/main.js', '/shared/config.js', '/vendor/three/three.module.js', '/js/models/armasV1.js']) {
           const res = await fetch(url + file);
           await res.arrayBuffer();
           assert.equal(res.status, 200, file);

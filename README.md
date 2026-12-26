@@ -26,7 +26,7 @@ Battle Royale multijugador en 3D con estética **Low-Poly Estilizada y Orgánica
 - **Node.js 18.14 o superior** (recomendado 22 o 24 LTS) y npm.
 - **[Rust](https://rustup.rs)** (estable), para el servidor. En Windows pide las «Herramientas de compilación de Visual Studio»
   con el desarrollo para escritorio con C++. Quien solo juega no necesita nada de esto: entra con el navegador.
-- Para generar los ejecutables: **Windows 10/11 x64** e Internet la primera vez (electron-builder descarga Electron y NSIS).
+- Para generar el ejecutable del cliente: **Windows 10/11 x64** e Internet la primera vez (electron-builder descarga Electron y NSIS).
 
 ## Instalación
 
@@ -61,14 +61,12 @@ nada, menos de un segundo. La primera vez, Windows pregunta si deja que `cocora-
 
 Node.js solo se usa para las herramientas, las pruebas y para arrancar el servidor con `npm start`.
 
-**Con los ejecutables de escritorio** (ver [Compilar los ejecutables](#compilar-los-ejecutables-de-windows)):
+**Con las apps de escritorio**:
 
-- **Cocora Strike Servidor**: abre un panel para iniciar/detener el servidor, cambiar puerto y acceso (red local e
+- **Cocora Strike Servidor** (`npm run servidor`, desde el código; antes, `npm run compilar:servidor`): abre un panel para iniciar/detener el servidor, cambiar puerto y acceso (red local e
   Internet, o solo este equipo), poner la dirección pública o del proxy, ver jugadores conectados y el registro. Muestra
   las direcciones (IP y puerto) que hay que dar a los demás.
-- **Cocora Strike** (cliente): si hay un servidor en este equipo entra directo; si no, pide IP, nombre o URL y puerto.
-
-Desde el código, sin empaquetar: `npm run servidor` y `npm run cliente`.
+- **Cocora Strike** (cliente; `npm run cliente` o [su instalador](#compilar-el-cliente-de-windows)): si hay un servidor en este equipo entra directo; si no, pide IP, nombre o URL y puerto.
 
 Los demás jugadores de la red entran con el cliente o con el navegador en `http://IP-del-anfitrión:3000` (ver
 [Cómo jugar en red local](#cómo-jugar-en-red-local-wi-fi--lan-con-amigos)). Para que entren desde Internet sin VPS,
@@ -168,25 +166,23 @@ los cambios solo se aceptan en JSON.
 
 ---
 
-## Compilar los ejecutables de Windows
+## Compilar el cliente de Windows
 
-El cliente es JavaScript que se sirve tal cual. El programa del servidor lleva el servidor en Rust, que se compila al
-empaquetar (pide [Rust](https://rustup.rs)); electron-builder arma los **instaladores de escritorio**:
+electron-builder arma solo el **instalador del cliente**, y no necesita Rust. El servidor no se empaqueta: es el ejecutable
+de `rust/cocora-server`, que `npm start` compila y arranca.
 
 ```bash
 npm run check           # antes: lint + tipos + pruebas
-npm run dist:win        # los dos instaladores
-npm run dist:servidor   # solo el servidor
-npm run dist:cliente    # solo el cliente
+npm run dist:win        # instalador del cliente
+npm run dist:portable   # un solo .exe, sin instalar
 ```
 
 | Salida | Contenido |
 | --- | --- |
-| `dist/servidor/CocoraStrike-Servidor-Setup-<versión>.exe` | Instalador del servidor (~265 MB: juego, modelos y servidor) |
 | `dist/cliente/CocoraStrike-Setup-<versión>.exe` | Instalador del cliente (~120 MB, casi todo el motor de Electron; el juego lo descarga del servidor) |
-| `dist/*/win-unpacked/` | El programa sin instalar, para probarlo directamente |
+| `dist/cliente/win-unpacked/` | El programa sin instalar, para probarlo directamente |
 
-La versión sale de `"version"` en `package.json`. Los instaladores **no están firmados**: Windows SmartScreen muestra un
+La versión sale de `"version"` en `package.json`. El instalador **no está firmado**: Windows SmartScreen muestra un
 aviso la primera vez ("Más información → Ejecutar de todas formas"); quitarlo requiere un certificado de firma de código.
 Detalles de la parte de escritorio: [desktop/README.md](desktop/README.md).
 
@@ -220,7 +216,7 @@ npm run test:e2e    # pruebas de navegador (Playwright; arranca su propio servid
 | --- | --- |
 | `npm start` / `npm run dev` | Servidor (dev: se compila y reinicia al cambiar el código de `rust/`) |
 | `npm run servidor` / `npm run cliente` | Apps de escritorio desde el código (el servidor pide `npm run compilar:servidor` antes) |
-| `npm run dist:win` | Instaladores de Windows del servidor y del cliente |
+| `npm run dist:win` | Instalador de Windows del cliente |
 | `npm run check` | Lint + tipos + pruebas |
 | `npm run perf:drawcalls` | Medición de llamadas de dibujo |
 | `npm run casas` · `puentes` · `eventos` · `regalos` · `drones` | Hornear modelos al mapa (ver más abajo) |

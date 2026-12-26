@@ -38,7 +38,6 @@ app.use('/vendor/rapier', express.static(nm('@dimforge', 'rapier3d-deterministic
 app.use('/vendor/three.quarks', express.static(nm('three.quarks', 'dist')));
 app.use('/vendor/quarks.core', express.static(nm('quarks.core', 'dist')));
 app.use('/vendor/postprocessing', express.static(nm('postprocessing', 'build')));
-app.use(['/Modelos 3D', '/Modelos%203D'], express.static(path.join(ROOT, 'Modelos 3D')));
 app.use('/shared', express.static(path.join(ROOT, 'shared')));
 app.use(express.static(path.join(ROOT, 'client')));
 

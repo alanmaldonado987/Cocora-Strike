@@ -563,13 +563,13 @@ Detalle: [docs/ATRACCIONES_MALECON.md](docs/ATRACCIONES_MALECON.md).
 - **Cubrirse (Alt izquierdo):** tras un obstáculo bajo o contra una pared. Al apuntar, se asoma. La zona de impacto cambia con la postura.
 - **Nado:** brazada, flotar y trepar al salir, en primera y tercera persona.
 - **Paquete de animaciones de Meshy** adaptado a los 20 personajes: sprint, salto, nado, saltos de obstáculos, puerta y cobertura.
-- **Novia, textura nueva:** hecha con Meshy a partir de una imagen de referencia (tela vieja y deshilachada, tono marfil) y puesta sobre las UV de siempre; el rig no cambió. Detalle y archivos de trabajo: [docs/PROGRESO_PERSONAJE_3D.md](docs/PROGRESO_PERSONAJE_3D.md).
+- **Novia, textura nueva:** hecha con Meshy a partir de una imagen de referencia (tela vieja y deshilachada, tono marfil) y puesta sobre las UV de siempre; el rig no cambió. Detalle y archivos de trabajo: [PROGRESO_PERSONAJE_3D.md](docs/personajes/PROGRESO_PERSONAJE_3D.md).
 - **Casas del Cocora más anchas:** las fincas modulares v1 y v2, `finca_destructible` y la choza salen 1,3 veces más anchas (`casa.json` `{ "ancho": 1.3 }`, opción nueva de `tools/bake_casas_3d.mjs`); la altura no cambia. El espacio libre sobre la cabeza ya era de 2,4 a 4,5 m en las plantas bajas. Áreas pisables: choza 19→37 m², finca 75→133, modular v1 29→59, modular v2 42→89. Las 9 casas siguen colocándose en 24 semillas. Las puertas dobles pueden medir hasta ~2,4 m (se derriban con la jamba de su lado). Hubo que regenerar las huellas del mapa (`test/fixtures/mapFingerprint.golden.json` y `DEFAULT_MAP_FINGERPRINT`).
 - **Árbol de niebla:** las mismas hojas con forma (1 918 → 2 660 triángulos; son 225 y no tienen versión lejana: en una vista de bosque el fotograma tarda ~11 % más). Los racimos de los dos árboles quedan dentro de su caja original, así no cambian de tamaño.
 - **Árbol de selva:** hojas con forma (racimos recortados, `tools/build_jungle_leaves.mjs`; 2 998 → 2 782 triángulos) y raíces que siguen el terreno en pendiente (`client/js/world/treeRoots.js`, solo dibujo: la colisión no cambia). El hueco máximo bajo las raíces pasa de 3,2 a 0,8 m. La versión lejana del árbol no cambia.
 - **Petro, hueco en la espalda del saco:** los cortes de la axila (los que evitan que el brazo arrastre la tela) dejaban ver el fondo al apuntar y correr. `character_daniel.glb` lleva ahora un forro por dentro (670 triángulos, pesos de columna, total 11 138) que lo tapa; las láminas no cambian (59). Queda una abertura pequeña al nadar.
 - **El Pibe, machete en el cinto:** con la pantaloneta que vuela la hoja quedaba a 10-13 cm de la pierna; ahora `rigRegistry.js` le limita lo que sale la cadera (`holster.beltMaxOut`, 0,14 m) y queda a 1-8 cm. `measureHolsterFit` acepta esa excepción para cualquier personaje.
-- **Cobertura baja sin asomarse:** los brazos son del clip `anim_cubrirse_bajo`; la guardia del arma ya no los aplasta (`tpCarry.js`, `coverLow`). Prueba de regresión del conjunto: `test/animPipeline.test.js`. Estado de la auditoría: [docs/PROGRESO_FIX_ANIMACIONES.md](docs/PROGRESO_FIX_ANIMACIONES.md).
+- **Cobertura baja sin asomarse:** los brazos son del clip `anim_cubrirse_bajo`; la guardia del arma ya no los aplasta (`tpCarry.js`, `coverLow`). Prueba de regresión del conjunto: `test/animPipeline.test.js`.
 
 Archivos nuevos: `shared/physics/cover.js`, y en `client/js/player/`: `coverPose.js`, `tpVault.js`, `tpSwim.js`, `fpSwim.js`, `parkourClips.js`.
 Detalle: [docs/ANIMACIONES_NADO.md](docs/ANIMACIONES_NADO.md) (incluye cobertura y saltos) y [docs/ANIMACIONES_MOVIMIENTO_PARKOUR.md](docs/ANIMACIONES_MOVIMIENTO_PARKOUR.md).
@@ -711,7 +711,7 @@ Archivos: `client/js/world/pueblo{Textures,Ground,Models,Town}.js`, `scenarioPie
 
 ## 19. Animaciones de los personajes (auditoría de animaciones)
 
-Sobre `docs/AUDITORIA_ANIMACIONES_PERSONAJES.md`. Lo ve todo jugador en tercera persona y lo ven los demás.
+Sobre `docs/auditorias/AUDITORIA_ANIMACIONES_PERSONAJES.md`. Lo ve todo jugador en tercera persona y lo ven los demás.
 
 - **Perfil de esqueleto** (`client/js/player/rigProfile.js`, nuevo): al cargar cualquier personaje se detectan sus huesos (con alias), si tiene dedos, su pose de reposo (T o A) y la altura de la cadera. Un personaje nuevo solo necesita su `.glb` en `characterModels.js`.
 - **Cadera:** los clips se anclan al reposo de cada cuerpo. Novia, Montaña, Guerrillero y Maga ya no corren corridos hacia atrás, y no hay tirón al pasar de correr a esprintar (antes 4 cm).
@@ -815,7 +815,7 @@ Fase 4 de [docs/DISENO_BALISTICA_Y_ARMAS.md](docs/DISENO_BALISTICA_Y_ARMAS.md).
 
 ## 25. Personajes: misma altura de cabeza y registro de excepciones (auditoría de skins, fase P0)
 
-Informe: [AUDITORIA_INDIVIDUAL_SKINS.md](AUDITORIA_INDIVIDUAL_SKINS.md).
+Informe: [AUDITORIA_INDIVIDUAL_SKINS.md](docs/personajes/AUDITORIA_INDIVIDUAL_SKINS.md).
 
 - **Escala sin sombrero ni pelo.** Antes la caja completa del cuerpo medía 1,78 m, así que el sombrero de la paisa la dejaba 11 % más baja y el de la maga la agrandaba ×1,148. Ahora el hueso `head_end` queda a 1,744 m en los 20 personajes (`bodyScale` en `soldierAvatar.js`). Sin `head_end` o con `heightFrom: 'box'` se usa la caja de antes.
 - **`client/js/player/rigRegistry.js`** (nuevo): excepciones opcionales por skin (`heightFrom`, `scaleOverride`, `family`, `fingers`, `hipsRest`, `handMount` ya aplican; `bodyOffsetZ` y `reachScale` están reservados y aún no los usa nadie). Un personaje nuevo sigue necesitando solo su `.glb` y una línea en `characterModels.js`. Hoy solo trae La Garra (`fingers: false`). No se movió ningún `.glb`.
@@ -825,7 +825,7 @@ Informe: [AUDITORIA_INDIVIDUAL_SKINS.md](AUDITORIA_INDIVIDUAL_SKINS.md).
 
 ## 26. Personajes: reparación de pesos y limpieza de .glb (auditoría de skins, P1 y P2)
 
-Detalle y tabla antes/después: [PROGRESO_AJUSTES_SKINS.md](PROGRESO_AJUSTES_SKINS.md).
+Detalle y tabla antes/después: [PROGRESO_AJUSTES_SKINS.md](docs/personajes/PROGRESO_AJUSTES_SKINS.md).
 
 - **Pesos reparados** (`tools/fix_skin_weights.mjs`) en novia, drifter, guerrillero, Petro, montana, pibe y ejecutiva. Mejoran, pero ninguna llega a la meta de ≤ 12 láminas y ≤ 10 cm (solo el máximo de ejecutiva). Lo que queda viene de la falda (novia), de la pose de trepar (drifter, montana) y de la malla de pocos triángulos (paisa, guerrillero).
 - **`bodyOffsetZ`** (novia, montana, guerrillero, maga) lleva el cuerpo hacia atrás en `soldierAvatar.js`; **`reachScale`** multiplica lo que se adelanta la clavícula de apoyo (paisa y maga mejoran; los demás no).
@@ -848,7 +848,7 @@ Detalle y tabla antes/después: [PROGRESO_AJUSTES_SKINS.md](PROGRESO_AJUSTES_SKI
 - **Experimental, sin aplicar:** `pesos_automaticos.py` (pesos por calor de Blender, en una copia soldada de la malla) y `aplicar_pesos.mjs` (los mezcla con los del juego). En la Novia los pesos por calor dieron 4 000 láminas y estiramientos de más de 1 m (el calor asigna la tela a huesos lejanos), así que no se usan. Los `.glb` del juego no cambiaron.
 - `tools/blender/vestido_corto.py`: corta el vestido de la Novia a la rodilla y le genera piernas y pies sencillos con pesos. Funciona (se anima), pero las piernas salen como cajas blancas y las láminas no bajan (150 frente a 145). No aplicado.
 - `tools/blender/abrir_personaje.py` (abre un personaje en Blender con los huesos al tamaño real, sin la esfera del importador, o lo guarda en un `.blend`), `exportar_pose.mjs` + `aplicar_pose.py` (reproducen en Blender una pose del juego, p. ej. «curarse»), `injertar_pesos.mjs` (pasa pesos pintados en Blender a una sola zona) y `medir.mjs` (mide un `.glb` exportado, postura por postura, junto a una referencia). Con ellos se probó a mano a Petro: pintar más peso de brazo en las axilas empeoró el estiramiento (31 cm frente a 15); el `.glb` del juego no cambió.
-- [ENCARGO_ARTISTA_3D.md](ENCARGO_ARTISTA_3D.md): lo que queda por hacer a mano en Blender, con reglas del juego, orden de trabajo y cómo comprobarlo.
+- [ENCARGO_ARTISTA_3D.md](docs/personajes/ENCARGO_ARTISTA_3D.md): lo que queda por hacer a mano en Blender, con reglas del juego, orden de trabajo y cómo comprobarlo.
 
 ## 30. Color de la Novia
 
@@ -864,7 +864,7 @@ Detalle y tabla antes/después: [PROGRESO_AJUSTES_SKINS.md](PROGRESO_AJUSTES_SKI
 
 ## Resumen de la línea de trabajo de personajes (auditoría de skins)
 
-Ver [AUDITORIA_INDIVIDUAL_SKINS.md](AUDITORIA_INDIVIDUAL_SKINS.md), [PROGRESO_AJUSTES_SKINS.md](PROGRESO_AJUSTES_SKINS.md) y [ENCARGO_ARTISTA_3D.md](ENCARGO_ARTISTA_3D.md). Lo que queda: pesos, falda y pelo de varios personajes necesitan trabajo manual de un artista; ningún método automático probado (reparto por sectores, pesos de Blender, suavizado de brazos) mejoró la piel.
+Ver [AUDITORIA_INDIVIDUAL_SKINS.md](docs/personajes/AUDITORIA_INDIVIDUAL_SKINS.md), [PROGRESO_AJUSTES_SKINS.md](docs/personajes/PROGRESO_AJUSTES_SKINS.md) y [ENCARGO_ARTISTA_3D.md](docs/personajes/ENCARGO_ARTISTA_3D.md). Lo que queda: pesos, falda y pelo de varios personajes necesitan trabajo manual de un artista; ningún método automático probado (reparto por sectores, pesos de Blender, suavizado de brazos) mejoró la piel.
 
 ## 32. Migración del servidor a Rust: fase 1a
 
@@ -1284,7 +1284,7 @@ El servidor de Rust ya hace todo lo que hace el de Node, y el programa de escrit
 - **`npm run start:rust`** compila si hace falta y arranca (hoy es `npm start`: sección 66).
 - **El `.env`** se lee igual en los dos servidores.
 - **Programa de escritorio (`npm run servidor`):** mismo panel, con el servidor de Rust. El registro de errores y las grabaciones quedan en la carpeta de datos del programa. Al cerrarlo a mitad de partida, la grabación queda completa.
-- **Para empaquetarlo hace falta Rust:** `npm run dist:servidor` compila el servidor antes. La primera vez que se abra a la red, Windows preguntará por `cocora-server`.
+- La primera vez que se abra a la red, Windows preguntará por `cocora-server`. (Ya no se empaqueta: sección 68.)
 - **CI:** las pruebas del servidor de Rust corren también en Windows.
 - **`server/`, `client/` y `shared/` no cambiaron.**
 
@@ -1321,6 +1321,22 @@ Archivos nuevos: `docs/CORTE_RUST.md`, `tools/rust/vigilar.mjs` y las pruebas `v
 - **Movidos:** las páginas del panel, de `server/admin/` a `panel/`; `lanAddresses.js`, a `desktop/common/`.
 
 Detalle: [docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 5c».
+
+## 68. Limpieza y orden del repositorio
+
+No cambia nada en el juego.
+
+- **Modelos por código:** los 7 `.js` que estaban sueltos en `Modelos 3D/` están en `client/js/models/`, y la fuente del letrero, en `client/assets/fonts/`. El servidor ya no sirve `Modelos 3D/`, que queda solo para las fuentes.
+- **23 modelos `.glb` que nadie cargaba** salen de `client/assets/models/` (48 MB). `main` borró 35 en `b2ba16e`; de esos, 13 siguen aquí porque el catálogo de edificaciones de esta rama todavía los carga.
+- **Prototipos ya portados** que salen de `Modelos 3D/`: `Animación v1`, `Animación v2` y `Armas v1`. `Aviones v1` se queda: tiene aeronaves sin portar.
+- **Documentos:** las revisiones van en `docs/auditorias/` y lo de los personajes, en `docs/personajes/`. Se borraron 5 bitácoras de trabajos terminados.
+- **Electron empaqueta solo el cliente:** salen `electron-builder.servidor.json`, `dist:servidor` y `dist:portable:servidor`, y `dist:win` ya no pide Rust. El servidor se corre con `npm start`; su panel de escritorio sigue con `npm run servidor`, desde el código.
+
+Todo lo borrado está en git hasta el commit `c04844a`.
+
+## 69. Las pruebas automáticas ya no encierran el mouse
+
+Las pruebas abren el juego en un Chrome invisible que capturaba el mouse de verdad: el cursor del equipo quedaba en un recuadro de 1270×710 hasta que terminaban. Ahora, si el navegador es automatizado, la captura se simula (`client/js/core/simulatedPointerLock.js`, prueba `pointerLockSimulado`). Para los jugadores no cambia nada.
 
 ## Mensajes de red nuevos (`shared/protocol.js`)
 

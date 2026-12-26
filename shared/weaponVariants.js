@@ -5,7 +5,7 @@
 //
 // Fuentes ("source"):
 //   - glb:   modelos de los packs CC0 optimizados en client/assets/models/weapons (catálogo en cocoraAssets.js); si un
-//            GLB no carga, el cliente usa el arma procedural v1 de siempre ("Modelos 3D/armasV1.js")
+//            GLB no carga, el cliente usa el arma procedural v1 de siempre ("client/js/models/armasV1.js")
 //   - cafetero: machete cafetero procedural del juego
 // Los ids que empiezan por "v2:" (explosivos) son históricos: ya son GLB.
 // @ts-check

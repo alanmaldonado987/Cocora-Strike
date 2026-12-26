@@ -20,10 +20,10 @@
   - **Three.js:** `^0.170.0` (`0.170.0` instalada) — importada limpiamente en el cliente mediante `<script type="importmap">` apuntando a rutas locales servidas desde `node_modules`:
     - `"three"` -> `/vendor/three/three.module.js`
     - `"three/addons/"` -> `/vendor/three-addons/`
-  - **Addons oficiales de Three.js utilizados en runtime (`Modelos 3D/cocoraModels.js`, `Modelos 3D/armasV1.js`, `Modelos 3D/avionesShared.js`):**
+  - **Addons oficiales de Three.js utilizados en runtime (`client/js/models/cocoraModels.js`, `client/js/models/armasV1.js`, `client/js/models/avionesShared.js`):**
     - `BufferGeometryUtils.js` (`mergeGeometries`)
     - `RoundedBoxGeometry.js`
-    - `TextGeometry.js` y `FontLoader.js` (carga `Modelos 3D/helvetiker_bold.typeface.json` para el monumento 3D `"COCORA"`)
+    - `TextGeometry.js` y `FontLoader.js` (carga `client/assets/fonts/helvetiker_bold.typeface.json` para el monumento 3D `"COCORA"`)
     - `GLTFLoader.js` y `OBJLoader.js` (cargadores integrados en `loadExternalModelFile()` para archivos opcionales `.glb`, `.gltf` y `.obj`)
   - **Renderizado WebGL:** `THREE.WebGLRenderer` (`antialias: true`, `powerPreference: 'high-performance'`, `pixelRatio <= 1.5`, `SRGBColorSpace`, sombras dinámicas `THREE.PCFSoftShadowMap` de `2048×2048` y niebla exponencial `THREE.FogExp2`).
   - **Audio Procedural:** **Web Audio API** nativa (`SoundEngine` en `client/js/audio.js`) con osciladores, buffers de ruido blanco y filtros `BiquadFilter` sintetizados en tiempo real (cero archivos de audio externos).
@@ -45,8 +45,8 @@
     - Puentes destructibles: `shared/map/bridges.js` (`BRIDGE_SECTIONS` tramos por puente, `setBridgeSectionBroken` apaga cajas con `meta.bridge/section`, la malla Rapier del tramo en `map.bridgeRapier` y el piso de `evaluateBridgeHeight`), servidor `server/room/bridges.js` (vida por tramo, daño desde `applyBlast`, evento `bridge_damaged` y `bridgeDamage` al entrar), cliente `client/js/world/bridges.js` (el modelo partido por tramos y tablones que caen)
     - Ranuras del personaje: `shared/weaponGroups.js` (cuerpo a cuerpo, una mano, dos manos / pesada y bombas; teclas 1-4). Recoger a mano un arma de un grupo ocupado suelta la que se llevaba (`dropWeaponSlot`)
     - `npm run escenarios` -> `tools/bake_scenarios.mjs`: escenarios pequeños del modo Resurgimiento (`Modelos 3D/Elementos 3D/Escenarios/<id>`) a `client/assets/models/scenarios/<id>/<id>.glb` y `shared/map/scenarios/<Id>.data.js` (medidas y cajas de colisión; `solidBounds` usa la caja completa del modelo, como en los contenedores). Lee los GLB con `shared/physics/glbMesh.js` y los junta con `mergeDocuments`. Guía: `docs/ESCENARIOS.md`
-    - `npm run dist:win` -> instaladores NSIS de Windows (`dist:servidor` y `dist:cliente`, `electron-builder.servidor.json` / `.cliente.json`). En el equipo de Dairo el antivirus (Bitdefender) bloquea el paso del desinstalador (`spawn EPERM`) salvo con exclusiones para la carpeta del proyecto y `TEMP`
-    - `npm run dist:portable` (o `dist:portable:servidor` / `dist:portable:cliente`) -> un `.exe` portable por app, sin instalador (`dist/servidor/CocoraStrike-Servidor-<versión>-portable.exe`, `dist/cliente/CocoraStrike-<versión>-portable.exe`). Usan Electron de `node_modules/electron/dist` (`electronDist`): en la red de Dairo no se puede descargar de `release-assets.githubusercontent.com`; si esa carpeta no existe, `node node_modules/electron/install.js`
+    - `npm run dist:win` -> instalador NSIS del cliente (`dist:cliente`, `electron-builder.cliente.json`); el servidor no se empaqueta. En el equipo de Dairo el antivirus (Bitdefender) bloquea el paso del desinstalador (`spawn EPERM`) salvo con exclusiones para la carpeta del proyecto y `TEMP`
+    - `npm run dist:portable` (o `dist:portable:cliente`) -> un `.exe` portable del cliente, sin instalador (`dist/cliente/CocoraStrike-<versión>-portable.exe`). Usa Electron de `node_modules/electron/dist` (`electronDist`): en la red de Dairo no se puede descargar de `release-assets.githubusercontent.com`; si esa carpeta no existe, `node node_modules/electron/install.js`
     - `npm run regalos` -> `tools/bake_regalos.mjs`: los regalos de `Evento Navidad/Regalos` (cerrado = `…_ensamblado_…`, abierto = `…_en_planta_…`) a `client/assets/models/loot/regalo_N*.glb` y `shared/regalos.data.js`. Todo el botín inicial va en regalos de 2 a 4 objetos (`server/room/loot.js`: `createGiftItem`, `openGift`); con E (o un bot al llegar) se abren, quedan desarmados y sus objetos caen a 2–3 m (evento `gift_opened` + `loot_spawned` con `fromGift`, el cliente los hace saltar). Cada objeto del suelo lleva un brillo suave en el piso (`client/js/world/loot.js`)
 
 ### Configuración de Puerto y Red Local (LAN / Wi-Fi)
@@ -55,7 +55,6 @@
 - **Rutas HTTP (`rust/cocora-server/src/archivos.rs` y `web.rs`):**
   - `GET /` y estáticos raíz -> `client/`
   - `GET /shared/*` -> `shared/` (código determinista del cliente, con su puerto en Rust para el servidor)
-  - `GET /Modelos 3D/*` y `GET /Modelos%203D/*` -> `Modelos 3D/`
   - `GET /vendor/three/*` -> `node_modules/three/build/`
   - `GET /vendor/three-addons/*` -> `node_modules/three/examples/jsm/`
   - `GET /socket.io/socket.io.js` -> cliente Socket.IO servido automáticamente por el servidor
@@ -98,64 +97,10 @@ Cocora-Strike/
 │   ├── math.js
 │   ├── physics.js
 │   └── spatial.js
-├── Modelos 3D/
-│   ├── ac130Transport.js
-│   ├── ah64Wreck.js
-│   ├── armasV1.js
-│   ├── avionesShared.js
-│   ├── ch47Transport.js
-│   ├── cocoraModels.js
-│   ├── helvetiker_bold.typeface.json
-│   ├── Animación v1/
-│   │   └── create-detailed-3d-models.zip
-│   ├── Animación v2/
-│   │   └── create-detailed-3d-models/
-│   │       ├── CONTEXTO.md
-│   │       ├── index.html
-│   │       ├── package.json
-│   │       ├── package-lock.json
-│   │       ├── tsconfig.json
-│   │       ├── vite.config.ts
-│   │       └── src/
-│   │           ├── App.tsx, index.css, main.tsx, store.ts
-│   │           ├── assets/helvetiker_bold.typeface.json
-│   │           ├── components/ (ControlPanel.tsx, Sidebar.tsx, ui.tsx)
-│   │           ├── game/ (core.ts, fx.tsx, GameView.tsx, HUD.tsx, Player.tsx)
-│   │           ├── three/
-│   │           │   ├── ClippingManager.tsx, exporters.ts, helpers.tsx, toon.tsx, Viewer.tsx
-│   │           │   └── models/
-│   │           │       ├── AK47.tsx, Bear.tsx, Character.tsx, ColonialHouse.tsx, Fauna.tsx
-│   │           │       ├── FullScene.tsx, Helicopter.tsx, index.ts, Props.tsx, StoneBridge.tsx, WaxPalm.tsx
-│   │           │       └── character/ (parts.ts, rig.ts)
-│   │           ├── utils/cn.ts
-│   │           └── __tests__/ (character.test.tsx, export.test.tsx, models.test.tsx)
-│   ├── Armas v1/
-│   │   └── generate-threejs-weapon-models/
-│   │       ├── index.html, package.json, package-lock.json, tsconfig.json, vite.config.ts
-│   │       └── src/
-│   │           ├── App.tsx, index.css, main.tsx
-│   │           ├── components/WeaponViewport.tsx
-│   │           ├── utils/cn.ts
-│   │           └── weapons/
-│   │               ├── geometryHelpers.ts, index.ts, materials.ts, types.ts
-│   │               └── models/ (assaultRifle.ts, classicRifle.ts, pistol.ts, revolver.ts, shotgun.ts, smg.ts, sniperRifle.ts)
-│   └── Aviones v1/
-│       └── generate-3d-aircraft-models/
-│           ├── MODELADO.md, index.html, package.json, package-lock.json, tsconfig.json, vite.config.ts
-│           ├── public/
-│           │   ├── aeroforge.svg
-│           │   └── previews/ (*.webp de 8 aeronaves)
-│           ├── scripts/ (render-assets.ts, verify-models.mjs, fixtures/original-pivots.json)
-│           └── src/
-│               ├── App.tsx, appPresentation.ts, index.css, main.tsx
-│               ├── components/ (ModelViewer3D.tsx, studioScene.ts)
-│               ├── utils/cn.ts
-│               └── models/
-│                   ├── airplanes.ts, cockpits.ts, details.ts, finish.ts, helicopters.ts
-│                   ├── index.ts, materials.ts, partBuilders.ts, propulsion.ts, renderBatches.ts, surfaces.ts, types.ts
-│                   └── vehicles/
-│                       ├── A10Warthog.ts, AC130Gunship.ts, AH64Apache.ts, AH6LittleBird.ts
-│                       └── BiplaneScout.ts, CH47Chinook.ts, F22Raptor.ts, Ka52Alligator.ts
+├── client/js/models/   (modelos por código: armas, aviones, fauna y casas)
+├── Modelos 3D/          (fuentes; el juego no las carga)
+│   ├── Aviones v1/
+│   └── Elementos 3D/Escenarios/
 └── test/
     ├── armasV1.test.js
     ├── avionesV1.test.js
@@ -173,7 +118,7 @@ Cocora-Strike/
 | Archivo | Responsabilidad Exacta | Exportaciones / Configuración Clave |
 | :--- | :--- | :--- |
 | `package.json` | Metadatos del paquete ESM, dependencias (`express`, `socket.io`, `three`), scripts de ejecución/validación. | Scripts `start`, `dev`, `lint`, `test`, `check`. |
-| `eslint.config.js` | Reglas ESLint Flat Config para servidor (Node), cliente (`browser` + `io`) y `shared`; excluye `node_modules/**` y las subcarpetas fuente `Modelos 3D/*/**`. | Configuración por defecto de ESLint v9. |
+| `eslint.config.js` | Reglas ESLint Flat Config para servidor (Node), cliente (`browser` + `io`) y `shared`; excluye `node_modules/**` y `Modelos 3D/**`. | Configuración por defecto de ESLint v9. |
 | `README.md` | Guía rápida de instalación, red LAN/Firewall y tabla de controles para usuarios finales. | Documentación de usuario (ver nota de actualización pendiente en Sección 5). |
 
 #### Módulo Determinista Compartido (`shared/`)
@@ -216,17 +161,17 @@ Cocora-Strike/
 | `client/js/groundCover.js` | Cobertura densa de matas de pasto y parches de flores silvestres generada bajo demanda en bloques de `24×24 m` (`<= 2` tiles/frame) dentro de un radio de `72 m` cuando el jugador está a `< 45 m` del suelo. | `GroundCover`. |
 | `client/js/audio.js` | Motor de audio procedural Web Audio API: música ambiental andina suave y efectos para las 8 armas, pasos (tierra/agua), chapuzón, brazadas, ahogamiento, parkour, puertas, vidrios, derrape, rugidos de fauna, paracaídas, hitmarker, caída, curación y victoria. | `SoundEngine`. |
 
-#### Módulos de Modelos 3D Integrados (`Modelos 3D/`) y Carpetas Fuente
+#### Modelos por código (`client/js/models/`) y carpetas fuente (`Modelos 3D/`)
 | Ruta | Estado de Integración | Responsabilidad y Contenido |
 | :--- | :--- | :--- |
-| `Modelos 3D/cocoraModels.js` | **Integrado en runtime** | Port ESM de los modelos de entorno y personaje (`Animación v2`): rig humanoide Paisa (`buildExternalCharacterRig`) + `solveArmIK()`, Casa Colonial reparada (tejas cálidas con normales limpias + ventanas con cristal `opacity: 0.35, depthWrite: false`), Puente de Piedra limpio (`buildCleanStoneBridge`), Palma de Cera, Cafeto, Rocas erosionadas/cantos rodados, Cerca rural, Botiquín 3D, Monumento `"COCORA"` + Cóndor y mallas articuladas de Oso, Cóndor y Danta/Chigüiro, además de `preloadExternalModelAssets()` y `loadExternalModelFile()`. |
-| `Modelos 3D/helvetiker_bold.typeface.json` | **Integrado en runtime** | Fuente vectorial 3D precargada vía `fetch` por `cocoraModels.js` para extruir las letras del monumento `"COCORA"`. |
-| `Modelos 3D/armasV1.js` | **Integrado en runtime** | Port ESM completo de las **7 armas de fuego** de `"Armas v1"` (`pistol`, `revolver`, `shotgun`, `smg`, `assault_rifle`, `rifle`, `sniper`) con biblioteca de materiales/texturas PBR procedurales, anclajes métricos (`muzzleTip`, `muzzleFlash`, `slideMesh`, `magMesh`, `forendGripPos`) y caché compartida de `BufferGeometry`/materiales. |
-| `Modelos 3D/avionesShared.js` | **Integrado en runtime** | Núcleo matemático y PBR compartido de `"Aviones v1"`: `hullSampler` Hermite, `createLoftedFuselage`, `createWingGeometry` NACA, `clipGeometry` para recortar aberturas reales en cascos, `createAirfoilBladeGeometry`, `TelescopicPiston`, `bakeRigidAircraftBatches` y caché GPU compartida. |
-| `Modelos 3D/ac130Transport.js` | **Integrado en runtime** | Modelo completo del avión de desembarco **AC-130J Ghostrider** (`AC130_SCALE = 2.55`) con cabina tripulada, bodega abierta (`cabinBayGroup`), 4 turbohélices AE 2100D3 de 6 palas, rampa hidráulica con pistones, GAU-12 25mm + M102 105mm, `sampleDisembarkLocalPose()` y `update()`. |
-| `Modelos 3D/ch47Transport.js` | **Integrado en runtime** | Modelo completo del helicóptero de desembarco **CH-47F Chinook** (`CH47_SCALE = 2.55`) con rotores en tándem contrarrotatorios articulados (`swashplates` + `pitch links`), bodega abierta (`cabinBayGroup`), rampa hidráulica trasera, 2 M134 Miniguns en ventanas laterales, `sampleDisembarkLocalPose()` y `update()`. |
-| `Modelos 3D/ah64Wreck.js` | **Integrado en runtime** | Sitio de impacto del **AH-64D Apache Longbow siniestrado** (`AH64_SCALE = 2.15`): fuselaje principal semi-enterrado en cráter con brasas, cabina tándem dañada, rotor de 4 palas dobladas/partidas + domo Longbow, cañón M230 30mm, sección de cola separada, 5 fragmentos metálicos dispersos, 4 penachos de fuego y `update()`. |
-| `Modelos 3D/Animación v1/`, `Animación v2/`, `Armas v1/`, `Aviones v1/` | **Referencia / Fuente (no ejecutados en runtime)** | Proyectos independientes en React + TypeScript + Vite utilizados como catálogo de origen para portar los módulos ESM anteriores. En `Aviones v1/.../vehicles/` permanecen además 5 modelos de referencia no conectados al juego (`A10Warthog`, `AH6LittleBird`, `BiplaneScout`, `F22Raptor`, `Ka52Alligator`). |
+| `client/js/models/cocoraModels.js` | **Integrado en runtime** | Port ESM de los modelos de entorno y personaje (`Animación v2`): rig humanoide Paisa (`buildExternalCharacterRig`) + `solveArmIK()`, Casa Colonial reparada (tejas cálidas con normales limpias + ventanas con cristal `opacity: 0.35, depthWrite: false`), Puente de Piedra limpio (`buildCleanStoneBridge`), Palma de Cera, Cafeto, Rocas erosionadas/cantos rodados, Cerca rural, Botiquín 3D, Monumento `"COCORA"` + Cóndor y mallas articuladas de Oso, Cóndor y Danta/Chigüiro, además de `preloadExternalModelAssets()` y `loadExternalModelFile()`. |
+| `client/assets/fonts/helvetiker_bold.typeface.json` | **Integrado en runtime** | Fuente vectorial 3D precargada vía `fetch` por `cocoraModels.js` para extruir las letras del monumento `"COCORA"`. |
+| `client/js/models/armasV1.js` | **Integrado en runtime** | Port ESM completo de las **7 armas de fuego** de `"Armas v1"` (`pistol`, `revolver`, `shotgun`, `smg`, `assault_rifle`, `rifle`, `sniper`) con biblioteca de materiales/texturas PBR procedurales, anclajes métricos (`muzzleTip`, `muzzleFlash`, `slideMesh`, `magMesh`, `forendGripPos`) y caché compartida de `BufferGeometry`/materiales. |
+| `client/js/models/avionesShared.js` | **Integrado en runtime** | Núcleo matemático y PBR compartido de `"Aviones v1"`: `hullSampler` Hermite, `createLoftedFuselage`, `createWingGeometry` NACA, `clipGeometry` para recortar aberturas reales en cascos, `createAirfoilBladeGeometry`, `TelescopicPiston`, `bakeRigidAircraftBatches` y caché GPU compartida. |
+| `client/js/models/ac130Transport.js` | **Integrado en runtime** | Modelo completo del avión de desembarco **AC-130J Ghostrider** (`AC130_SCALE = 2.55`) con cabina tripulada, bodega abierta (`cabinBayGroup`), 4 turbohélices AE 2100D3 de 6 palas, rampa hidráulica con pistones, GAU-12 25mm + M102 105mm, `sampleDisembarkLocalPose()` y `update()`. |
+| `client/js/models/ch47Transport.js` | **Integrado en runtime** | Modelo completo del helicóptero de desembarco **CH-47F Chinook** (`CH47_SCALE = 2.55`) con rotores en tándem contrarrotatorios articulados (`swashplates` + `pitch links`), bodega abierta (`cabinBayGroup`), rampa hidráulica trasera, 2 M134 Miniguns en ventanas laterales, `sampleDisembarkLocalPose()` y `update()`. |
+| `client/js/models/ah64Wreck.js` | **Integrado en runtime** | Sitio de impacto del **AH-64D Apache Longbow siniestrado** (`AH64_SCALE = 2.15`): fuselaje principal semi-enterrado en cráter con brasas, cabina tándem dañada, rotor de 4 palas dobladas/partidas + domo Longbow, cañón M230 30mm, sección de cola separada, 5 fragmentos metálicos dispersos, 4 penachos de fuego y `update()`. |
+| `Modelos 3D/Aviones v1/` | **Referencia / Fuente (no ejecutado en runtime)** | Proyecto en React + TypeScript + Vite del que se portaron las aeronaves. En `Aviones v1/.../vehicles/` permanecen además 5 modelos de referencia no conectados al juego (`A10Warthog`, `AH6LittleBird`, `BiplaneScout`, `F22Raptor`, `Ka52Alligator`). |
 
 #### Suite de Pruebas (`test/`)
 | Archivo | Cobertura Verificada |
@@ -357,7 +302,7 @@ Cocora-Strike/
 - **Cliente:** `client/js/world/vehicleModels.js` (modelos por código), `client/js/world/vehicles.js` (vista interpolada, ruedas, volante, carcasa), `client/js/player/vehicleDriving.js` (conducción, cámara, pasajero), sonido de motores, derrapes, choques y pedaleo en `client/js/audio/audio.js`.
 
 ### Helicóptero AH-6 Little Bird
-- **Qué es:** transporte de asalto para el escuadrón, sin armas propias (`docs/superpowers/specs/2026-12-03-helicoptero-design.md`). Tipo `helicopter` en `shared/vehicles.js` con `flight` (vuelo arcade en `shared/physics/helicopterController.js`, al que delega `stepVehicle`): misma predicción, red, daño y explosión que los de tierra. Modelo por código en `Modelos 3D/ah6LittleBird.js`.
+- **Qué es:** transporte de asalto para el escuadrón, sin armas propias (`docs/superpowers/specs/2026-12-03-helicoptero-design.md`). Tipo `helicopter` en `shared/vehicles.js` con `flight` (vuelo arcade en `shared/physics/helicopterController.js`, al que delega `stepVehicle`): misma predicción, red, daño y explosión que los de tierra. Modelo por código en `client/js/models/ah6LittleBird.js`.
 - **Dónde:** helipuertos junto al Puesto Vigía Norte (38, −174) y el Fortín del Sur (101, 173); en práctica, otro al oeste de la plaza de Salento.
 - **Plazas:** piloto (no dispara), copiloto y una banca por lado mirando hacia fuera; disparan ±100° desde su lado y de −1,1 a +0,5 rad de cabeceo. Los ocupantes van expuestos.
 - **Vuelo:** W/S avanza (38 m/s, +20 % con Shift), A/D gira, Espacio sube (8 m/s), C baja (7 m/s); el rotor tarda 2,5 s en llegar a régimen; techo 110 m sobre el terreno. Sin piloto cae. Bajar a más de 6 m del suelo = caída libre con paracaídas.
@@ -375,7 +320,7 @@ Cocora-Strike/
 
 ### Arsenal (`"Armas v1"`), Fauna Silvestre e IA de Bots
 
-#### Catálogo Completo de Armas Configuradas (`shared/config.js` + `Modelos 3D/armasV1.js`)
+#### Catálogo Completo de Armas Configuradas (`shared/config.js` + `client/js/models/armasV1.js`)
 | Slot / Tecla | ID Interno | Nombre en Juego | Daño Base | Perdigones | Mult. Headshot | Cadencia (`ms`) | Cargador / Inicio | Recarga (`ms`) | Alcance (`m`) | Modo / FOV ADS |
 | :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | `0` / `` ` `` | `fists` | Machete Cafetero | `28` | `1` | `1.3x` | `420` | `∞` | `0` | `2.7` | Semi · `68°` |
@@ -413,10 +358,9 @@ Cocora-Strike/
 
 ## 5. Pendientes, Bugs Conocidos y Siguientes Pasos
 
-1. **Depuración de subcarpetas de referencia dentro de `"Modelos 3D/"` (Optimización de Repositorio):**
-   - Las subcarpetas `Modelos 3D/Animación v1/create-detailed-3d-models.zip`, `Modelos 3D/Animación v2/create-detailed-3d-models/`, `Modelos 3D/Armas v1/generate-threejs-weapon-models/` y `Modelos 3D/Aviones v1/generate-3d-aircraft-models/` son visores independientes en React/TypeScript/Vite usados como referencia de autoría (excluidos en `eslint.config.js` con `'Modelos 3D/*/**'`). El juego en producción solo importa los archivos `.js` y `.json` ubicados directamente en la raíz de `Modelos 3D/`. Extraer esas subcarpetas de referencia a un repositorio/directorio externo de herramientas reducirá notablemente el peso del repositorio.
+1. **Fuentes en `Modelos 3D/`:** quedan `Aviones v1/`, por las 5 aeronaves del punto 3, y `Elementos 3D/`, de donde salen los modelos horneados. `Animación v1`, `Animación v2` y `Armas v1` ya estaban portadas y se borraron el 26-12-2026 (están en git hasta `c04844a`).
 2. **Limpieza de código legado (*dead code*) tras las migraciones a `"Armas v1"` y `"Aviones v1"`:**
-   - En `Modelos 3D/cocoraModels.js`, las funciones exportadas `createExternalAK47Mesh()` y `buildExternalHelicopterWreck()` quedaron sin consumidores activos tras integrarse `Modelos 3D/armasV1.js` y `Modelos 3D/ah64Wreck.js`.
+   - En `client/js/models/cocoraModels.js`, las funciones exportadas `createExternalAK47Mesh()` y `buildExternalHelicopterWreck()` quedaron sin consumidores activos tras integrarse `client/js/models/armasV1.js` y `client/js/models/ah64Wreck.js`.
    - En `client/js/player.js`, `createDetailedWeaponMesh()` delega inmediatamente todas las armas de fuego a `createArmasV1WeaponMesh()`, por lo que los bloques procedurales antiguos debajo del bloque de `"fists"` (machete) ya no se ejecutan y pueden retirarse para simplificar el archivo.
    - En `client/js/world.js`, la especie `capybara` (*Chigüiro*) reutiliza actualmente el constructor visual `populateExternalTapirModel()` de `cocoraModels.js`; crear una malla dedicada de chigüiro alineará al 100% la silueta visual con su nombre en el servidor.
 3. **5 aeronaves del catálogo `"Aviones v1"` disponibles sin conectar (Expansión de Gameplay):**

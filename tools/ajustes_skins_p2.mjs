@@ -1,5 +1,5 @@
 // tools/ajustes_skins_p2.mjs
-// Limpieza segura de los .glb de personajes (AUDITORIA_INDIVIDUAL_SKINS.md, P2). Sobrescribe cada archivo en su sitio:
+// Limpieza segura de los .glb de personajes (docs/personajes/AUDITORIA_INDIVIDUAL_SKINS.md, P2). Sobrescribe cada archivo en su sitio:
 //  - quita los clips residuales (Armature|clip0|baselayer) de los uniformes del Ejército (soldier.glb conserva los suyos);
 //  - baja neblina a ≤ 25 000 triángulos (simplificación de malla; los pesos de piel van en los vértices que se quedan);
 //  - material de una cara (doubleSided: false) en los cuerpos cerrados, salvo los de prendas abiertas (OPEN_GARMENTS) y

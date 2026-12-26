@@ -1143,7 +1143,7 @@ Plan: [docs/superpowers/plans/2026-12-25-fase5-corte-node.md](superpowers/plans/
 
 **El programa de escritorio** pesa 602 MB sin instalar; el del 12-12 pesaba 556. El ejecutable suma 26 MB y las librerías de Node restan 12; el resto es lo que creció el cliente. Cerrándolo a mitad de partida, el puerto queda libre en 0,1 s y la grabación, completa e igual al repetirla en Node. Si el programa se cae, el servidor se cierra solo.
 
-**Compilar** por primera vez tarda 2 min 45 s en este equipo y ocupa 0,9 GB; si no cambió nada, 0,6 s. `npm run dist:servidor` compila siempre antes de empaquetar, porque electron-builder no falla si falta el ejecutable.
+**Compilar** por primera vez tarda 2 min 45 s en este equipo y ocupa 0,9 GB; si no cambió nada, 0,6 s. (Después de la 5c se quitó `npm run dist:servidor`: Electron empaqueta solo el cliente.)
 
 **El CI prueba también en Windows** (trabajo `windows` de `rust.yml`), que es donde se juega: antes solo compilaba en Linux.
 
@@ -1352,7 +1352,7 @@ La prueba de la fase 1 es la decisión principal del plan: si el núcleo no da r
    - El cliente abre un canal de WebRTC (`client/js/net/rtcChannel.js`) y sin él sigue por WebSocket.
    - `world_tick` y pasos del jugador por el canal; los fotogramas clave y los eventos, por el WebSocket.
 6. **Fase 5 · Corte y retiro de Node**
-   - `electron-builder.servidor.json` empaqueta el binario de Rust en lugar de Node.
+   - El programa de escritorio corre el binario de Rust en lugar de Node (ya no se empaqueta).
    - Varias salas por proceso; se retira `server/` y el cliente deja de cargar `shared/` en JavaScript salvo lo que no es simulación.
 
 ## Paridad y pruebas

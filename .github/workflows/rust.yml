@@ -32,7 +32,7 @@ on:
             'client/js/net/channelPackets.js', 'client/js/net/worldChannel.js', 'client/js/net/rtcChannel.js',
             'panel/**',
             'shared/text.js', 'shared/loadout.js', 'shared/testField.js', 'shared/gunGameMode.js',
-            'desktop/server/**', 'desktop/common/**', 'electron-builder.servidor.json', 'package.json', 'test/desktopServer.test.js',
+            'desktop/server/**', 'desktop/common/**', 'package.json', 'test/desktopServer.test.js',
             'test/serverProcess.test.js', 'test/arrancarRust.test.js',
             '.gitattributes', '.github/workflows/rust.yml']
   pull_request:
@@ -65,7 +65,7 @@ on:
             'client/js/net/channelPackets.js', 'client/js/net/worldChannel.js', 'client/js/net/rtcChannel.js',
             'panel/**',
             'shared/text.js', 'shared/loadout.js', 'shared/testField.js', 'shared/gunGameMode.js',
-            'desktop/server/**', 'desktop/common/**', 'electron-builder.servidor.json', 'package.json', 'test/desktopServer.test.js',
+            'desktop/server/**', 'desktop/common/**', 'package.json', 'test/desktopServer.test.js',
             'test/serverProcess.test.js', 'test/arrancarRust.test.js',
             '.gitattributes', '.github/workflows/rust.yml']
 

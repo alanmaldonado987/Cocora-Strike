@@ -1,5 +1,5 @@
 // client/js/player/rigRegistry.js
-// Excepciones opcionales por personaje (Opción C de AUDITORIA_INDIVIDUAL_SKINS.md): un solo manifiesto, sin mover ningún
+// Excepciones opcionales por personaje (Opción C de docs/personajes/AUDITORIA_INDIVIDUAL_SKINS.md): un solo manifiesto, sin mover ningún
 // .glb ni cambiar rutas (el CDN y las pruebas siguen igual). Un personaje nuevo NO necesita entrada aquí: basta su .glb y
 // una línea en characterModels.js; rigProfile.js calcula solo huesos, dedos y pose. Se añade una entrada solo si el
 // cuerpo necesita corregirse a mano.

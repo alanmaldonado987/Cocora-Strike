@@ -46,6 +46,7 @@ import { HIT_STOP_MS, lowHealthAmount, heartbeatBpm, TP_AIM_MODES } from './play
 import { VoxelWorld } from './world/world.js';
 import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
+import { installSimulatedPointerLock } from './core/simulatedPointerLock.js';
 import { createRenderer, createGpuWarmUp, readQualityPreset, readQualityChoice, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings, applyAnisotropyCap, resolveQualityId, clearAutoDowngrade, qualityChoices } from './core/quality.js';
 import { createPerfGuard, readStartGpuLevel, rememberGpuLevel, rememberMobileTier, withinMobileCeiling, mobileTierForCost, MOBILE_ORDER } from './core/autoQuality.js';
 import { installCheapLighting } from './core/cheapLighting.js';
@@ -114,7 +115,7 @@ import { createFpsMeter } from './ui/fpsMeter.js';
 import { createPingMeter } from './net/pingMeter.js';
 import { protoWasmModeFromUrl, simWasmModeFromUrl } from './net/prediction.js';
 import { createPerfOverlay } from './ui/perfOverlay.js';
-import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
+import { preloadExternalModelAssets } from './models/cocoraModels.js';
 import { preloadCocoraModels, toToonMaterial, markSharedCocoraResource, restoreReleasedCocoraTextures, cocoraTextureReleaseStats, fetchCocoraModelBytes, releaseSharedCocoraModelBytes } from './world/cocoraAssets.js';
 import { preloadEventLods } from './world/eventModels.js';
 import { preloadAttachmentModels } from './player/attachmentModels.js';
@@ -157,6 +158,8 @@ import { createTouchControls } from './core/touchControls.js';
 import { hydrateIcons, setIconText } from './ui/icons.js';
 
 const container = document.getElementById('game-container');
+// En las pruebas automáticas el mouse se captura de mentira: el Chrome invisible encerraba el cursor del equipo
+installSimulatedPointerLock();
 // Móvil o tableta (core/mobile.js): HUD compacto, apaisado a pantalla completa y controles táctiles; en el escritorio nada
 installMobileShell();
 // Tiempos de arranque (ms desde que se abrió la página): window.__boot.marks

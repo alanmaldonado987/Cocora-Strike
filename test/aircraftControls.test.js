@@ -2,9 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { buildAC130Transport } from '../Modelos 3D/ac130Transport.js';
-import { buildCH47Transport } from '../Modelos 3D/ch47Transport.js';
-import { solveMountAim } from '../Modelos 3D/avionesShared.js';
+import { buildAC130Transport } from '../client/js/models/ac130Transport.js';
+import { buildCH47Transport } from '../client/js/models/ch47Transport.js';
+import { solveMountAim } from '../client/js/models/avionesShared.js';
 
 function step(rig, seconds) {
   const n = Math.ceil(seconds / 0.05);

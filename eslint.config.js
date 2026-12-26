@@ -2,7 +2,7 @@ import js from '@eslint/js';
 import globals from 'globals';
 
 export default [
-  { ignores: ['node_modules/**', 'Modelos 3D/*/**', 'dist/**', 'shared/wasm/**', 'rust/target/**'] },
+  { ignores: ['node_modules/**', 'Modelos 3D/**', 'dist/**', 'shared/wasm/**', 'rust/target/**'] },
   js.configs.recommended,
   {
     files: ['**/*.js'],
@@ -32,7 +32,7 @@ export default [
     languageOptions: { sourceType: 'commonjs', globals: globals.node }
   },
   {
-    files: ['client/**/*.js', 'Modelos 3D/**/*.js'],
+    files: ['client/**/*.js'],
     languageOptions: { globals: { ...globals.browser, io: 'readonly' } }
   },
   {

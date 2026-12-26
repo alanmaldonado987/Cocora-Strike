@@ -4,7 +4,7 @@
 //   (cadera sobre el cojín, espalda al respaldo, botas en el piso) y las manos en la cíclica/colectiva o en el mando.
 // - Artilleros de pie tras cada afuste: el torso gira con el pan del arma, las manos siguen las empuñaduras (pan,
 //   tilt y el retroceso del grupo) y, mientras disparan, hombros y brazos vibran con la cadencia.
-// Los constructores de las aeronaves solo dejan anclajes vacíos (rig.crewStations, ver Modelos 3D/avionesShared.js).
+// Los constructores de las aeronaves solo dejan anclajes vacíos (rig.crewStations, ver client/js/models/avionesShared.js).
 // Coste: una malla con piel por tripulante; los pilotos se posan una vez y los artilleros se actualizan a 30 Hz solo
 // si la aeronave está cerca del jugador.
 

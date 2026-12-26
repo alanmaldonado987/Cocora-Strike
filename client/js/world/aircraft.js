@@ -3,8 +3,8 @@
 // de la posición del servidor.
 
 import * as THREE from 'three';
-import { buildAC130Transport } from '/Modelos%203D/ac130Transport.js';
-import { buildCH47Transport } from '/Modelos%203D/ch47Transport.js';
+import { buildAC130Transport } from '../models/ac130Transport.js';
+import { buildCH47Transport } from '../models/ch47Transport.js';
 import { PLAYER_STATE } from '/shared/mapData.js';
 import { _tmpVecA, _tmpVecB, _yAxis } from './common.js';
 import { createAircraftCommands, computeAircraftCommands } from './aircraftDirector.js';

@@ -54,7 +54,7 @@ const imp = (names, from) => `import ${names}'${from}';\n`;
 const NODE_BUILD_ID = '368c09e323be';
 const NODE_FOLDERS = [
   '/vendor/robust-predicates/', '/vendor/three-mesh-bvh/', '/vendor/postprocessing/', '/vendor/three-addons/', '/vendor/three.quarks/',
-  '/vendor/quarks.core/', '/vendor/delaunator/', '/vendor/animouse/', '/vendor/ferrsign/', '/vendor/rapier/', '/vendor/three/', '/Modelos%203D/',
+  '/vendor/quarks.core/', '/vendor/delaunator/', '/vendor/animouse/', '/vendor/ferrsign/', '/vendor/rapier/', '/vendor/three/',
   '/shared/'
 ];
 const NODE_PAGE = '<link rel="stylesheet" href="/v/VERSION/client/style.css" /><script>window.__assetBase="/v/VERSION"</script>\n' +
@@ -234,14 +234,15 @@ describe('HTTP del servidor de Rust', { skip: serverBinary() ? false : 'falta co
       await put('client/.env', 'secreto');
       await put('client/.git/config', 'secreto');
       await put('client/con espacio/ñ.js', '1;');
-      await put('Modelos 3D/a.glb', 'x');
+      await put('client/assets/con espacio/a.glb', 'x');
+      await put('Modelos 3D/b.glb', 'secreto');
       await put('fuera.txt', 'secreto');
       await withServer(['--raiz', dir], async ({ server }) => {
         assert.equal((await request(server, '/con%20espacio/%C3%B1.js')).status, 200);
-        const glb = await request(server, '/Modelos%203D/a.glb');
+        const glb = await request(server, '/assets/con%20espacio/a.glb');
         assert.deepEqual([glb.status, glb.h['content-type']], [200, 'model/gltf-binary']);
         for (const url of [
-          '/.env', '/js/../.env', '/.git/config', '/../fuera.txt', '/shared/../../fuera.txt', '/%2e%2e/fuera.txt', '/..%2ffuera.txt',
+          '/.env', '/Modelos%203D/b.glb', '/js/../.env', '/.git/config', '/../fuera.txt', '/shared/../../fuera.txt', '/%2e%2e/fuera.txt', '/..%2ffuera.txt',
           '/..%5cfuera.txt', '/shared/..%5c..%5cfuera.txt', '/%2eenv', '/%', '/a%00.js', '/no-existe.js', '/js', '/shared',
           '/C:/Windows/win.ini', '/shared/C:%5cWindows%5cwin.ini', '//fuera.txt', '/index.html:nombre', '/index.html::$DATA', '/NUL', '/index.html.'
         ]) {

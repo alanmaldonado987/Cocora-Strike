@@ -1,6 +1,6 @@
 // tools/perf/loader.mjs
-// Hook de módulos para Node: resuelve los imports absolutos del cliente ('/shared/...', '/Modelos%203D/...')
-// contra la raíz del repo, como lo hace el servidor Express en el navegador.
+// Hook de módulos para Node: resuelve los imports absolutos del cliente ('/shared/...')
+// contra la raíz del repo, como lo hace el servidor en el navegador.
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import path from 'node:path';

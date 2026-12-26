@@ -14,7 +14,7 @@ const STATUS_PREFIX = '@estado ';
 const EXE_NAME = process.platform === 'win32' ? 'cocora-server.exe' : 'cocora-server';
 
 /**
- * El ejecutable: junto al juego en el programa instalado, o el que se compiló en el repositorio. null si no está.
+ * El ejecutable: junto al juego, si se copió ahí, o el que se compiló en el repositorio. null si no está.
  * @param {string} root
  * @returns {string | null}
  */

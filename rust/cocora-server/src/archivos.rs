@@ -27,7 +27,7 @@ use crate::red::Cable;
 
 /// Prefijo de la dirección → carpeta del proyecto, del más largo al más corto (`mounts`). Bajo la versión el cliente va en
 /// `/client/`, como en el repositorio: hay módulos que importan `../../../shared/…`.
-pub const CARPETAS: [(&str, &str); 15] = [
+pub const CARPETAS: [(&str, &str); 14] = [
     (
         "/vendor/robust-predicates",
         "node_modules/robust-predicates",
@@ -51,7 +51,6 @@ pub const CARPETAS: [(&str, &str); 15] = [
         "node_modules/@dimforge/rapier3d-deterministic-compat/dist",
     ),
     ("/vendor/three", "node_modules/three/build"),
-    ("/Modelos 3D", "Modelos 3D"),
     ("/client", "client"),
     ("/shared", "shared"),
     ("", "client"),

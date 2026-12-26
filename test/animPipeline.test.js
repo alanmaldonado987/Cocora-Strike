@@ -1,4 +1,4 @@
-// Regresión del conjunto de animación en tercera persona (docs/AUDITORIA_ANIMACIONES_PERSONAJES.md): parkour sin arma en
+// Regresión del conjunto de animación en tercera persona (docs/auditorias/AUDITORIA_ANIMACIONES_PERSONAJES.md): parkour sin arma en
 // las manos, abatido con los huesos reales del rig y retarget que conserva la cadera y el giro de cada cuerpo (pose T y A)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

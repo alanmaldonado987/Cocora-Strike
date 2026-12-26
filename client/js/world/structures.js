@@ -4,15 +4,15 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { buildAH64ApacheWreckSite } from '/Modelos%203D/ah64Wreck.js';
-import { isSharedArmasV1Geometry } from '/Modelos%203D/armasV1.js';
-import { isSharedAircraftGeometry } from '/Modelos%203D/avionesShared.js';
+import { buildAH64ApacheWreckSite } from '../models/ah64Wreck.js';
+import { isSharedArmasV1Geometry } from '../models/armasV1.js';
+import { isSharedAircraftGeometry } from '../models/avionesShared.js';
 import {
   MODEL_TEX,
   applyArchitecturalBoxUVs,
   getColonialHouseMaterials,
   buildExternalCocoraSignGroup
-} from '/Modelos%203D/cocoraModels.js';
+} from '../models/cocoraModels.js';
 import { createCelToonMaterial, perturbGeometry } from './materials.js';
 import { buildCaveShell, buildStrataBoulder } from './caveRock.js';
 import { createEraModel } from './eventModels.js';

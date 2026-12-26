@@ -39,6 +39,7 @@ pub mod grabacion;
 pub mod instantanea;
 pub mod jugador;
 mod malecon;
+mod melee;
 pub mod ocupantes;
 pub mod paquetes;
 pub mod plano;

@@ -34,6 +34,7 @@ import {
   raycastVoxels
 } from '/shared/mapData.js';
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
+import { HALCON_GUN } from '/shared/drones.js';
 import { getWaterProfileAt } from '/shared/math.js';
 import { RESPAWN_DELAY_MS } from '/shared/resurgenceMode.js';
 import { SoundEngine } from './audio/audio.js';
@@ -77,9 +78,11 @@ import { createMinimap } from './ui/minimap.js';
 import { mapDisplayName, mapFullName } from './ui/resurgenceText.js';
 import { createKillfeed } from './ui/killfeed.js';
 import { createLobby } from './ui/lobby.js';
-import { createArmory, loadSavedWeaponSkins } from './ui/armory.js';
-import { createLoadoutPicker, loadSavedLoadout } from './ui/loadoutPicker.js';
+import { createArmory, loadSavedWeaponSkins, saveWeaponSkins } from './ui/armory.js';
+import { createLoadoutPicker, loadSavedLoadout, saveLoadout } from './ui/loadoutPicker.js';
 import { createMainMenu } from './ui/mainMenu.js';
+import { createNewsModal } from './ui/novedades.js';
+import { createAccountPanel } from './ui/accountPanel.js';
 import { createGameMenu } from './ui/gameMenu.js';
 import { createScoreboard } from './ui/scoreboard.js';
 import { createPracticeArsenal } from './ui/practiceArsenal.js';
@@ -105,7 +108,7 @@ import { createTestEnvironment, TIME_PRESETS, FOG_PRESETS } from './world/testEn
 import { createShowcase, showcaseCatalog, SHOWCASE_EMOTES } from './world/showcase.js';
 import { createLobbyShowcase } from './ui/lobbyShowcase.js';
 import { createMapLoading } from './ui/mapLoading.js';
-import { recordMatch, isNewMatchEnd, loadNickname, saveNickname, loadStats, levelOf, xpForMatch } from './ui/playerStats.js';
+import { recordMatch, isNewMatchEnd, loadNickname, saveNickname, loadStats, saveStats, levelOf, xpForMatch } from './ui/playerStats.js';
 import { renderCharacterPortraits, renderWeaponPortraits, renderParachutePortraits } from './ui/loadoutPortraits.js';
 import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS, PARACHUTE_OPTIONS } from '/shared/loadout.js';
 import { SIGHTS, compatibleSights } from '/shared/sights.js';
@@ -151,7 +154,9 @@ import { pickPingHit } from './ui/pingAim.js';
 import { PING_TTL_MS, PING_REMOVE_AIM_RAD, pingPressAction } from '/shared/pings.js';
 import { updateOutlineScale } from './player/avatarOutline.js';
 import { createVoxelAvatar } from './player/avatar.js';
-import { disposeWeaponMesh } from './player/weaponVariants.js';
+import { disposeWeaponMesh, createWeaponVariantMesh } from './player/weaponVariants.js';
+import { isSharedArmasV1Geometry } from './models/armasV1.js';
+import { createThrownBlades } from './world/thrownBlades.js';
 import { installPageLifecycle } from './net/pageLifecycle.js';
 import { installMobileShell, isMobileMode } from './core/mobile.js';
 import { createTouchControls } from './core/touchControls.js';
@@ -506,7 +511,8 @@ function mapIsBuilt(seed, mapId) {
 async function buildMatchMap(seed, mapId) {
   if (mapIsBuilt(seed, mapId)) return true;
   const token = ++mapBuildToken;
-  mapLoading.show(mapFullName(mapId), mapId);
+  await mapLoading.show(mapFullName(mapId), mapId); // la foto del mapa tiene que verse antes de ocupar el hilo
+  if (token !== mapBuildToken) return false;
   let built = null;
   try {
     built = await world.buildFromSeedAsync(seed, mapId, (k) => mapLoading.set(4 + k * 80, k < 0.5 ? 'Generando el terreno…' : 'Colocando edificios, árboles y agua…'));
@@ -888,7 +894,7 @@ const killcam = createKillcam({
     else audio.playExplosion(d, data);
   },
   emitShot: (shot, muzzle, firstPerson) => {
-    const from = muzzle || shot.origin;
+    const from = shot.droneId ? shot.origin : muzzle || shot.origin; // (la torreta del dron no sale de sus manos)
     if (!from || !shot.endPoint) return;
     if (shot.weapon !== 'fists') {
       world.spawnShotFX(from, shot.endPoint, shot.hitPlayer, shot.extraEnds, null);
@@ -1128,6 +1134,11 @@ const decals = createDecals(scene, () => currentMap, () => localPlayer);
 const remoteFootprints = createRemoteFootprints(decals);
 // Vainas que caen y humo del cañón al disparar
 const gunFx = createGunFx(scene, () => currentMap, () => localPlayer, { addLightAnchor: world.addLightAnchor.bind(world) });
+// Armas blancas lanzadas: el modelo que vuela y se clava (world/thrownBlades.js)
+const thrownBlades = createThrownBlades(scene, {
+  createMesh: (variant) => createWeaponVariantMesh('fists', variant),
+  disposeMesh: (mesh) => disposeWeaponMesh(mesh, isSharedArmasV1Geometry)
+});
 world.impactFxExternal = true; // sin los cuadritos amarillos de impacto: polvo, astillas y chispas de gunFx
 const _splash = { x: 0, y: 0, z: 0 };
 
@@ -1226,6 +1237,38 @@ function emitHeavyLaunchFx(data) {
   const sy = Math.sin(yaw);
   _blastPos.set(px - cy * 0.18, data.origin.y - 0.05, pz + sy * 0.18).addScaledVector(_blastDir, -0.45);
   explosivesFx.launchBlast(wSpec.projectile, _blastPos, _blastDir, blastDistance(_blastPos));
+}
+
+/** El hueco de una bala del dron se busca desde cerca: desde arriba lo taparía el techo invisible de los escenarios. */
+function nearImpactOrigin(from, point) {
+  const len = Math.hypot(point.x - from.x, point.y - from.y, point.z - from.z) || 1;
+  const k = Math.min(1, 8 / len);
+  return { x: point.x - (point.x - from.x) * k, y: point.y - (point.y - from.y) * k, z: point.z - (point.z - from.z) * k };
+}
+
+const _droneMuzzle = new THREE.Vector3();
+/** Torreta del Halcón (SHOT_FIRED con droneId): trazadora, fogonazo en el dron y sonido. */
+function droneGunShot(data) {
+  const self = data.shooterId === net.selfId;
+  replayRecorder.recordShot(performance.now() + (self ? 0 : drawDelayMs()), {
+    shooterId: data.shooterId, droneId: data.droneId, origin: data.origin, endPoint: data.endPoint, extraEnds: [],
+    weapon: data.weapon, hitPlayer: data.hitPlayer
+  });
+  let from = data.origin;
+  // Mirando desde la torreta, la boca es la cámara: la trazadora sale por debajo para que se vea
+  if (self && droneControl.viewOnDrone()) from = _droneMuzzle.set(0, -2.5, -9).applyMatrix4(camera.matrixWorld);
+  const ballistic = HALCON_GUN;
+  world.spawnShotFX(from, data.endPoint, data.hitPlayer, [], null, ballistic, false, { ...data, origin: nearImpactOrigin(data.origin, data.endPoint) });
+  const heard = self ? 0 : Math.hypot(data.origin.x - localPlayer.x, data.origin.y - localPlayer.y, data.origin.z - localPlayer.z);
+  audio.playShot(data.weapon, heard, self ? null : data.origin, false, false);
+  if (self) return;
+  const len = Math.hypot(data.endPoint.x - data.origin.x, data.endPoint.y - data.origin.y, data.endPoint.z - data.origin.z);
+  audio.playBulletFlyby?.(data.weapon, data.origin, data.endPoint, bulletTimeOfFlight(ballistic, len));
+  _remoteFwd.set(data.endPoint.x - data.origin.x, data.endPoint.y - data.origin.y, data.endPoint.z - data.origin.z);
+  if (_remoteFwd.lengthSq() > 1e-4) {
+    _droneMuzzle.set(data.origin.x, data.origin.y, data.origin.z);
+    gunFx.emitShot({ weapon: data.weapon, muzzle: _droneMuzzle, forward: _remoteFwd.normalize() });
+  }
 }
 
 /** Distancia de la cámara a un efecto (lejos, launchBlast lo simplifica o no lo dibuja). */
@@ -1368,6 +1411,11 @@ const airdropFx = createAirdropFx(scene, {
 // En partida la apariencia de cada ranura la decide el servidor (el botín recogido trae su propio modelo)
 let lastServerSkins = null;
 function applyServerSkins(skins) {
+  // Arma blanca lanzada: se pasó a puños sin esperar al servidor; si no lo confirmó (lanzamiento rechazado), manda él
+  if (skins && skins === lastServerSkins && localPlayer.meleeLocalAt && performance.now() - localPlayer.meleeLocalAt > 1200) {
+    localPlayer.meleeLocalAt = 0;
+    if (localPlayer.weaponSkins?.fists !== skins.fists) localPlayer.setWeaponSkins(skins);
+  }
   if (skins === lastServerSkins) return;
   lastServerSkins = skins;
   localPlayer.setWeaponSkins(skins);
@@ -1422,6 +1470,8 @@ const net = new NetworkManager(scene, {
       if (!pageBuildId) pageBuildId = info.buildId;
       else if (info.buildId !== pageBuildId) reloadForNewBuild();
     }
+    // El código compartido cambió en el disco y el servidor sigue con el de antes: lo que manda ya no se lee bien
+    if (info.staleCode) hud.showToast?.('El servidor quedó con código viejo: hay que reiniciarlo', 'alert-triangle');
   },
 
   onLobbyJoined(data) {
@@ -1434,6 +1484,41 @@ const net = new NetworkManager(scene, {
     // El servidor necesita la apariencia de armas para repartirla a los demás jugadores
     if (localPlayer.weaponSkins) net.sendWeaponSkins(localPlayer.weaponSkins);
     sendLoadout();
+  },
+
+  /**
+   * Cuenta en el servidor (rust/cocora-server/src/cuentas.rs). La primera vez pide lo guardado en este navegador; después manda él: sus
+   * estadísticas pisan la copia de aquí (al entrar y al terminar cada partida).
+   */
+  onAccount({ needsImport, data, recovered }) {
+    accountPanel.enable();
+    if (recovered) {
+      // Cuenta traída con su código: sus datos pasan a ser los de este navegador y la página vuelve a cargar con ellos
+      saveStats(data.stats);
+      if (data.nombre) saveNickname(data.nombre);
+      if (data.loadout) saveLoadout(data.loadout);
+      if (data.skins) saveWeaponSkins(data.skins);
+      newsModal.setSeen(data.novedades);
+      accountPanel.recovered();
+      setTimeout(() => location.reload(), 600);
+      return;
+    }
+    if (needsImport) {
+      net.sendAccountImport({ stats: loadStats(), loadout, skins: localPlayer.weaponSkins, novedades: newsModal.seen() });
+      return;
+    }
+    const before = levelOf(loadStats()).level;
+    saveStats(data.stats);
+    mainMenu.refreshStats();
+    if (levelOf(loadStats()).level !== before && net.selfId) sendLoadout(); // el nivel que ven los demás en la sala
+    // Novedades vistas: vale la más avanzada de las dos (la ventana pudo cerrarse antes de entrar a la sala)
+    if (newsModal.seen() > data.novedades) net.sendNewsSeen(newsModal.seen());
+    else newsModal.setSeen(data.novedades);
+  },
+
+  /** Código de recuperación nuevo, o por qué no valió el que se escribió (ui/accountPanel.js). */
+  onAccountRecovery(res) {
+    accountPanel.onRecovery(res);
   },
 
   /** El anfitrión nos expulsó: aviso a pantalla completa (el servidor ya cerró la conexión). */
@@ -1809,7 +1894,7 @@ const net = new NetworkManager(scene, {
 
     const me = snapshot.players?.[net.selfId];
     if (me) {
-      localPlayer.hp = me.hp;
+      if (me.hp !== undefined) localPlayer.hp = me.hp; // (llega aparte, en NEAR_STATE)
       localPlayer.armor = me.armor || 0;
       localPlayer.shield = me.shield || 0;
       localPlayer.kills = me.kills;
@@ -2040,7 +2125,24 @@ const net = new NetworkManager(scene, {
     hud.showToast(`Soltaste: ${lootItemLabel({ type: data.type, variant: data.variant })}`);
   },
 
+  onMeleeThrown(data) {
+    thrownBlades.spawn(data);
+    if (data.playerId !== net.selfId) {
+      const dist = Math.hypot(data.x - localPlayer.x, data.y - localPlayer.y, data.z - localPlayer.z);
+      audio.playShot('fists', dist, { x: data.x, y: data.y, z: data.z }, false);
+    }
+  },
+
+  onMeleeLanded(data) {
+    thrownBlades.land(data);
+    bulletImpactAt('fists', { x: data.x - data.dx, y: data.y - data.dy, z: data.z - data.dz }, { x: data.x, y: data.y, z: data.z }, data.hit === 'body');
+  },
+
   onShotFired(data) {
+    if (data.droneId) {
+      droneGunShot(data);
+      return;
+    }
     localPlayer.spectatorShot(data.shooterId, data.weapon, Boolean(data.suppressed));
     // Para la repetición: los ajenos se dibujan con retraso; los propios, ya
     replayRecorder.recordShot(performance.now() + (data.shooterId === net.selfId ? 0 : drawDelayMs()), {
@@ -2130,6 +2232,8 @@ const net = new NetworkManager(scene, {
       }
     }
 
+    // La cadena de golpes propia sigue a la del servidor (si un golpe no llegó, el siguiente no se anima como remate)
+    if (data.shooterId === net.selfId && Number.isInteger(data.combo) && localPlayer.meleeClock) localPlayer.meleeClock.comboStep = data.combo;
     if (data.shooterId === net.selfId && localPlayer.weapons[data.weapon]) {
       localPlayer.weapons[data.weapon].mag = data.mag;
       localPlayer.reserveAmmo = data.reserveAmmo;
@@ -2138,12 +2242,12 @@ const net = new NetworkManager(scene, {
 
   // Corrección de una bala que voló más de un tick: el impacto real (sangre, o polvo y hueco en la superficie)
   onBulletImpact(data) {
-    if (data?.point) bulletImpactAt(data.weapon, data.origin, data.point, Boolean(data.hitPlayer));
+    if (data?.point) bulletImpactAt(data.weapon, data.fromDrone ? nearImpactOrigin(data.origin, data.point) : data.origin, data.point, Boolean(data.hitPlayer));
   },
 
   onPlayerDamaged(data) {
     if (data.attackerId === net.selfId && data.targetId !== net.selfId) {
-      damageLog.addDealt(data, lastSnapshotPlayers?.[data.targetId]?.hp, performance.now());
+      damageLog.addDealt(data, data.hpBefore ?? lastSnapshotPlayers?.[data.targetId]?.hp, performance.now());
       // Baja (o abatido): marca roja y su propio golpe; chaleco o escudo: marca gris azulada
       const lethal = (data.hp ?? 1) <= 0;
       // Golpe cuerpo a cuerpo que acierta: el arma en pantalla se congela un instante y la vista da un tirón
@@ -2161,6 +2265,8 @@ const net = new NetworkManager(scene, {
       hud.showEnemyHealthFeedback(data.targetName, data.hp, data.maxHp || 100);
     }
     if (data.targetId === net.selfId) {
+      // (si este golpe lo mata, su cuerpo cae según de dónde vino: soldierClips.js deathNodeFor)
+      if (data.from) localPlayer.avatar?.setDeathHit?.(data.from.x, data.from.z, Boolean(data.isHeadshot));
       damageLog.addReceived(data, localPlayer.hp, performance.now()); // antes de pisar la vida que tenías
       localPlayer.hp = data.hp;
       if (data.armor !== undefined) localPlayer.armor = data.armor;
@@ -2344,7 +2450,8 @@ const net = new NetworkManager(scene, {
         reason: data.reason,
         now: performance.now(),
         selfPos: localPlayer,
-        killer: lastSnapshotPlayers?.[data.killerId],
+        // (la vida que le quedó llega en el aviso: pudo eliminarte de lejos, sin que recibieras la suya)
+        killer: data.killerHp === undefined ? lastSnapshotPlayers?.[data.killerId] : { ...lastSnapshotPlayers?.[data.killerId], hp: data.killerHp },
         nameOf: (id) => lastSnapshotPlayers?.[id]?.name
       });
       // Repetición desde los ojos de quien te eliminó (si fue alguien y está grabado)
@@ -2894,6 +3001,7 @@ const consoleCommands = createConsoleCommands({
   // Práctica (antes en la consola de vehículos): un vehículo delante, montado o no, e «ir» a un lugar
   devSpawnVehicle: (type, ride) => net.devSpawnVehicle(type, ride),
   devTeleport: (x, z) => net.devTeleport(x, z),
+  devGrantDrone: (type) => net.devGrantDrone(type),
   // Campo de pruebas (rust/cocora-sala/src/campo.rs): entrar, comandos con el punto al que se apunta, entorno y vitrinas
   startTestField: () => net.startGame({ testField: true }),
   inTestField: () => testFieldMatch && inGameView(),
@@ -3178,6 +3286,8 @@ localPlayer.onShotFx = (shot) => {
 localPlayer.onCasingDrop = (drop) => gunFx.emitDrop(drop);
 localPlayer.onReloadRequest = () => net.requestReload();
 localPlayer.onSwitchWeaponRequest = (w) => net.requestSwitchWeapon(w);
+localPlayer.onMeleeHandsRequest = (hands) => net.setMeleeHands(hands);
+localPlayer.onThrowMeleeRequest = (dir) => net.throwMelee(dir);
 localPlayer.onSelectThrowableRequest = (type) => net.selectThrowable(type);
 localPlayer.onDetonateRequest = () => net.detonateCharges();
 // Primera persona: la granada o el cohete propios salen de la mano / del tubo en el fotograma del lanzamiento
@@ -3398,6 +3508,10 @@ localPlayer.onCameraModeChanged = (mode) => {
 localPlayer.setWeaponSkins(loadSavedWeaponSkins());
 // Lobby principal: menú (modos, paneles, perfil) y el personaje elegido en 3D en el centro
 const mainMenu = createMainMenu({ ui, audio });
+// novedades.json: se abre sola si hay entradas que el jugador no ha visto; lo visto va también a su cuenta
+const newsModal = createNewsModal({ audio, onSeen: (id) => net.sendNewsSeen(id) });
+// Cuenta: código de recuperación y traer una cuenta a este navegador
+const accountPanel = createAccountPanel({ audio, onNewCode: () => net.sendRecoveryNew(), onRecover: (code) => net.sendRecover(code) });
 // Modo Equipos: panel de la sala (bandos y opciones) e interfaz en partida (marcador, aliados, revivir)
 const teamLobby = createTeamLobby({ root: document.getElementById('tm-root'), net, audio, getSelfId: () => net.selfId });
 // Modo Resurgimiento: el mismo panel de bandos con sus opciones (escenario, tamaño, duración, arma inicial, bots)
@@ -4120,6 +4234,7 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
   explosivesFx.update(dt, net.serverClock.renderTime(performance.now()));
   airdropFx.update(performance.now());
   gunFx.update(dt);
+  thrownBlades.update(dt);
   refreshOwnTracers();
   hud.update(dt);
   pingMarkers.update();

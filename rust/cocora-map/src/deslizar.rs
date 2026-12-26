@@ -1,7 +1,7 @@
 //! Colisión deslizante horizontal: `resolveSlidingHorizontal` de `shared/physics/collision.js`, que usa
 //! `findSafeLootPlacement` del mapa. El resto de `collision.js` (movimiento) es de la fase 1e.
 
-use crate::espacial::{Forma, IndiceColisiones};
+use crate::espacial::{Colisionador, Forma, IndiceColisiones};
 use cocora_math::js;
 
 /// Altura (sobre los pies) hasta la que una caja transitable deja de bloquear en horizontal (`WALKABLE_SKIP_HEIGHT`,
@@ -12,6 +12,26 @@ const WALKABLE_SKIP_HEIGHT: f64 = 0.85;
 const ERA_PROXY_SKIP_HEIGHT: f64 = 0.45;
 /// Margen de consulta de las cajas finas (`FINE_SLIDE_MARGIN`): lo que el punto puede moverse en las 3 pasadas.
 const FINE_SLIDE_MARGIN: f64 = 1.2;
+
+/// `slideStepsOver(c, y)`: si el choque horizontal deja pasar el colisionador a esta altura de los pies porque se sube
+/// como escalón. Lo que no pasa de 0,38 m sobre los pies (las rocas, solo hasta 5 cm) y las cajas transitables hasta su
+/// altura de escalón.
+pub fn sube_como_escalon(c: &Colisionador, y: f64) -> bool {
+    let pie = if c.tag == "boulder" {
+        y + 0.05
+    } else {
+        y + 0.38
+    };
+    if pie >= c.max_y() {
+        return true;
+    }
+    let salto = if c.tag == "era_structure" || c.tag == "ship_prop" {
+        ERA_PROXY_SKIP_HEIGHT
+    } else {
+        WALKABLE_SKIP_HEIGHT
+    };
+    c.walkable_top && c.max_y() <= y + salto
+}
 
 /// `resolveSlidingHorizontal({ colliders, worldHalf }, x, y, z, radius, height)`: empuja (x, z) fuera de las cajas y cilindros
 /// cercanos, en 3 pasadas sobre una sola consulta y en el orden de `queryNear`. `y` son los pies; `world_half` es
@@ -29,7 +49,6 @@ pub fn deslizar_horizontal(
     let mut rx = js::max(-limit, js::min(limit, x));
     let mut rz = js::max(-limit, js::min(limit, z));
 
-    let y_bottom = y + 0.38;
     let y_top = y + height - 0.04;
 
     let nearby = idx.cerca(rx, rz, radius + 2.2, radius + FINE_SLIDE_MARGIN);
@@ -41,20 +60,7 @@ pub fn deslizar_horizontal(
                 continue;
             }
             // Las rocas no se "saltan" por la franja de 0.38 m de los escalones
-            let pie = if c.tag == "boulder" {
-                y + 0.05
-            } else {
-                y_bottom
-            };
-            if y_top <= c.min_y() || pie >= c.max_y() {
-                continue;
-            }
-            let salto = if c.tag == "era_structure" || c.tag == "ship_prop" {
-                ERA_PROXY_SKIP_HEIGHT
-            } else {
-                WALKABLE_SKIP_HEIGHT
-            };
-            if c.walkable_top && c.max_y() <= y + salto {
+            if y_top <= c.min_y() || sube_como_escalon(c, y) {
                 continue;
             }
             match c.forma {

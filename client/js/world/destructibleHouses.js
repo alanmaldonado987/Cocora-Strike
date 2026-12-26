@@ -2,10 +2,11 @@
 // Fincas destructibles en el cliente (las de "Modelos 3D/Elementos 3D/Casas 3D", horneadas con tools/bake_casas_3d.mjs):
 // - La malla de la casa se parte por la cuadrícula de fragmentos de su tipo (shared/map/destructibleHouses.js). Cada
 //   casa es UNA malla con un grupo por material y, dentro de cada grupo, los triángulos ordenados por fragmento:
-//   destruir un fragmento colapsa solo sus rangos de vértices.
-// - Lo destruido sale volando como trozos de la propia malla (con su textura) más cascotes de revoque y teja, cae
-//   con física sencilla, se acuesta en el piso y se QUEDA ahí: al asentarse se funde en la malla de escombros de
-//   la casa para no sumar llamadas de dibujo.
+//   destruir un fragmento colapsa solo sus rangos de vértices. La base (piso y zócalo, dhBaseTop) va aparte y no se
+//   borra nunca: de una casa volada queda su plataforma limpia.
+// - Lo destruido sale volando como trozos de la propia malla (con su textura) más cascotes de revoque y teja, con
+//   física sencilla. Los trozos de la malla se deshacen al tocar el piso; los cascotes se acuestan y se QUEDAN ahí,
+//   fundidos en una malla por material para no sumar llamadas de dibujo.
 // - Las puertas y las contraventanas son puertas normales del mapa (structures.js las dibuja con el DoorBatcher); los
 //   vidrios de las ventanas se dibujan aquí, todos juntos, y cada uno se oculta por su lado al romperse.
 // Mixin de VoxelWorld (usa `this` como el mundo).
@@ -20,6 +21,8 @@ import {
 } from './cocoraVisuals.js';
 import {
   HOUSE_GLASS_STYLE,
+  clipPolygon,
+  dhBaseTop,
   dhCellCoords,
   dhTypeOf,
   fractureTriangles,
@@ -31,6 +34,10 @@ const GRAVITY = 22;
 const MAX_ACTIVE = 160;
 /** Tamaño de los sub-trozos en que se rompe un fragmento (m). */
 const PIECE = 1.0;
+/** Celda de la plantilla donde va la base de la casa (piso y zócalo): ningún fragmento la tiene, así que no se borra. */
+const BASE_CELL = -1;
+/** Segundos que tarda en deshacerse un trozo de la malla de la casa después de tocar el piso. */
+const CRUMBLE_TIME = 0.45;
 
 const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
@@ -59,6 +66,7 @@ function fractureTemplate(type) {
   let hasColor = false;
   const normalMat = new THREE.Matrix3();
   const n = new THREE.Vector3();
+  const baseY = dhBaseTop(type);
   model.traverse((o) => {
     if (!o.isMesh) return;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
@@ -113,6 +121,7 @@ function fractureTemplate(type) {
       const useColor = Boolean(C && src.vertexColors);
       if (useColor) hasColor = true;
       const tris = [];
+      const base = [];
       for (let i = grp.start; i + 2 < grp.start + grp.count && i + 2 < P.count; i += 3) {
         const tri = [];
         for (let k = 0; k < 3; k++) {
@@ -142,10 +151,29 @@ function fractureTemplate(type) {
             useColor ? C.getX(i + k) : 1, useColor ? C.getY(i + k) : 1, useColor ? C.getZ(i + k) : 1
           ]);
         }
-        tris.push(tri);
+        // Lo que queda por debajo del piso es la base, que no se destruye: se aparta antes de repartir por fragmentos
+        let lo = Infinity;
+        let hi = -Infinity;
+        for (const v of tri) {
+          lo = Math.min(lo, v[1]);
+          hi = Math.max(hi, v[1]);
+        }
+        if (hi <= baseY) base.push(tri[0], tri[1], tri[2]);
+        else if (lo >= baseY) tris.push(tri);
+        else {
+          const below = clipPolygon(tri, 1, baseY, -1);
+          const above = clipPolygon(tri, 1, baseY, 1);
+          for (let k = 1; below && k + 1 < below.length; k++) base.push(below[0], below[k], below[k + 1]);
+          for (let k = 1; above && k + 1 < above.length; k++) tris.push([above[0], above[k], above[k + 1]]);
+        }
       }
       let cells = byMat.get(mi);
       if (!cells) byMat.set(mi, (cells = new Map()));
+      if (base.length) {
+        const list = cells.get(BASE_CELL);
+        if (list) list.push(...base);
+        else cells.set(BASE_CELL, base);
+      }
       fractureTriangles(
         tris,
         (cell, a, b, c) => {
@@ -332,8 +360,8 @@ export const destructibleHouseMethods = {
       mesh.updateMatrix();
       mesh.matrixAutoUpdate = false;
       this.dhGroup.add(mesh);
-      // Escombros asentados: trozos con textura de la casa (por material) y cascotes de color
-      const rubble = { textured: [], blocks: [], texturedMeshes: [], blockMeshes: [], dirty: false };
+      // Escombros asentados: los cascotes de color
+      const rubble = { blocks: [], blockMeshes: [], dirty: false };
       this.dhHouses.push({ data: h, tpl, mesh, rubble, hidden: new Set() });
     }
     this.buildHouseGlass(map);
@@ -426,7 +454,8 @@ export const destructibleHouseMethods = {
   spawnCellDebris(entry, cell, blast, fell, animate) {
     const tpl = entry.tpl;
     const world = entry.mesh.matrixWorld;
-    for (const [start, count, mi] of tpl.ranges.get(cell) || []) {
+    // Los trozos de la malla solo vuelan con la explosión (se deshacen al caer): al sincronizar no hacen falta
+    for (const [start, count, mi] of animate ? tpl.ranges.get(cell) || [] : []) {
       const buckets = new Map();
       for (let t = start; t < start + count; t += 3) {
         const cx = (tpl.pos[t * 3] + tpl.pos[t * 3 + 3] + tpl.pos[t * 3 + 6]) / 3;
@@ -449,7 +478,7 @@ export const destructibleHouseMethods = {
     const g = dhTypeOf(entry.data).grid;
     const [ix, iy, iz] = dhCellCoords(cell, g);
     const cellCenter = new THREE.Vector3(g.x0 + (ix + 0.5) * g.sx, g.y0 + (iy + 0.5) * g.sy, g.z0 + (iz + 0.5) * g.sz).applyMatrix4(world);
-    const n = 3 + Math.floor(Math.random() * 3);
+    const n = 5 + Math.floor(Math.random() * 4);
     for (let i = 0; i < n; i++) {
       const mat = iy >= g.ny - 1 && Math.random() < 0.6 ? _rubbleMats[1] : Math.random() < 0.8 ? _rubbleMats[0] : _rubbleMats[2];
       const geo = _rubbleGeo.clone();
@@ -473,8 +502,8 @@ export const destructibleHouseMethods = {
    * Un trozo con física: cae, rebota, se acuesta (su lado más delgado hacia arriba) y se queda en el piso.
    * @param {THREE.BufferGeometry} geometry centrada en el origen
    * @param {THREE.Vector3} worldPos centro del trozo en el mundo
-   * @param {any} houseEntry casa dueña (para fundir los escombros asentados) o null (puerta/ventana)
-   * @param {boolean} textured usa el material de la casa (se funde en sus escombros con textura)
+   * @param {any} houseEntry casa dueña (para fundir los cascotes asentados) o null (puente, puerta o ventana)
+   * @param {boolean} textured trozo de una malla con su material; si es de una casa, se deshace al tocar el piso
    */
   spawnDebrisPiece(geometry, material, worldPos, velocity, animate, houseEntry, textured) {
     const mesh = new THREE.Mesh(geometry, material);
@@ -494,7 +523,10 @@ export const destructibleHouseMethods = {
       target: null,
       floorY: null,
       houseEntry,
-      textured
+      textured,
+      // Trozo de la malla de una casa: se deshace al tocar el piso (restDebrisPiece)
+      crumbles: Boolean(textured && houseEntry),
+      crumble: undefined
     };
     if (!animate) {
       // Sincronización: directo al piso, cerca de donde estaba
@@ -523,6 +555,13 @@ export const destructibleHouseMethods = {
 
   restDebrisPiece(piece, snap) {
     const m = piece.mesh;
+    // Los trozos de la malla de la casa no se quedan: son láminas y astillas que, acostadas unas sobre otras, tapaban
+    // el piso y parpadeaban. En el piso solo quedan los cascotes
+    if (piece.crumbles) {
+      m.removeFromParent();
+      m.geometry.dispose();
+      return;
+    }
     if (snap) {
       m.quaternion.copy(this.flatQuaternion(piece));
       const f = this.floorBelow(m.position.x, m.position.y + 0.5, m.position.z);
@@ -531,10 +570,10 @@ export const destructibleHouseMethods = {
     m.updateMatrix();
     m.matrixAutoUpdate = false;
     m.updateMatrixWorld(true);
-    // Los escombros de la casa se funden en una malla por material (menos llamadas de dibujo)
+    // Los cascotes de la casa se funden en una malla por material (menos llamadas de dibujo)
     if (piece.houseEntry) {
       const r = piece.houseEntry.rubble;
-      (piece.textured ? r.textured : r.blocks).push(m);
+      r.blocks.push(m);
       r.dirty = true;
       this.dhRubbleDirty = true;
     }
@@ -548,6 +587,16 @@ export const destructibleHouseMethods = {
       for (let i = pieces.length - 1; i >= 0; i--) {
         const p = pieces[i];
         const m = p.mesh;
+        if (p.crumble !== undefined) {
+          // Trozo de la casa que ya tocó el piso: se deshace mientras sigue rodando
+          p.crumble += step / CRUMBLE_TIME;
+          if (p.crumble >= 1) {
+            pieces.splice(i, 1);
+            this.restDebrisPiece(p, false);
+            continue;
+          }
+          m.scale.setScalar(1 - p.crumble);
+        }
         if (p.target) {
           // Acostándose sobre el piso
           p.settle += step * 5;
@@ -556,7 +605,7 @@ export const destructibleHouseMethods = {
           m.position.x += p.vel.x * step;
           m.position.z += p.vel.z * step;
           p.vel.multiplyScalar(Math.max(0, 1 - step * 8));
-          if (p.settle >= 1) {
+          if (p.settle >= 1 && !p.crumbles) {
             m.quaternion.copy(p.target);
             m.position.y = p.floorY + p.half;
             pieces.splice(i, 1);
@@ -572,6 +621,7 @@ export const destructibleHouseMethods = {
         if (m.position.y - p.half <= floor && p.vel.y < 0) {
           m.position.y = floor + p.half;
           p.bounces++;
+          if (p.crumbles) p.crumble ??= 0;
           if (p.bounces >= 2 || Math.abs(p.vel.y) < 3) {
             p.floorY = floor;
             p.target = this.flatQuaternion(p);
@@ -600,7 +650,7 @@ export const destructibleHouseMethods = {
     }
   },
 
-  /** Funde los escombros asentados de una casa: uno con la textura de la casa y uno por material de cascote. */
+  /** Funde los cascotes asentados de una casa: una malla por material de cascote. */
   rebuildRubble(entry) {
     const r = entry.rubble;
     r.dirty = false;
@@ -661,13 +711,6 @@ export const destructibleHouseMethods = {
         }
       }
     };
-    const mats = entry.tpl.materials;
-    for (let i = 0; i < mats.length; i++) {
-      const list = r.textured.filter((m) => m.material === mats[i]);
-      if (!list.length && !r.texturedMeshes[i]) continue;
-      r.texturedMeshes[i] = merge(list, mats[i], r.texturedMeshes[i]);
-      retire(list);
-    }
     for (let i = 0; i < _rubbleMats.length; i++) {
       const list = r.blocks.filter((m) => m.material === _rubbleMats[i]);
       r.blockMeshes[i] = merge(list, _rubbleMats[i], r.blockMeshes[i]);

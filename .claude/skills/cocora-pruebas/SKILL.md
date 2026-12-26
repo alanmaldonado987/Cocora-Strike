@@ -38,7 +38,7 @@ Qué prueba va con qué archivo: la columna «Prueba» de la tabla de `CLAUDE.md
 
 **Pruebas con el binario de Rust.** `rustSocket`, `rustServidor*` y `serverProcess` se saltan si no están compilados `cocora-sala` y `cocora-server` (`cargo build --release -p <crate> --manifest-path rust/Cargo.toml`), y con un binario viejo no se prueba el código actual. La que abre el servidor a la red pregunta por el firewall de Windows: ahí solo corre con `COCORA_PROBAR_RED=1`. La e2e juega Battle Royale y, con `E2E_MODO=resurgimiento`, Resurgimiento.
 
-**Reglas de la partida.** Se prueban en `rust/cocora-sala/src/pruebas/`, con una `Sala` y las ayudas de su `mod.rs`. Además, 80 partidas congeladas (`rust/cocora-sala/tests/data/partidas/`) dicen si algo cambió sin querer. Lo que respondía el servidor de Node, que ya no está, quedó en `test/fixtures/respuestasNode.json`, y sus `world_tick`, en `test/helpers/ticksCongelados.mjs`. Qué reemplazó a cada prueba vieja: `docs/EQUIVALENCIA_PRUEBAS.md`.
+**Reglas de la partida.** Se prueban en `rust/cocora-sala/src/pruebas/`, con una `Sala` y las ayudas de su `mod.rs`. Además, 85 partidas congeladas (`rust/cocora-sala/tests/data/partidas/`) dicen si algo cambió sin querer. Lo que respondía el servidor de Node, que ya no está, quedó en `test/fixtures/respuestasNode.json`, y sus `world_tick`, en `test/helpers/ticksCongelados.mjs`. Qué reemplazó a cada prueba vieja: `docs/EQUIVALENCIA_PRUEBAS.md`.
 
 **Pruebas con WASM.** `wasmSim` y `wasmProto` se saltan (entera o en parte) sin `shared/wasm/`: corre `npm run wasm` y mira que no salgan como `skipped`. Con un WASM viejo no se prueba el código actual.
 

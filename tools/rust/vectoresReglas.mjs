@@ -4,7 +4,7 @@
 //
 //   node tools/rust/vectoresReglas.mjs [modos...] [--traza]
 //
-// Modos (sin modos, todos): rayos, rayosValle, rayosMalecon, disparo, impacto, balas, lanzables, inventario, modos, drones (MODOS, al final).
+// Modos (sin modos, todos): rayos, rayosValle, rayosMalecon, disparo, impacto, balas, lanzables, inventario, modos, drones, melee (MODOS, al final).
 // Las granadas y el inventario van resumidos en un SHA-256 por lanzamiento o por secuencia. Con --traza, cada paso queda en
 // tests/data/trazas/ (fuera de git), y la prueba dice cuál es el primero distinto.
 //
@@ -38,13 +38,14 @@ import * as equipos from '../../shared/teamMode.js';
 import * as resurgimiento from '../../shared/resurgenceMode.js';
 import * as carrera from '../../shared/gunGameMode.js';
 import { reviveShiftFor, reviveChestXZ, reviveShiftGoal, stepReviveShiftToward, bodyXZ } from '../../shared/revive.js';
+import * as melee from '../../shared/melee.js';
 import * as balas from '../../shared/bulletSim.js';
 import { isShotSuppressed } from '../../shared/suppressor.js';
 import { HITBOX_POSES, zoneDamageMult, hitboxPoseOf, coverBodyDrop, rayCapsule, bodyPoint, rayHitsBody } from '../../shared/hitbox.js';
 import { coverHitHeight, coverEyeHeight, coverPeekPart } from '../../shared/physics/cover.js';
 import { isBulletSource, absorbWithArmor } from '../../shared/armor.js';
 import { shieldWearOf, shieldRaisedWith, shieldPoseOf, shieldCoversZone, shieldStopsSource, shieldCovers, absorbWithShield } from '../../shared/shield.js';
-import { DRONE_TYPES, droneSphereHit, halconOrbitPose, stepAtlasFlight } from '../../shared/drones.js';
+import { DRONE_TYPES, droneSphereHit, halconOrbitPose, skipScenarioBounds, stepAtlasFlight } from '../../shared/drones.js';
 import { bits, shaLineas } from './huellaValle.mjs';
 
 const REGLAS = fileURLToPath(new URL('../../rust/cocora-rules/tests/data/', import.meta.url));
@@ -129,6 +130,15 @@ function lineasRayos(map, rng, nRayos, nVision) {
     const l = Math.hypot(d[0], d[1], d[2]);
     const h = map.physics.raycastNormal(o[0], o[1], o[2], d[0] / l, d[1] / l, d[2] / l, max);
     out.push(`normal ${ds(o)} ${ds(d)} ${max} = ${h ? hs([h.t, h.nx, h.ny, h.nz]) : '-'}`);
+  }
+  // Las armas del Halcón: de arriba hacia abajo, sin el techo ni las paredes invisibles (la mitad de las veces, por dentro)
+  for (let i = 0; i < nRayos / 5; i++) {
+    const p = punto(i);
+    const o = i % 2 ? [p[0], corto(p[1] + 150), p[2]] : p;
+    const d = i % 2 ? [corto(rng() - 0.5), -1, corto(rng() - 0.5)] : direccion(rng);
+    if (!d[0] && !d[1] && !d[2]) d[1] = -1;
+    const r = raycastVoxels(map, { x: o[0], y: o[1], z: o[2] }, { x: d[0], y: d[1], z: d[2] }, 540, skipScenarioBounds);
+    out.push(`sin_limites ${ds(o)} ${ds(d)} 540 = ${b01(r.hit)} ${bits(r.dist)} ${r.collider ? indice.get(r.collider) : '-'}`);
   }
   for (let i = 0; i < nVision; i++) {
     const p = punto(i * 3);
@@ -376,7 +386,8 @@ function lineasImpacto() {
       isSwimming: si(0.08), downed: si(0.08) ? 1 : 0, isProne: si(0.1), isDiving: si(0.05), isSliding: si(0.08), reviving: si(0.05),
       isCrouching: si(0.4), coverMode: mezcla ? uno([0, 1, 1, 2], rng) : 0, coverPeek: mezcla ? uno([0, 1, 2], rng) : 0,
       coverSide: mezcla ? uno([-1, 0, 1], rng) : 0, coverTop: mezcla ? uno([0, 0.72, 1.48, entre(rng, 0.7, 1.5)], rng) : 0,
-      coverNx: entre(rng, -1, 1), coverNz: entre(rng, -1, 1), x: entre(rng, -90, 90), y: entre(rng, 0, 20), z: entre(rng, -90, 90), yaw: entre(rng, -7, 7)
+      coverNx: entre(rng, -1, 1), coverNz: entre(rng, -1, 1), x: entre(rng, -90, 90), y: entre(rng, 0, 20), z: entre(rng, -90, 90), yaw: entre(rng, -7, 7),
+      vx: uno([0, entre(rng, -8, 8)], rng), vz: uno([0, entre(rng, -8, 8)], rng)
     };
     const zona = /** @type {any} */ (uno(ZONAS, rng));
     const pose = hitboxPoseOf(p);
@@ -385,7 +396,7 @@ function lineasImpacto() {
     const asoma = coverPeekPart(p);
     out.push(
       `cuerpo ${p.state} ${p.moveMode} ${[p.isSwimming, p.downed, p.isProne, p.isDiving, p.isSliding, p.reviving, p.isCrouching].map(b01).join(' ')} ` +
-        `${ds([p.coverMode, p.coverPeek, p.coverSide, p.coverTop, p.coverNx, p.coverNz, p.x, p.y, p.z, p.yaw])} ${zona} = ${pose} ${bits(coverBodyDrop(p))} ` +
+        `${ds([p.coverMode, p.coverPeek, p.coverSide, p.coverTop, p.coverNx, p.coverNz, p.x, p.y, p.z, p.yaw])} ${zona} ${p.vx} ${p.vz} = ${pose} ${bits(coverBodyDrop(p))} ` +
         `${alto === null ? '-' : bits(alto)} ${ojos === null ? '-' : bits(ojos)} ${asoma ? hs([asoma.dx, asoma.dz, asoma.minY, asoma.maxY, asoma.r]) : '-'} ${hs(L(bodyPoint(p, zona, { x: 0, y: 0, z: 0 })))}`
     );
   }
@@ -999,6 +1010,39 @@ function lineasChoquesDron(map) {
   return out;
 }
 
+// ==================== CUERPO A CUERPO ====================
+
+/** La cadena de golpes (con y sin hoja, con relojes vacíos, dentro y fuera de la ventana) y el vuelo del arma lanzada. */
+function lineasMelee() {
+  const rng = createRNG(20261411);
+  const out = [];
+  const variantes = [...WEAPON_VARIANTS.fists.map((v) => v.id), melee.MELEE_HANDS, null];
+  for (let i = 0; i < 1500; i++) {
+    const variante = uno(variantes, rng);
+    const now = entre(rng, 0, 5000);
+    const s = {
+      comboStep: uno([null, undefined, -1, 0, 0, 1, 1, 2, 3, 0.5], rng),
+      comboAt: uno([null, now, corto(now - 1000), corto(now - 1000.0001), entre(rng, -2000, 5000)], rng)
+    };
+    const g = melee.meleeSwing(variante, s, now);
+    out.push(
+      `golpe ${variante ?? '-'} ${s.comboStep ?? '-'} ${s.comboAt ?? '-'} ${now} = ${g.profile.kind} ${g.step} ${bits(g.mult)} ${b01(g.finisher)} ${bits(g.knockback)} ${bits(g.recoverMs)} ` +
+        hs([g.spec.damage, g.spec.range, g.spec.headshotMult, g.spec.fireRateMs])
+    );
+  }
+  for (const v of variantes) out.push(`dano_lanzada ${v ?? '-'} = ${bits(melee.thrownDamage(v))}`);
+  for (let i = 0; i < 1000; i++) {
+    const d = i % 50 === 0 ? [0, -melee.MELEE_THROW.lift, 0] : [entre(rng, -1, 1), entre(rng, -1, 1), entre(rng, -1, 1)];
+    const [pvx, pvz] = i % 3 ? [entre(rng, -9, 9), entre(rng, -9, 9)] : [0, 0];
+    const v = melee.thrownBladeVelocity({ x: d[0], y: d[1], z: d[2] }, pvx, pvz);
+    const o = [entre(rng, -300, 300), entre(rng, 0, 60), entre(rng, -300, 300)];
+    const t = entre(rng, 0, 4);
+    const p = melee.thrownBladeAt({ x: o[0], y: o[1], z: o[2], vx: v.x, vy: v.y, vz: v.z }, t, { x: 0, y: 0, z: 0 });
+    out.push(`lanzada ${ds(d)} ${pvx} ${pvz} ${ds(o)} ${t} = ${hs([v.x, v.y, v.z, p.x, p.y, p.z])}`);
+  }
+  return out;
+}
+
 const MODOS = {
   async rayos() {
     for (const id of ESCENARIOS) {
@@ -1053,6 +1097,9 @@ const MODOS = {
   },
   modos() {
     escribir(REGLAS, 'modos.txt', lineasModos());
+  },
+  melee() {
+    escribir(REGLAS, 'melee.txt', lineasMelee());
   },
   async drones() {
     escribir(REGLAS, 'drones.txt', lineasDrones());

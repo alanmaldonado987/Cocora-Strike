@@ -76,6 +76,16 @@ impl Sala {
         });
     }
 
+    /// `this.io.to(ids).emit(…)` y `this.io.except(ids).emit(…)`
+    pub(crate) fn emitir_para(&mut self, para: Para, nombre: &'static str, datos: Value) {
+        self.avisos.push(Aviso {
+            para,
+            nombre,
+            datos,
+            binarios: Vec::new(),
+        });
+    }
+
     /// Un mensaje con tablas binarias.
     pub(crate) fn emitir_mensaje(&mut self, para: Para, nombre: &'static str, m: Mensaje) {
         self.avisos.push(Aviso {

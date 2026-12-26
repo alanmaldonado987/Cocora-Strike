@@ -85,7 +85,7 @@ export function bindHost(settings) {
 }
 
 /**
- * Variables de entorno para el servidor. El registro de errores y las grabaciones van a la carpeta de datos del programa: la de
+ * Variables de entorno para el servidor. El registro de errores, las grabaciones y las cuentas van a la carpeta de datos del programa: la de
  * instalación puede ser de solo lectura y se borra al desinstalar.
  * @param {ReturnType<typeof sanitizeServerSettings>} settings
  * @param {string} dataDir
@@ -98,7 +98,9 @@ export function serverEnv(settings, dataDir) {
     TRUST_PROXY: settings.trustProxy ? '1' : '0',
     LOG_CONNECTIONS: settings.logConnections ? '1' : '0',
     ERROR_LOG_DIR: path.join(dataDir, 'logs'),
-    COCORA_GRABAR_DIR: path.join(dataDir, 'recordings')
+    COCORA_GRABAR_DIR: path.join(dataDir, 'recordings'),
+    // cuentas.db, junto a los ajustes
+    DATA_DIR: dataDir
   };
 }
 

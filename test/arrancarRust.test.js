@@ -17,7 +17,7 @@ const hasCargo = spawnSync('cargo', ['--version']).status === 0;
 const skip = hasCargo && serverBinary() ? false : 'faltan cargo o cocora-server compilado';
 
 function launch(env) {
-  const child = spawn(process.execPath, [SCRIPT], { env: { ...env, HOST: env.HOST ?? '127.0.0.1', ERROR_LOG_DIR: LOG_DIR }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [SCRIPT], { env: { ...env, HOST: env.HOST ?? '127.0.0.1', ACCOUNTS: '0', ERROR_LOG_DIR: LOG_DIR }, stdio: ['ignore', 'pipe', 'pipe'] });
   const run = { child, output: '', code: new Promise((resolve) => child.once('close', resolve)) };
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (d) => { run.output += d; });
   return run;

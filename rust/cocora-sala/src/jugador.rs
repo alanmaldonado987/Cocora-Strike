@@ -11,6 +11,7 @@ use crate::vehiculos::Atropello;
 use cocora_rules::disparo::RelojTiro;
 use cocora_rules::equipos::Bando;
 use cocora_rules::grupos::{Inventario, Mapa, Portador};
+use cocora_rules::melee::Cadena;
 use cocora_rules::recarga::TipoRecarga;
 use cocora_sim::config_datos::{parachute_config, player_state, swim_config};
 use cocora_sim::estado::{Entrada, EstadoJugador};
@@ -119,6 +120,12 @@ pub struct Jugador {
 
     /// `lastShotAt` y `burstLeft`
     pub reloj: RelojTiro,
+    /// `comboStep` y `comboAt`: por dónde va la cadena de golpes.
+    pub cadena: Cadena,
+    /// `sheathed`: el arma blanca que guardó para ir a puños.
+    pub guardada: Option<&'static str>,
+    /// `hitSeq`: cuántos golpes le han llegado.
+    pub(crate) golpes: u32,
     /// `suppressorFitted` y `adsShot`: cómo mandó su último tiro.
     pub silenciador_puesto: bool,
     pub tiro_con_mira: bool,
@@ -153,6 +160,8 @@ pub struct Jugador {
     pub cabina: Cabina,
     /// `selfSig`: lo privado que ya sabe su cliente.
     pub privado: Option<Value>,
+    /// `nearSig`: la vida y el cargador de quien ve de cerca que ya sabe su cliente.
+    pub cerca: Option<Value>,
 }
 
 /// Los pasos que mandó el cliente y aún no corren, y cuántos se le deben (`server/room/playerActions.js`).
@@ -241,6 +250,9 @@ impl Jugador {
             empunada_en: 0.0,
             arma_lista: 0.0,
             reloj: RelojTiro::default(),
+            cadena: Cadena::default(),
+            guardada: None,
+            golpes: 0,
             silenciador_puesto: false,
             tiro_con_mira: false,
             recorrido: VecDeque::new(),
@@ -261,6 +273,7 @@ impl Jugador {
             altura_de_salto: parachute_config::PLANE_HEIGHT_ABOVE_VALLEY,
             cabina: Cabina::default(),
             privado: None,
+            cerca: None,
         }
     }
 

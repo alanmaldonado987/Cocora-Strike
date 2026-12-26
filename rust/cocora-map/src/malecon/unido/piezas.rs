@@ -69,11 +69,6 @@ fn poste(
     );
 }
 
-/// `x == 0` o NaN, como lo ve un `if (x)` de JS.
-fn falso_js(x: f64) -> bool {
-    x == 0.0 || x.is_nan()
-}
-
 /// La pieza `id` de `SOUTH_PLAZA.moved`: `(from, to)`.
 fn pieza_mudada(id: &str) -> Option<([f64; 2], [f64; 2])> {
     let moved = lista(campo(constantes_sur().crudo("SOUTH_PLAZA"), "moved"));
@@ -182,7 +177,7 @@ fn limites_del_mapa(m: &mut MapaUnido) {
     }
     let l = limites();
     for (cx, dir) in [(l.cx0, -1.0), (l.cx1, 1.0)] {
-        let mut cz = -460.0;
+        let mut cz = -560.0;
         while cz <= l.cz_city + 1.0 {
             poste(
                 &mut m.colisiones,
@@ -197,9 +192,28 @@ fn limites_del_mapa(m: &mut MapaUnido) {
     }
 }
 
-/// Choques que tapan las vías en los extremos (`roadblockLayout`): postes a lo largo de cada vehículo y del ala.
+/// Choques que tapan las vías en los extremos (`roadblockLayout`): postes a lo largo de cada vehículo (el avión,
+/// sobre su huella dibujada).
 fn choques_en_las_vias(m: &mut MapaUnido) {
     for p in choques() {
+        if let Some(huella) = p.footprint {
+            for &[dz, dx0, dx1] in huella {
+                let mut dx = dx0;
+                while dx <= dx1 {
+                    let (cx, cz) = (p.cx + dx, p.cz + dz);
+                    poste(
+                        &mut m.colisiones,
+                        cx,
+                        cz,
+                        0.45,
+                        (0.0, 2.2),
+                        "malecon_static",
+                    );
+                    dx += 1.0;
+                }
+            }
+            continue;
+        }
         let ax = js::cos(p.yaw);
         let az = js::sin(p.yaw);
         let n = js::max(2.0, js::ceil(p.len / 0.8));
@@ -215,17 +229,6 @@ fn choques_en_las_vias(m: &mut MapaUnido) {
                 y,
                 "malecon_static",
             );
-            i += 1.0;
-        }
-        let Some(span) = p.span.filter(|s| !falso_js(*s)) else {
-            continue;
-        };
-        let k = js::ceil(span / 0.8);
-        let mut i = 0.0;
-        while i <= k {
-            let t = (i / k - 0.5) * span;
-            let (cx, cz) = (p.cx - az * t + ax * 2.0, p.cz + ax * t + az * 2.0);
-            poste(&mut m.colisiones, cx, cz, 0.6, (0.0, 2.2), "malecon_static");
             i += 1.0;
         }
     }

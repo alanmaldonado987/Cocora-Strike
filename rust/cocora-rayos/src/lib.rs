@@ -203,7 +203,11 @@ impl MundoRayos {
     /// El mundo con el estado de los colisionadores: las puertas abiertas y los vidrios rotos (`enabled`) se miran en
     /// cada rayo, como en JavaScript.
     pub fn con<'a>(&'a self, idx: &'a IndiceColisiones) -> VistaRayos<'a> {
-        VistaRayos { mundo: self, idx }
+        VistaRayos {
+            mundo: self,
+            idx,
+            sin_limites: false,
+        }
     }
 }
 
@@ -212,15 +216,29 @@ impl MundoRayos {
 pub struct VistaRayos<'a> {
     mundo: &'a MundoRayos,
     idx: &'a IndiceColisiones,
+    /// Los rayos atraviesan el techo y las paredes invisibles de los escenarios pequeños.
+    sin_limites: bool,
 }
 
 impl VistaRayos<'_> {
+    /// `raycastVoxels(..., skipScenarioBounds)` (`shared/drones.js`): las armas del Halcón vienen de arriba y no chocan
+    /// con lo que lleva la etiqueta `bounds`, que solo debe frenar lo que se lanza desde dentro.
+    pub fn sin_limites(self) -> Self {
+        VistaRayos {
+            sin_limites: true,
+            ..self
+        }
+    }
+
     /// `enabledFilter`
     fn cuenta(&self, c: &Collider) -> bool {
         match c.user_data {
             TERRENO => true,
             n if n >= MALLAS => self.mundo.mallas[(n - MALLAS) as usize].1,
-            n => self.idx.colisionador(n as usize).enabled,
+            n => {
+                let c = self.idx.colisionador(n as usize);
+                c.enabled && !(self.sin_limites && c.tag == "bounds")
+            }
         }
     }
 }

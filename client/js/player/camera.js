@@ -17,6 +17,7 @@ import {
   PLAYER_STATE,
   MOVE_MODE,
   WATER_LEVEL,
+  SWIM_CONFIG,
   getWaterDepthAt,
   damp
 } from '/shared/mapData.js';
@@ -96,6 +97,19 @@ export function viewBlendEase(u) {
 
 /** Direcciones de las paredes medidas (ángulo respecto a la espalda de la cámara): atrás, diagonales y lados. */
 const ENCLOSURE_WALL_ANGLES = [0, 0.7, -0.7, Math.PI / 2, -Math.PI / 2];
+/**
+ * Ojos sobre el agua al nadar en primera persona (m). Antes se usaba la altura de ojos de estar de pie (0,40 m sobre el
+ * agua), 25 cm por encima de la cabeza del cuerpo que ven los demás (medida en el soldado: 0,13 a 0,16 m a crol y de 0,14 a
+ * 0,29 m flotando de pie). No se baja del todo hasta ahí: los parches de espuma del río flotan 9 cm sobre el agua y, con
+ * los ojos a 15 cm y el vaivén de la vista (5,5 cm), quedaban a ras de la cámara como una losa clara (probado en partida).
+ */
+export const SWIM_EYE_ABOVE_WATER = Object.freeze({ crawl: 0.25, float: 0.25 });
+/** Altura de los ojos sobre los pies al nadar (los pies flotan a SWIM_CONFIG.floatDepth bajo el agua). */
+export function swimEyeHeight(moveMode) {
+  const crawl = moveMode === MOVE_MODE.SWIM || moveMode === MOVE_MODE.SWIM_FAST;
+  return SWIM_CONFIG.floatDepth + (crawl ? SWIM_EYE_ABOVE_WATER.crawl : SWIM_EYE_ABOVE_WATER.float);
+}
+
 /** Cámara en espacios cerrados: distancia y hombro (normal / apuntando). */
 const INDOOR_CAM = Object.freeze({ dist: 1.85, distAds: 1.45, shoulder: 0.4, shoulderAds: 0.55 });
 
@@ -432,6 +446,8 @@ export const cameraMethods = {
         ? coverCam.eye
         : this.isCrouching
         ? PLAYER_CROUCH_EYE_HEIGHT
+        : this.isSwimming && firstView
+        ? swimEyeHeight(this.moveMode)
         : PLAYER_EYE_HEIGHT;
       this.smoothEyeHeight = stepCriticallyDampedSpring(
         this.eyeHeightSpring,

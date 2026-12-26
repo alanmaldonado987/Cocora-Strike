@@ -93,6 +93,8 @@ pub enum Meta {
     },
     /// Trozo de casa destructible: `{ house, cell }`.
     Casa { house: f64, cell: f64 },
+    /// Base (piso y zócalo) de una casa destructible, que no se rompe: `{ house, base: true }`.
+    CasaBase { house: f64 },
     /// `{ doorId }`
     Puerta { door_id: String },
     /// `{ windowId }`
@@ -122,6 +124,9 @@ impl AHuella for Meta {
                 ("bridge", Valor::Num(*b)),
                 ("section", Valor::Num(*s)),
             ]),
+            Meta::CasaBase { house } => {
+                Valor::objeto([("house", Valor::Num(*house)), ("base", Valor::Bool(true))])
+            }
             Meta::Casa { house, cell } => {
                 Valor::objeto([("house", Valor::Num(*house)), ("cell", Valor::Num(*cell))])
             }

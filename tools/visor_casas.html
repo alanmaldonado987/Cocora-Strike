@@ -1,0 +1,862 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Visor de Casas 3D — Batalla en el Cocora</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "/three/build/three.module.js",
+      "three/addons/": "/three/examples/jsm/",
+      "react": "/mini/react.js",
+      "react/jsx-runtime": "/mini/jsx-runtime.js",
+      "react/jsx-dev-runtime": "/mini/jsx-runtime.js",
+      "@react-three/fiber": "/mini/r3f.js",
+      "@react-three/drei": "/mini/r3f.js",
+      "zustand": "/mini/zustand.js",
+      "zustand/": "/mini/zustand-extra/"
+    }
+  }
+  </script>
+  <style>
+    :root {
+      --bg: #0c1117;
+      --panel: #131a23;
+      --card: #19222e;
+      --border: #263242;
+      --text: #e6edf5;
+      --muted: #8b9bb0;
+      --accent: #38bdf8;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; font-size: 13px; overflow: hidden; }
+    .app { display: grid; grid-template-columns: 290px 1fr 310px; height: 100vh; width: 100vw; }
+    .panel { background: var(--panel); border-color: var(--border); display: flex; flex-direction: column; min-height: 0; }
+    .panel-left { border-right: 1px solid var(--border); }
+    .panel-right { border-left: 1px solid var(--border); overflow-y: auto; }
+    .panel-header { padding: 12px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .panel-header h1, .panel-header h2 { margin: 0; font-size: 14px; font-weight: 700; letter-spacing: 0.2px; }
+    .filters { display: flex; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+    .pill { padding: 4px 9px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer; font-size: 12px; }
+    .pill.active { background: var(--accent); color: #06131f; border-color: var(--accent); font-weight: 600; }
+    .house-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .house-card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+    .house-card:hover { border-color: #3b4f68; }
+    .house-card.active { border-color: var(--accent); background: #1a2838; }
+    .house-title { font-weight: 600; font-size: 13px; word-break: break-word; margin-bottom: 4px; }
+    .house-sub { color: var(--muted); font-size: 11px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .badge { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; }
+    .badge-ok { background: rgba(16,185,129,0.16); color: var(--green); }
+    .badge-warn { background: rgba(245,158,11,0.16); color: var(--amber); }
+    .badge-err { background: rgba(239,68,68,0.16); color: var(--red); }
+
+    .viewport-wrap { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #090d12; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; background: rgba(19, 26, 35, 0.94); border-bottom: 1px solid var(--border); z-index: 2; }
+    .btn { padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: var(--text); cursor: pointer; font-size: 12px; font-weight: 500; display: inline-flex; align-items: center; gap: 5px; }
+    .btn:hover:not(:disabled) { border-color: #4b617e; background: #212d3d; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn.active { background: var(--accent); color: #06131f; border-color: var(--accent); font-weight: 600; }
+    .btn-primary { background: var(--green); color: #041b11; border-color: var(--green); font-weight: 700; }
+    .btn-primary:hover:not(:disabled) { background: #22c55e; border-color: #22c55e; }
+    .btn-danger { background: rgba(239,68,68,0.16); color: #fca5a5; border-color: rgba(239,68,68,0.4); }
+    .sep { width: 1px; height: 22px; background: var(--border); }
+    .range-wrap { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+    .range-wrap input { width: 90px; accent-color: var(--accent); }
+    #canvas-host { flex: 1; position: relative; min-height: 0; }
+    .hud-overlay { position: absolute; left: 12px; bottom: 12px; background: rgba(12, 17, 23, 0.85); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; pointer-events: none; max-width: 360px; }
+    .loading-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(9, 13, 18, 0.72); z-index: 5; font-size: 14px; font-weight: 600; }
+    .hidden { display: none !important; }
+
+    .section { padding: 12px 14px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+    .section h3 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 11px; color: var(--muted); }
+    .field input { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 6px 8px; font-size: 12px; }
+    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .kv { display: flex; justify-content: space-between; font-size: 12px; gap: 8px; }
+    .kv span:first-child { color: var(--muted); }
+    .kv span:last-child { font-family: ui-monospace, monospace; text-align: right; }
+    .group-list { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }
+    .group-item { display: flex; justify-content: space-between; align-items: center; padding: 5px 8px; border-radius: 5px; background: var(--card); border: 1px solid transparent; cursor: pointer; font-size: 12px; }
+    .group-item:hover { border-color: var(--border); }
+    .group-item.active { border-color: var(--accent); background: #1a2838; }
+    .log-box { background: #070a0e; border: 1px solid var(--border); border-radius: 6px; padding: 8px; font-family: ui-monospace, monospace; font-size: 11px; white-space: pre-wrap; max-height: 200px; overflow-y: auto; color: #cbd5e1; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="panel panel-left">
+      <div class="panel-header">
+        <h1>Casas 3D</h1>
+        <button id="btn-refresh" class="btn" title="Recargar lista">↻</button>
+      </div>
+      <div class="filters">
+        <button class="pill active" data-filter="all">Todas</button>
+        <button class="pill" data-filter="integrated">Integradas</button>
+        <button class="pill" data-filter="saved">Solo guardadas</button>
+      </div>
+      <div id="house-list" class="house-list"></div>
+    </aside>
+
+    <main class="viewport-wrap">
+      <div class="toolbar">
+        <button class="btn active" data-tool="inspect">Inspeccionar</button>
+        <button class="btn" data-tool="bullet">Disparo</button>
+        <button class="btn" data-tool="bomb">Bomba</button>
+        <button id="btn-reset" class="btn">Resetear</button>
+        <div class="sep"></div>
+        <label class="range-wrap">
+          Explosión
+          <input id="explode-range" type="range" min="0" max="100" value="0" />
+          <span id="explode-val">0%</span>
+        </label>
+        <div class="sep"></div>
+        <button id="btn-char" class="btn active">Personaje 2m</button>
+        <button id="btn-source" class="btn">Fuente: Código</button>
+        <div class="sep"></div>
+        <button class="btn" data-cam="exterior">Exterior</button>
+        <button class="btn" data-cam="front">Frente</button>
+        <button class="btn" data-cam="top">Arriba</button>
+      </div>
+      <div id="canvas-host">
+        <div id="loading" class="loading-overlay hidden">Cargando modelo 3D...</div>
+        <div id="hud" class="hud-overlay">Selecciona una casa de la lista izquierda.</div>
+      </div>
+    </main>
+
+    <aside class="panel panel-right">
+      <div class="panel-header">
+        <h2>Detalle e Integración</h2>
+      </div>
+      <div class="section">
+        <h3>Estado en el juego</h3>
+        <div id="status-line" class="kv"><span>Estado</span><span>—</span></div>
+        <div class="row2">
+          <button id="btn-toggle-include" class="btn" disabled>Incluir / Excluir</button>
+          <button id="btn-bake" class="btn btn-primary">Integrar (npm run casas)</button>
+        </div>
+        <div id="bake-log" class="log-box hidden"></div>
+      </div>
+
+      <div class="section">
+        <h3>Opciones (casa.json)</h3>
+        <div class="field">
+          <label for="cfg-clave">Clave en el juego</label>
+          <input id="cfg-clave" type="text" placeholder="ej. casa_colonial_modular" />
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label for="cfg-largo">Largo (m)</label>
+            <input id="cfg-largo" type="number" step="0.5" min="1" placeholder="auto" />
+          </div>
+          <div class="field">
+            <label for="cfg-ancho">Ancho (x)</label>
+            <input id="cfg-ancho" type="number" step="0.05" min="0.5" max="2" placeholder="1.0" />
+          </div>
+        </div>
+        <button id="btn-save-cfg" class="btn" disabled>Guardar casa.json</button>
+      </div>
+
+      <div class="section">
+        <h3>Métricas del modelo</h3>
+        <div id="m-dims" class="kv"><span>Dimensiones</span><span>—</span></div>
+        <div id="m-meshes" class="kv"><span>Piezas (mallas)</span><span>—</span></div>
+        <div id="m-tris" class="kv"><span>Triángulos</span><span>—</span></div>
+        <div id="m-doors" class="kv"><span>Puertas detectadas</span><span>—</span></div>
+        <div id="m-windows" class="kv"><span>Ventanas detectadas</span><span>—</span></div>
+      </div>
+
+      <div class="section">
+        <h3>Pieza seleccionada</h3>
+        <div id="sel-info" style="color: var(--muted); font-size: 12px;">Haz clic en una pieza del modelo.</div>
+      </div>
+
+      <div class="section">
+        <h3>Grupos / Elementos</h3>
+        <div id="group-list" class="group-list"></div>
+      </div>
+    </aside>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+
+    const state = {
+      houses: [],
+      filter: 'all',
+      selected: null,
+      sourceMode: 'source', // 'source' | 'baked'
+      tool: 'inspect',
+      explode: 0,
+      showChar: true,
+      selectedGroup: null,
+      meshes: [],
+      orig: new Map(),
+      hp: new Map(),
+      falling: [],
+      shockwaves: [],
+      rootGroup: null,
+      center: new THREE.Vector3(),
+      size: new THREE.Vector3(10, 6, 10)
+    };
+
+    const host = document.getElementById('canvas-host');
+    const loadingEl = document.getElementById('loading');
+    const hudEl = document.getElementById('hud');
+
+    // Three.js scene
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#0b1016');
+    const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 400);
+    camera.position.set(16, 11, 18);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    host.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.target.set(0, 2.5, 0);
+
+    scene.add(new THREE.HemisphereLight('#cfe8ff', '#3a3228', 0.85));
+    const sun = new THREE.DirectionalLight('#fff6e5', 1.7);
+    sun.position.set(18, 28, 16);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.near = 1;
+    sun.shadow.camera.far = 90;
+    const sc = 24;
+    sun.shadow.camera.left = -sc;
+    sun.shadow.camera.right = sc;
+    sun.shadow.camera.top = sc;
+    sun.shadow.camera.bottom = -sc;
+    scene.add(sun);
+
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(120, 120),
+      new THREE.MeshStandardMaterial({ color: '#1b2420', roughness: 0.95 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    const grid = new THREE.GridHelper(60, 60, '#2e4057', '#1c2633');
+    grid.position.y = 0.005;
+    scene.add(grid);
+
+    // 2m scale character
+    const charRig = new THREE.Group();
+    {
+      const m = new THREE.MeshStandardMaterial({ color: '#10b981', roughness: 0.5 });
+      const legL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.94, 0.22), m);
+      legL.position.set(-0.14, 0.47, 0);
+      const legR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.94, 0.22), m);
+      legR.position.set(0.14, 0.47, 0);
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.72, 0.28), m);
+      torso.position.set(0, 1.3, 0);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.155, 14, 12), m);
+      head.position.set(0, 1.845, 0);
+      const rulerMat = new THREE.MeshBasicMaterial({ color: '#fbbf24' });
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.03, 2.0, 0.03), rulerMat);
+      post.position.set(-0.48, 1.0, 0);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, 0.03), rulerMat);
+      cap.position.set(-0.38, 2.0, 0);
+      charRig.add(legL, legR, torso, head, post, cap);
+      charRig.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    }
+    scene.add(charRig);
+
+    const modelHolder = new THREE.Group();
+    scene.add(modelHolder);
+
+    function resize() {
+      const w = host.clientWidth;
+      const h = host.clientHeight;
+      if (!w || !h) return;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // Mini R3F to Three.js converter (same approach as bake_casas_3d.mjs)
+    function renderMiniNode(node, parent) {
+      if (!node || typeof node !== 'object') return;
+      if (Array.isArray(node)) { node.forEach((c) => renderMiniNode(c, parent)); return; }
+      if (!node.$$mini) return;
+      const { type, props } = node;
+      if (typeof type === 'function') {
+        renderMiniNode(type(props), parent);
+        return;
+      }
+      if (typeof type === 'symbol') {
+        renderMiniNode(props?.children, parent);
+        return;
+      }
+      if (type === 'group' || type === 'object3D') {
+        const g = new THREE.Group();
+        applyCommonProps(g, props);
+        parent.add(g);
+        renderMiniNode(props?.children, g);
+      } else if (type === 'mesh') {
+        const m = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial());
+        applyCommonProps(m, props);
+        parent.add(m);
+        renderMiniNode(props?.children, m);
+      } else if (type === 'primitive' && props?.object?.isObject3D) {
+        parent.add(props.object);
+      } else if (typeof type === 'string') {
+        const ctorName = type[0].toUpperCase() + type.slice(1);
+        const Ctor = THREE[ctorName];
+        if (Ctor) {
+          const args = Array.isArray(props?.args) ? props.args : [];
+          const obj = new Ctor(...args);
+          for (const [k, v] of Object.entries(props || {})) {
+            if (k === 'args' || k === 'children' || k === 'attach') continue;
+            if (k === 'color' && obj.color?.set) obj.color.set(v);
+            else if (k in obj) obj[k] = v;
+          }
+          if (parent.isMesh && (obj.isBufferGeometry || type.endsWith('Geometry'))) parent.geometry = obj;
+          else if (parent.isMesh && obj.isMaterial) parent.material = obj;
+          else if (obj.isObject3D) parent.add(obj);
+        } else {
+          renderMiniNode(props?.children, parent);
+        }
+      }
+    }
+    function applyCommonProps(obj, props = {}) {
+      if (props.name) obj.name = props.name;
+      if (Array.isArray(props.position)) obj.position.set(...props.position);
+      if (Array.isArray(props.rotation)) obj.rotation.set(...props.rotation);
+      if (Array.isArray(props.scale)) obj.scale.set(...props.scale);
+      else if (typeof props.scale === 'number') obj.scale.setScalar(props.scale);
+      if (props.userData) obj.userData = { ...props.userData };
+      if (props.castShadow != null) obj.castShadow = !!props.castShadow;
+      if (props.receiveShadow != null) obj.receiveShadow = !!props.receiveShadow;
+      if (props.geometry) obj.geometry = props.geometry;
+      if (props.material) obj.material = props.material;
+    }
+
+    async function loadHouseFromSource(house) {
+      const base = `/p/${encodeURIComponent(house.folder)}/`;
+      const factories = [];
+      for (const f of house.scan.factories || []) {
+        try {
+          const mod = await import(`${base}${f.file}?t=${Date.now()}`);
+          if (typeof mod?.[f.name] === 'function') factories.push(mod[f.name]);
+        } catch {}
+      }
+      const looksLikeHouse = (r) => {
+        const root = r?.isObject3D ? r : r && (r.root || r.rootGroup || r.scene || r.group || Object.values(r).find((v) => v?.isObject3D));
+        if (!root?.isObject3D) return null;
+        let n = 0;
+        root.traverse((o) => { if (o.isMesh) n++; });
+        return n >= 3 ? root : null;
+      };
+      for (const b of house.scan.builders || []) {
+        try {
+          const mod = await import(`${base}${b.file}?t=${Date.now()}`);
+          const fn = mod?.[b.name];
+          if (typeof fn !== 'function') continue;
+          const attempts = [() => fn(), ...factories.map((fac) => () => fn(fac()))];
+          for (const call of attempts) {
+            try {
+              const res = await call();
+              const root = looksLikeHouse(res);
+              if (root) return root;
+            } catch {}
+          }
+        } catch {}
+      }
+      for (const c of house.scan.components || []) {
+        try {
+          const mod = await import(`${base}${c.file}?t=${Date.now()}`);
+          const Comp = mod?.[c.name] || mod?.default;
+          if (typeof Comp !== 'function') continue;
+          const g = new THREE.Group();
+          renderMiniNode(Comp({}), g);
+          const root = looksLikeHouse(g);
+          if (root) return root;
+        } catch {}
+      }
+      throw new Error('No se pudo ejecutar el generador de esta casa.');
+    }
+
+    async function loadHouseModel(house) {
+      loadingEl.classList.remove('hidden');
+      try {
+        clearModel();
+        let root = null;
+        if (state.sourceMode === 'baked' && house.baked) {
+          const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`/baked/${house.baked.clave}.glb?t=${Date.now()}`);
+          root = gltf.scene;
+        } else if (house.kind === 'project') {
+          root = await loadHouseFromSource(house);
+        } else if (house.kind === 'glb' && house.glbFile) {
+          const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`/glb/${encodeURIComponent(house.folder)}/${encodeURIComponent(house.glbFile)}`);
+          root = gltf.scene;
+        } else {
+          throw new Error('La carpeta no contiene generador ni archivo .glb');
+        }
+
+        // Normalize base to y=0 and center XZ
+        root.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(root);
+        const center = new THREE.Vector3();
+        const size = new THREE.Vector3();
+        box.getCenter(center);
+        box.getSize(size);
+        root.position.set(-center.x, -box.min.y, -center.z);
+        modelHolder.add(root);
+        modelHolder.updateMatrixWorld(true);
+
+        state.rootGroup = root;
+        state.size.copy(size);
+        state.center.set(0, size.y / 2, 0);
+
+        let tris = 0;
+        let doors = 0;
+        let windows = 0;
+        const groups = new Map();
+
+        root.traverse((o) => {
+          if (!o.isMesh) return;
+          o.castShadow = true;
+          o.receiveShadow = true;
+          // Clone material so highlight/tint per mesh never affects others
+          if (Array.isArray(o.material)) o.material = o.material.map((m) => m.clone());
+          else if (o.material) o.material = o.material.clone();
+
+          const geom = o.geometry;
+          if (geom) {
+            tris += geom.index ? geom.index.count / 3 : geom.attributes.position.count / 3;
+          }
+          const n = (o.name || '').toLowerCase();
+          if (/(^|[^a-z])(door|puerta)/.test(n)) doors++;
+          if (/(glass|vidrio|cristal|shutter|postigo|contraventana)/.test(n)) windows++;
+
+          const wp = new THREE.Vector3();
+          const wq = new THREE.Quaternion();
+          const ws = new THREE.Vector3();
+          o.getWorldPosition(wp);
+          o.getWorldQuaternion(wq);
+
+          state.meshes.push(o);
+          state.orig.set(o, {
+            pos: o.position.clone(),
+            rot: o.rotation.clone(),
+            worldPos: wp.clone(),
+            visible: o.visible
+          });
+          state.hp.set(o, o.userData?.hp || 100);
+
+          const grp = o.userData?.grupo || o.parent?.name || 'general';
+          groups.set(grp, (groups.get(grp) || 0) + 1);
+        });
+
+        // Position 2m character in front of house
+        charRig.position.set(0, 0, size.z / 2 + 1.8);
+        charRig.visible = state.showChar;
+
+        // Metrics UI
+        document.getElementById('m-dims').lastElementChild.textContent = `${size.x.toFixed(2)} × ${size.y.toFixed(2)} × ${size.z.toFixed(2)} m`;
+        document.getElementById('m-meshes').lastElementChild.textContent = String(state.meshes.length);
+        const trisEl = document.getElementById('m-tris').lastElementChild;
+        trisEl.textContent = Math.round(tris).toLocaleString();
+        trisEl.style.color = tris > 40000 ? 'var(--amber)' : 'var(--text)';
+        document.getElementById('m-doors').lastElementChild.textContent = state.sourceMode === 'baked' && house.baked ? String(house.baked.doors.length) : String(doors);
+        document.getElementById('m-windows').lastElementChild.textContent = state.sourceMode === 'baked' && house.baked ? String(house.baked.windows.length) : String(windows);
+
+        renderGroups(groups);
+        setCameraPreset('exterior');
+        hudEl.textContent = `${house.folder} — ${state.meshes.length} piezas (${state.sourceMode === 'baked' ? 'GLB horneado' : 'Código fuente'}).`;
+      } catch (e) {
+        hudEl.textContent = `Error al cargar: ${e.message}`;
+      } finally {
+        loadingEl.classList.add('hidden');
+      }
+    }
+
+    function clearModel() {
+      modelHolder.clear();
+      state.meshes = [];
+      state.orig.clear();
+      state.hp.clear();
+      state.falling = [];
+      state.selectedGroup = null;
+      document.getElementById('explode-range').value = '0';
+      document.getElementById('explode-val').textContent = '0%';
+      state.explode = 0;
+      document.getElementById('sel-info').textContent = 'Haz clic en una pieza del modelo.';
+    }
+
+    function renderGroups(groups) {
+      const list = document.getElementById('group-list');
+      list.innerHTML = '';
+      for (const [name, count] of [...groups.entries()].sort((a, b) => b[1] - a[1])) {
+        const div = document.createElement('div');
+        div.className = 'group-item';
+        div.innerHTML = `<span>${name}</span><span style="color:var(--muted)">${count}</span>`;
+        div.onclick = () => {
+          state.selectedGroup = state.selectedGroup === name ? null : name;
+          for (const el of list.children) el.classList.remove('active');
+          if (state.selectedGroup) div.classList.add('active');
+          applyHighlight();
+        };
+        list.appendChild(div);
+      }
+    }
+
+    function applyHighlight(clickedMesh = null) {
+      for (const m of state.meshes) {
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        const grp = m.userData?.grupo || m.parent?.name || 'general';
+        const isSel = m === clickedMesh || (state.selectedGroup && grp === state.selectedGroup);
+        for (const mat of mats) {
+          if (mat && mat.emissive) {
+            mat.emissive.setHex(isSel ? 0x1d4ed8 : 0x000000);
+            mat.emissiveIntensity = isSel ? 0.65 : 0;
+          }
+        }
+      }
+    }
+
+    function applyExplode(pct) {
+      state.explode = pct;
+      const factor = (pct / 100) * 0.7;
+      for (const m of state.meshes) {
+        if (state.falling.some((f) => f.mesh === m)) continue;
+        const o = state.orig.get(m);
+        if (!o) continue;
+        const dir = o.worldPos.clone().sub(state.center);
+        m.position.copy(o.pos).addScaledVector(dir, factor);
+      }
+    }
+
+    function launchFalling(mesh, impulse) {
+      if (state.falling.some((f) => f.mesh === mesh)) return;
+      state.falling.push({
+        mesh,
+        vel: impulse,
+        angVel: new THREE.Vector3((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6),
+        age: 0
+      });
+    }
+
+    function spawnShockwave(pos) {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.2, 0.5, 28),
+        new THREE.MeshBasicMaterial({ color: '#fb923c', side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.copy(pos).setY(Math.max(0.08, pos.y));
+      scene.add(ring);
+      state.shockwaves.push({ mesh: ring, age: 0, maxAge: 0.55 });
+    }
+
+    function resetHouse() {
+      state.falling = [];
+      for (const m of state.meshes) {
+        const o = state.orig.get(m);
+        if (!o) continue;
+        m.position.copy(o.pos);
+        m.rotation.copy(o.rot);
+        m.visible = o.visible;
+        state.hp.set(m, m.userData?.hp || 100);
+      }
+      applyExplode(state.explode);
+    }
+
+    function setCameraPreset(preset) {
+      const d = Math.max(state.size.x, state.size.z, 10);
+      controls.target.set(0, state.size.y * 0.4, 0);
+      if (preset === 'exterior') camera.position.set(d * 1.1, d * 0.75, d * 1.25);
+      else if (preset === 'front') camera.position.set(0, state.size.y * 0.55, d * 1.45);
+      else if (preset === 'top') camera.position.set(0.01, d * 1.9, 0.01);
+      controls.update();
+    }
+
+    // Raycasting on viewport
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let downPos = { x: 0, y: 0 };
+    renderer.domElement.addEventListener('pointerdown', (e) => { downPos = { x: e.clientX, y: e.clientY }; });
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 5) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(state.meshes, false);
+      if (!hits.length) {
+        applyHighlight(null);
+        return;
+      }
+      const hit = hits[0];
+      const mesh = hit.object;
+
+      if (state.tool === 'inspect') {
+        applyHighlight(mesh);
+        const box = new THREE.Box3().setFromObject(mesh);
+        const sz = new THREE.Vector3();
+        box.getSize(sz);
+        const grp = mesh.userData?.grupo || mesh.parent?.name || 'general';
+        document.getElementById('sel-info').innerHTML = `
+          <div><strong>${mesh.name || '(sin nombre)'}</strong></div>
+          <div style="color:var(--muted);margin-top:4px;">Grupo: ${grp}</div>
+          <div style="color:var(--muted);">Tamaño: ${sz.x.toFixed(2)} × ${sz.y.toFixed(2)} × ${sz.z.toFixed(2)} m</div>
+          <div style="color:var(--muted);">HP: ${state.hp.get(mesh) ?? 100}</div>
+        `;
+      } else if (state.tool === 'bullet') {
+        const cur = (state.hp.get(mesh) ?? 100) - 55;
+        state.hp.set(mesh, cur);
+        if (cur <= 0) {
+          const dir = hit.face ? hit.face.normal.clone().multiplyScalar(3.5) : new THREE.Vector3(0, 2, 0);
+          dir.y += 2.5;
+          launchFalling(mesh, dir);
+        } else {
+          applyHighlight(mesh);
+        }
+      } else if (state.tool === 'bomb') {
+        spawnShockwave(hit.point);
+        const radius = 4.2;
+        for (const m of state.meshes) {
+          const wp = new THREE.Vector3();
+          m.getWorldPosition(wp);
+          const dist = wp.distanceTo(hit.point);
+          if (dist <= radius) {
+            const dir = wp.sub(hit.point).normalize();
+            const force = (1 - dist / radius) * 12 + 3;
+            dir.y = Math.abs(dir.y) + 0.65;
+            launchFalling(m, dir.multiplyScalar(force));
+          }
+        }
+      }
+    });
+
+    // Animation loop
+    let lastT = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - lastT) / 1000);
+      lastT = now;
+
+      for (let i = state.falling.length - 1; i >= 0; i--) {
+        const f = state.falling[i];
+        f.age += dt;
+        f.vel.y -= 18 * dt;
+        f.mesh.position.addScaledVector(f.vel, dt);
+        f.mesh.rotation.x += f.angVel.x * dt;
+        f.mesh.rotation.y += f.angVel.y * dt;
+        f.mesh.rotation.z += f.angVel.z * dt;
+        if (f.mesh.position.y < 0.15) {
+          f.mesh.position.y = 0.15;
+          f.vel.y *= -0.35;
+          f.vel.x *= 0.72;
+          f.vel.z *= 0.72;
+          f.angVel.multiplyScalar(0.7);
+        }
+        if (f.age > 7) {
+          f.mesh.visible = false;
+          state.falling.splice(i, 1);
+        }
+      }
+
+      for (let i = state.shockwaves.length - 1; i >= 0; i--) {
+        const s = state.shockwaves[i];
+        s.age += dt;
+        const p = s.age / s.maxAge;
+        s.mesh.scale.setScalar(1 + p * 12);
+        s.mesh.material.opacity = Math.max(0, 1 - p);
+        if (s.age >= s.maxAge) {
+          scene.remove(s.mesh);
+          state.shockwaves.splice(i, 1);
+        }
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(animate);
+
+    // UI wiring
+    function renderHouseList() {
+      const list = document.getElementById('house-list');
+      list.innerHTML = '';
+      const filtered = state.houses.filter((h) => {
+        if (state.filter === 'integrated') return h.integrated;
+        if (state.filter === 'saved') return !h.integrated;
+        return true;
+      });
+      for (const h of filtered) {
+        const card = document.createElement('div');
+        card.className = 'house-card' + (state.selected?.folder === h.folder ? ' active' : '');
+        const badge = h.integrated
+          ? '<span class="badge badge-ok">Integrada</span>'
+          : h.included
+          ? '<span class="badge badge-warn">Pendiente hornear</span>'
+          : '<span class="badge badge-err">Solo guardada</span>';
+        const dims = h.baked ? `<span>${h.baked.dims.map((v) => v.toFixed(1)).join('×')}m</span>` : '';
+        card.innerHTML = `
+          <div class="house-title">${h.folder}</div>
+          <div class="house-sub">${badge}<span>${h.clave}</span>${dims}</div>
+        `;
+        card.onclick = () => selectHouse(h);
+        list.appendChild(card);
+      }
+    }
+
+    function updateDetailPanel(h) {
+      const statusEl = document.getElementById('status-line').lastElementChild;
+      statusEl.textContent = h.integrated
+        ? (h.included ? 'Integrada en el juego' : 'Integrada (marcada NO_INCLUIR)')
+        : (h.included ? 'Lista para hornear' : 'Solo guardada (NO_INCLUIR)');
+
+      const incBtn = document.getElementById('btn-toggle-include');
+      incBtn.disabled = false;
+      incBtn.textContent = h.included ? 'Excluir del juego (NO_INCLUIR)' : 'Incluir en el juego';
+
+      document.getElementById('cfg-clave').value = h.config.clave || '';
+      document.getElementById('cfg-largo').value = h.config.largo ?? '';
+      document.getElementById('cfg-ancho').value = h.config.ancho ?? '';
+      document.getElementById('btn-save-cfg').disabled = false;
+
+      const srcBtn = document.getElementById('btn-source');
+      srcBtn.disabled = !h.baked;
+      if (!h.baked) state.sourceMode = 'source';
+      srcBtn.textContent = state.sourceMode === 'baked' ? 'Fuente: GLB horneado' : 'Fuente: Código';
+    }
+
+    async function selectHouse(h) {
+      state.selected = h;
+      renderHouseList();
+      updateDetailPanel(h);
+      await loadHouseModel(h);
+    }
+
+    async function refreshHouses(keepFolder = null) {
+      const res = await fetch('/api/houses');
+      const data = await res.json();
+      state.houses = data.houses;
+      renderHouseList();
+      const target = (keepFolder && state.houses.find((h) => h.folder === keepFolder)) || state.houses[0];
+      if (target) await selectHouse(target);
+    }
+
+    document.querySelectorAll('[data-filter]').forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll('[data-filter]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.filter = btn.dataset.filter;
+        renderHouseList();
+      };
+    });
+
+    document.querySelectorAll('[data-tool]').forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll('[data-tool]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.tool = btn.dataset.tool;
+      };
+    });
+
+    document.querySelectorAll('[data-cam]').forEach((btn) => {
+      btn.onclick = () => setCameraPreset(btn.dataset.cam);
+    });
+
+    document.getElementById('explode-range').oninput = (e) => {
+      const v = Number(e.target.value);
+      document.getElementById('explode-val').textContent = `${v}%`;
+      applyExplode(v);
+    };
+
+    document.getElementById('btn-reset').onclick = resetHouse;
+    document.getElementById('btn-char').onclick = (e) => {
+      state.showChar = !state.showChar;
+      charRig.visible = state.showChar;
+      e.target.classList.toggle('active', state.showChar);
+    };
+
+    document.getElementById('btn-source').onclick = async () => {
+      if (!state.selected?.baked) return;
+      state.sourceMode = state.sourceMode === 'source' ? 'baked' : 'source';
+      updateDetailPanel(state.selected);
+      await loadHouseModel(state.selected);
+    };
+
+    document.getElementById('btn-refresh').onclick = () => refreshHouses(state.selected?.folder);
+
+    document.getElementById('btn-toggle-include').onclick = async () => {
+      if (!state.selected) return;
+      const folder = state.selected.folder;
+      const res = await fetch(`/api/houses/${encodeURIComponent(folder)}/toggle-include`, { method: 'POST' });
+      const data = await res.json();
+      state.houses = data.houses;
+      state.selected = state.houses.find((h) => h.folder === folder);
+      renderHouseList();
+      updateDetailPanel(state.selected);
+    };
+
+    document.getElementById('btn-save-cfg').onclick = async () => {
+      if (!state.selected) return;
+      const folder = state.selected.folder;
+      const body = {
+        clave: document.getElementById('cfg-clave').value.trim(),
+        largo: document.getElementById('cfg-largo').value,
+        ancho: document.getElementById('cfg-ancho').value
+      };
+      const res = await fetch(`/api/houses/${encodeURIComponent(folder)}/config`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || 'Error guardando casa.json');
+        return;
+      }
+      state.houses = data.houses;
+      state.selected = state.houses.find((h) => h.folder === folder);
+      renderHouseList();
+      updateDetailPanel(state.selected);
+    };
+
+    document.getElementById('btn-bake').onclick = async () => {
+      const btn = document.getElementById('btn-bake');
+      const logBox = document.getElementById('bake-log');
+      btn.disabled = true;
+      btn.textContent = 'Horneando...';
+      logBox.classList.remove('hidden');
+      logBox.textContent = 'Ejecutando tools/bake_casas_3d.mjs...\n';
+      try {
+        const res = await fetch('/api/bake', { method: 'POST' });
+        const data = await res.json();
+        logBox.textContent = data.output || data.error || 'Terminado';
+        if (data.houses) {
+          const folder = state.selected?.folder;
+          state.houses = data.houses;
+          state.selected = state.houses.find((h) => h.folder === folder) || state.houses[0];
+          renderHouseList();
+          if (state.selected) updateDetailPanel(state.selected);
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Integrar (npm run casas)';
+      }
+    };
+
+    refreshHouses();
+  </script>
+</body>
+</html>

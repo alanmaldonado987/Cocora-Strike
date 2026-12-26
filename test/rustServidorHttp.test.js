@@ -259,12 +259,14 @@ describe('HTTP del servidor de Rust', { skip: serverBinary() ? false : 'falta co
 
   test('/health, la semilla de la próxima partida y el icono', async () => {
     await withServer([], async ({ server, client, health }) => {
-      const { status, phase, players, botDifficulty, lanUrls, publicUrl, buildId } = await health();
+      const { status, phase, players, botDifficulty, lanUrls, publicUrl, buildId, staleCode } = await health();
+      assert.equal(staleCode, false);
       assert.deepEqual({ status, phase, players, botDifficulty, lanUrls, publicUrl }, { status: 'ok', phase: 'lobby', players: 0, botDifficulty: 'easy', lanUrls: [], publicUrl: null });
       assert.match(buildId, /^[0-9a-f]{12}$/);
       const s = await client();
       if (!s.log.some((e) => e.ev === 'lobby_state')) await s.next('lobby_state');
       assert.equal(s.all('network_info')[0].buildId, buildId);
+      assert.equal(s.all('network_info')[0].staleCode, false);
       const [state] = s.all('lobby_state');
       const next = JSON.parse((await request(server, '/api/next-seed')).body);
       assert.deepEqual(next, { seed: state.nextSeed, mapId: state.nextMapId, timeOfDay: state.timeOfDay, cloudiness: state.cloudiness });

@@ -21,27 +21,14 @@ use std::f64::consts::PI;
 const EVENT_HEIGHTS: [(&str, f64); 1] = [("arbol_navidad", 100.0)];
 
 /// Modelos con medidas fijas: proporciones `dims` del GLB y lado mayor `size` en metros.
-const FIJOS: [(&str, [f64; 3], f64); 16] = [
-    ("tienda", [0.95, 0.55, 0.95], 9.0),
-    ("church", [2.0, 1.63, 1.53], 15.0),
-    ("finca_1f", [0.95, 0.6, 0.95], 11.0),
-    ("lab_shack", [0.95, 0.6, 0.91], 7.0),
-    ("outpost", [0.96, 0.86, 0.96], 8.0),
-    ("warehouse", [0.96, 0.59, 0.92], 13.0),
-    ("rural_house", [0.96, 0.86, 0.79], 9.0),
-    ("lumber_house", [0.95, 0.63, 0.89], 9.0),
+const FIJOS: [(&str, [f64; 3], f64); 4] = [
     ("camp_shelter", [0.93, 0.7, 0.95], 6.0),
     ("andean_ruins", [0.96, 0.51, 0.31], 12.0),
     ("barrels", [0.95, 0.48, 0.77], 2.6),
-    ("colonial_villa", [10.5, 6.081, 9.469], 10.5),
-    ("stone_cottage", [8.199, 8.261, 8.6], 8.6),
-    ("hacienda_courtyard", [12.0, 4.378, 6.917], 12.0),
-    ("terracotta_cottages", [13.5, 4.331, 5.884], 13.5),
     ("colonial_park", [12.838, 2.157, 13.0], 13.0),
 ];
 /// Modelos de CocoraStrikeUnity (van después de los horneados en `ERA_STRUCTURE_MODELS`).
-const FINALES: [(&str, [f64; 3], f64); 3] = [
-    ("ruined_house", [0.95, 0.55, 0.94], 10.0),
+const FINALES: [(&str, [f64; 3], f64); 2] = [
     ("uh1h_wreck", [0.96, 0.28, 0.19], 14.0),
     ("ah64_wreck", [0.95, 0.27, 0.77], 15.0),
 ];
@@ -131,8 +118,8 @@ const PROXY_WALKABLE_THICKNESS: f64 = 0.6;
 const PROXY_PARTS: [&str; 1] = ["arbol_navidad"];
 /// Edificaciones a las que se puede trepar (`CLIMBABLE_ERA_KEYS`): todas sus cajas se pisan.
 const CLIMBABLE: [&str; 2] = ["barrels", "camp_shelter"];
-/// Huecos fijos en la colisión de un modelo (`ERA_COLLISION_CARVES`): `[x0, x1, y0, y1, z0, z1]` del modelo.
-const CARVES: [(&str, [f64; 6]); 1] = [("ruined_house", [-0.2, 1.0, 0.0, 2.3, 3.3, 4.8])];
+/// Huecos fijos en la colisión de un modelo (`ERA_COLLISION_CARVES`): `[x0, x1, y0, y1, z0, z1]` del modelo. Hoy ninguno.
+const CARVES: [(&str, [f64; 6]); 0] = [];
 /// Alto y grosor de la baranda de los peldaños.
 const TREAD_RAIL_H: f64 = 1.1;
 const TREAD_RAIL_HALF: f64 = 0.08;

@@ -4,6 +4,7 @@
 //! `limpiar` devuelve los datos con la misma forma que en Node: son los que recibe la sala y los que se graban. Un texto
 //! cortado por la mitad de un emoji lleva `U+FFFD`, que es lo que también queda en Node al pasar por la red.
 
+use crate::cuentas;
 use cocora_math::js;
 use cocora_rules::carrera::limpiar_config_carrera;
 use cocora_rules::datos::{
@@ -73,6 +74,8 @@ pub enum Destino {
     Anfitrion,
     /// La conexión: entrar, expulsar y el latido.
     Conexion,
+    /// La cuenta de quien ya entró (`cuentas`): la sala no se entera, y así tampoco queda en la grabación.
+    Cuenta,
 }
 
 /// Un mensaje del cliente (`C2S`).
@@ -113,11 +116,18 @@ const fn conexion(ev: &'static str, limite: f64) -> Mensaje {
     }
 }
 
+const fn cuenta(ev: &'static str, limite: f64) -> Mensaje {
+    Mensaje {
+        destino: Destino::Cuenta,
+        ..m(ev, limite)
+    }
+}
+
 /// Así están en Node: sin fila en `RATE_LIMITS`.
 const SIN_LIMITE: f64 = 0.0;
 
 /// Todos los de `C2S`, menos `perf_report` y `channel_offer`: de esos se encargan `informe` y `canal`.
-pub const MENSAJES: [Mensaje; 53] = [
+pub const MENSAJES: [Mensaje; 60] = [
     m("player_input", 40.0),
     m("world_resync", 2.0),
     m("map_loading", 2.0),
@@ -141,6 +151,8 @@ pub const MENSAJES: [Mensaje; 53] = [
     de_pie("vehicle_seat", 4.0),
     de_pie("vehicle_flip", 6.0),
     de_pie("player_drop_weapon", 4.0),
+    de_pie("player_melee_hands", 6.0),
+    de_pie("player_throw_melee", 4.0),
     m("lobby_chat", 2.0),
     de_pie("player_interact_door", 8.0),
     de_pie("player_break_window", 10.0),
@@ -148,6 +160,10 @@ pub const MENSAJES: [Mensaje; 53] = [
     de_pie("drone_input", 40.0),
     de_pie("drone_fire", 8.0),
     conexion("join_lobby", 3.0),
+    cuenta("account_import", 1.0),
+    cuenta("account_news_seen", 2.0),
+    cuenta("account_recovery_new", 1.0),
+    cuenta("account_recover", 1.0),
     anfitrion("configure_bots", 6.0),
     anfitrion("add_bot", 6.0),
     anfitrion("clear_bots", 4.0),
@@ -159,6 +175,7 @@ pub const MENSAJES: [Mensaje; 53] = [
     m("practice_dummies_here", 2.0),
     m("dev_spawn_vehicle", 2.0),
     m("dev_teleport", 2.0),
+    m("dev_grant_drone", 2.0),
     de_pie("pick_fruit", 4.0),
     de_pie("player_emote", 4.0),
     m("player_ping", 3.0),
@@ -316,16 +333,35 @@ fn config_bots(p: &Value) -> Map<String, Value> {
     out
 }
 
-/// `sanitizers[JOIN_LOBBY]`: la ficha que no lo parece se ignora, y entra como alguien nuevo.
+/// `sanitizers[JOIN_LOBBY]`: la ficha o el código de cuenta que no lo parece se ignora, y entra como alguien nuevo.
 fn limpiar_entrada(p: &Value) -> Value {
-    let ficha = p["resume"].as_str().filter(|s| {
-        s.len() == 32 && { s.bytes() }.all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-    });
     let mut out = json!({ "name": limpiar_nombre(&p["name"]) });
-    if let Some(ficha) = ficha {
-        out["resume"] = json!(ficha);
+    for k in ["resume", "account"] {
+        let letra = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
+        let codigo = { p[k].as_str() }.filter(|s| s.len() == 32 && s.bytes().all(letra));
+        if let Some(codigo) = codigo {
+            out[k] = json!(codigo);
+        }
     }
     out
+}
+
+/// `sanitizeImport(p)`: lo que el navegador sube una vez a su cuenta, por los mismos filtros que en la sala. Viene del
+/// cliente y se puede falsear: por eso los topes (`IMPORT_LIMITS`).
+fn limpiar_importacion(p: &Value) -> Value {
+    let cuenta = |v: &Value, max: f64| acotar(js::floor(numero(v).unwrap_or(0.0)), 0.0, max) as u64;
+    let s = &p["stats"];
+    let jugadas = cuenta(&s["games"], 20_000.0);
+    json!({
+        "stats": {
+            "games": jugadas,
+            "wins": cuenta(&s["wins"], 20_000.0).min(jugadas),
+            "kills": cuenta(&s["kills"], 400_000.0),
+        },
+        "loadout": equipo_del_catalogo(&p["loadout"]),
+        "skins": limpiar_apariencias(&p["skins"]),
+        "novedades": cuenta(&p["novedades"], 1_000_000.0),
+    })
 }
 
 /// `sanitizers[START_GAME]`
@@ -474,16 +510,11 @@ fn limpiar_pasos(p: &Value) -> Option<Value> {
 
 /// `sanitizers[PLAYER_SHOOT]`
 fn limpiar_disparo(p: &Value) -> Option<Value> {
-    let (origen, dir) = (vec3(&p["origin"])?, vec3(&p["dir"])?);
-    let [x, y, z] = ["x", "y", "z"].map(|k| dir[k].as_f64().unwrap_or(0.0));
-    let largo_dir = js::hypot(&[x, y, z]);
-    if largo_dir < 1e-6 {
-        return None;
-    }
+    let (origen, dir) = (vec3(&p["origin"])?, direccion(&p["dir"])?);
     let fijado = p["lockId"].as_str();
     Some(json!({
         "origin": origen,
-        "dir": { "x": x / largo_dir, "y": y / largo_dir, "z": z / largo_dir },
+        "dir": dir,
         "viewTime": numero(&p["viewTime"]),
         "cookMs": acotado(&p["cookMs"], 0.0, 20_000.0),
         "target": vec3(&p["target"]),
@@ -503,14 +534,19 @@ fn limpiar_apariencias(pedidas: &Value) -> Value {
     Value::Object(VARIANTES.iter().map(elegida).collect())
 }
 
-/// `sanitizers[SET_LOADOUT]`, con `sanitizeLoadout`: siempre se aparece con el machete.
+/// `sanitizeLoadout(input)`: siempre se aparece con el machete.
+fn equipo_del_catalogo(p: &Value) -> Value {
+    json!({
+        "character": uno_de(&p["character"], &PERSONAJES).unwrap_or("auto"),
+        "weapon": "fists",
+        "parachute": uno_de(&p["parachute"], &PARACAIDAS).unwrap_or("auto"),
+    })
+}
+
+/// `sanitizers[SET_LOADOUT]`
 fn limpiar_equipo(p: &Value) -> Value {
     json!({
-        "loadout": {
-            "character": uno_de(&p["character"], &PERSONAJES).unwrap_or("auto"),
-            "weapon": "fists",
-            "parachute": uno_de(&p["parachute"], &PARACAIDAS).unwrap_or("auto"),
-        },
+        "loadout": equipo_del_catalogo(p),
         "level": numero(&p["level"]).map_or(1.0, |n| acotar(js::round(n), 1.0, 999.0)),
     })
 }
@@ -527,12 +563,56 @@ fn limpiar_atraccion(p: &Value) -> Option<Value> {
     Some(json!({ "attraction": atraccion, "action": accion, "cabinIndex": cabina }))
 }
 
-/// `sanitizers[DRONE_FIRE]`
+/// `Boolean(v)`
+fn es_verdad(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(_) => numero(v) != Some(0.0),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(_) | Value::Object(_) => true,
+    }
+}
+
+/// `sanitizers[DRONE_INPUT]`: el Atlas usa los ejes; el Halcón, la mira en el suelo (`ax`, `az`), si está fijada y el
+/// disparador de la torreta.
+fn limpiar_mandos_dron(p: &Value) -> Value {
+    let eje = |k: &str, tope: f64| acotado(&p[k], -tope, tope);
+    let mut out = json!({
+        "mx": eje("mx", 1.0),
+        "mz": eje("mz", 1.0),
+        "up": eje("up", 1.0),
+        "yaw": eje("yaw", 1000.0),
+        "pitch": eje("pitch", 2.0),
+        "lock": es_verdad(&p["lock"]),
+        "trigger": es_verdad(&p["trigger"]),
+    });
+    if p["ax"].is_number() && p["az"].is_number() {
+        out["ax"] = json!(eje("ax", 2000.0));
+        out["az"] = json!(eje("az", 2000.0));
+    }
+    out
+}
+
+/// `sanitizers[DRONE_FIRE]`: el blanco ya lo tiene la sala. `salvo` es una ráfaga en línea desde el punto fijado, en esa
+/// dirección del suelo.
 fn limpiar_disparo_dron(p: &Value) -> Option<Value> {
     let arma = uno_de(&p["weapon"], &["missile", "gbu", "bt500"])?;
-    let dir = punto(&p["dir"], |_, _, _| true)?;
-    let eje = |k: &str| acotado(&dir[k], -1.0, 1.0);
-    Some(json!({ "weapon": arma, "dir": { "x": eje("x"), "y": eje("y"), "z": eje("z") } }))
+    let mut out = json!({ "weapon": arma, "salvo": es_verdad(&p["salvo"]) });
+    if es_verdad(&p["salvo"]) {
+        for k in ["dx", "dz"] {
+            out[k] = json!(acotado(&p[k], -1.0, 1.0));
+        }
+    }
+    Some(out)
+}
+
+/// Una dirección de largo 1.
+fn direccion(v: &Value) -> Option<Value> {
+    let dir = vec3(v)?;
+    let [x, y, z] = ["x", "y", "z"].map(|k| dir[k].as_f64().unwrap_or(0.0));
+    let largo = js::hypot(&[x, y, z]);
+    (largo >= 1e-6).then(|| json!({ "x": x / largo, "y": y / largo, "z": z / largo }))
 }
 
 /// Los datos limpios de un mensaje, o `None` si se descarta (`sanitizers[ev]`). Los que no llevan datos dan `null`, digan
@@ -615,18 +695,24 @@ pub fn limpiar(ev: &str, p: &Value) -> Option<Value> {
             let hora = uno_de(&p["timeOfDay"], &["night"]).unwrap_or("day");
             objeto.then(|| json!({ "timeOfDay": hora }))
         }
-        "drone_use" => Some(json!({ "type": uno_de(&p["type"], &["atlas", "halcon"])? })),
-        "drone_input" => objeto.then(|| {
-            let eje = |k: &str, tope: f64| acotado(&p[k], -tope, tope);
-            json!({
-                "mx": eje("mx", 1.0),
-                "mz": eje("mz", 1.0),
-                "up": eje("up", 1.0),
-                "yaw": eje("yaw", 1000.0),
-                "pitch": eje("pitch", 2.0),
-            })
-        }),
+        "drone_use" | "dev_grant_drone" => {
+            Some(json!({ "type": uno_de(&p["type"], &["atlas", "halcon"])? }))
+        }
+        "drone_input" => objeto.then(|| limpiar_mandos_dron(p)),
         "drone_fire" => limpiar_disparo_dron(p),
+        "player_melee_hands" => Some(json!({ "hands": es_si(&p["hands"]) })),
+        "player_throw_melee" => Some(json!({ "dir": direccion(&p["dir"])? })),
+        "account_import" => objeto.then(|| limpiar_importacion(p)),
+        "account_news_seen" => {
+            let id = acotar(js::floor(numero(&p["id"])?), 0.0, 1_000_000.0);
+            Some(json!({ "id": id }))
+        }
+        "account_recovery_new" => Some(json!({})),
+        // `null` si no tiene forma de código: se contesta que no vale, sin buscarlo
+        "account_recover" => {
+            let codigo = p["code"].as_str().and_then(cuentas::normalizar_codigo);
+            Some(json!({ "code": codigo }))
+        }
         _ => Some(Value::Null),
     }
 }
@@ -730,6 +816,7 @@ mod tests {
             let destino = match ev {
                 _ if lista("juego").contains(&ev) => Destino::Juego,
                 _ if lista("anfitrion").contains(&ev) => Destino::Anfitrion,
+                _ if lista("cuenta").contains(&ev) => Destino::Cuenta,
                 _ => Destino::Conexion,
             };
             assert_eq!(m.destino, destino, "{ev}");

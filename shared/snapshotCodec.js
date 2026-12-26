@@ -46,15 +46,27 @@ export const WILDLIFE_INTEREST_RADIUS = 140;
 
 /** Campos que cambian casi en cada tick. */
 export const PLAYER_HOT_FIELDS = Object.freeze([
-  'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'state', 'moveMode', 'alive', 'hp', 'onGround', 'animWalk',
-  'isSliding', 'isCrouching', 'isSwimming', 'equipped', 'mag', 'lastSeq', 'cabinProgress', 'reloading',
+  'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'state', 'moveMode', 'alive', 'onGround', 'animWalk',
+  'isSliding', 'isCrouching', 'isSwimming', 'equipped', 'lastSeq', 'cabinProgress', 'reloading',
   'isHealing', 'breath', 'kills', 'ads', 'cover'
 ]);
+/**
+ * Lo que cada jugador recibe solo de quien tiene cerca: vida, cargador, chaleco y escudo. No va en el world_tick (igual para toda la
+ * sala) sino en S2C.NEAR_STATE, a cada uno lo suyo: él mismo, su bando, los rivales a menos de NEAR_STATE_RADIUS y,
+ * si está muerto u observa, todos. Así el navegador no conoce la vida de un rival que no puede ver de cerca.
+ */
+export const PLAYER_NEAR_FIELDS = Object.freeze(['hp', 'mag', 'armor', 'shield']);
+/**
+ * Radio (m) dentro del que se recibe la vida y el cargador de un rival. Mayor que la distancia a la que se ve su
+ * placa (OVERHEAD_PLATE_MAX_DISTANCE, 25 m desde la cámara), con margen para la cámara en tercera persona.
+ */
+export const NEAR_STATE_RADIUS = 40;
 /** Campos que cambian rara vez (se envían al cambiar o en fotograma clave). */
 export const PLAYER_COLD_FIELDS = Object.freeze([
   'name', 'isBot', 'colorIdx', 'seatIndex', 'maxHp', 'jumpAltitude', 'reserveAmmo', 'medkits', 'bandages',
   'healingItem', 'unlockedWeapons', 'weaponSkins', 'throwables', 'character', 'team', 'parachute', 'reviving',
-  'vehicleId', 'seat', 'armor', 'shield', 'emote', 'drone', 'healEnd', 'downed'
+  // (shield, para toda la sala, solo dice si lleva escudo: SHIELD_MAX o 0; lo que le queda va en PLAYER_NEAR_FIELDS)
+  'vehicleId', 'seat', 'shield', 'emote', 'drone', 'healEnd', 'downed'
 ]);
 /** Campos fríos que son objetos: se comparan por su JSON y, si no cambian, el cliente conserva el mismo objeto. */
 const COLD_ALL = dpow(2, PLAYER_COLD_FIELDS.length) - 1;
@@ -84,10 +96,11 @@ export const WILDLIFE_FIELDS = Object.freeze([
 
 /**
  * Drones en el aire (rust/cocora-sala/src/drones.rs): lo que cambia en cada tick, en binario; lo demás (tipo, dueño, vida máxima y,
- * en el Halcón, munición, armas ya lanzadas y si se va) en `dc`, solo al cambiar.
+ * en el Halcón, munición, armas ya lanzadas, si se va y el punto fijado del láser) en `dc`, solo al cambiar.
+ * aimYaw y aimY (rumbo de la torreta y altura del suelo bajo la mira): solo el Halcón.
  */
-export const DRONE_HOT_FIELDS = Object.freeze(['id', 'x', 'y', 'z', 'yaw', 'pitch', 'hp', 'aimYaw']);
-export const DRONE_COLD_FIELDS = Object.freeze(['type', 'owner', 'maxHp', 'ammo', 'fired', 'leaving']);
+export const DRONE_HOT_FIELDS = Object.freeze(['id', 'x', 'y', 'z', 'yaw', 'pitch', 'hp', 'aimYaw', 'aimY']);
+export const DRONE_COLD_FIELDS = Object.freeze(['type', 'owner', 'maxHp', 'ammo', 'fired', 'leaving', 'lock']);
 
 /** Parte del avión que cambia en cada tick. */
 export const PLANE_HOT_FIELDS = Object.freeze(['x', 'y', 'z', 'elapsed', 'active']);
@@ -289,7 +302,7 @@ export class WorldTickEncoder {
 
     // Drones en el aire (y una vez más al quedarse sin ninguno, para que el cliente quite el último)
     if (full.drones && (full.drones.length > 0 || this.dronesSent)) {
-      msg.d = full.drones.map((d) => packFields({ ...d, aimYaw: d.aimYaw ?? null }, DRONE_HOT_FIELDS));
+      msg.d = full.drones.map((d) => packFields({ ...d, aimYaw: d.aimYaw ?? null, aimY: d.aimY ?? null }, DRONE_HOT_FIELDS));
       let dc = null;
       for (const d of full.drones) {
         const c = packFields(d, DRONE_COLD_FIELDS);
@@ -347,10 +360,15 @@ export class WorldTickEncoder {
 
 /** Dron completo desde su fila y lo frío: los mismos campos que serializeDrones (el Atlas no lleva los del Halcón). */
 function droneFrom(row, c) {
-  const [id, x, y, z, yaw, pitch, hp, aimYaw] = row;
-  const [type, owner, maxHp, ammo, fired, leaving] = c;
+  const [id, x, y, z, yaw, pitch, hp, aimYaw, aimY] = row;
+  const [type, owner, maxHp, ammo, fired, leaving, lock] = c;
   const d = /** @type {Record<string, any>} */ ({ id, type, owner, x, y, z, yaw, pitch, hp, maxHp });
-  if (aimYaw !== null && aimYaw !== undefined) Object.assign(d, { aimYaw, ammo, fired, leaving });
+  if (aimYaw !== null && aimYaw !== undefined) {
+    Object.assign(d, { aimYaw, ammo, fired, leaving });
+    // (aimY y lock solo si vienen: un Halcón sin punto fijado no lleva lock)
+    if (aimY !== null && aimY !== undefined) d.aimY = aimY;
+    if (lock !== null && lock !== undefined) d.lock = lock;
+  }
   return d;
 }
 
@@ -384,6 +402,8 @@ export class WorldTickDecoder {
     this.self = null;
     /** @type {string | null} */
     this.selfId = null;
+    /** @type {Record<string, any[]> | null} vida y cargador de quien se ve de cerca (S2C.NEAR_STATE) */
+    this.near = null;
   }
 
   /**
@@ -394,6 +414,23 @@ export class WorldTickDecoder {
   setSelf(selfId, state) {
     this.selfId = selfId;
     this.self = state;
+  }
+
+  /**
+   * Vida y cargador de quien este jugador puede ver de cerca (S2C.NEAR_STATE): { id: [hp, mag] }. La lista llega
+   * entera cada vez que cambia; quien no está en ella queda sin esos campos.
+   * @param {Record<string, any[]> | null} near
+   */
+  setNear(near) {
+    this.near = near || null;
+  }
+
+  /** Pone la vida y el cargador conocidos en la fila de un jugador (o en cada una de una lista completa). */
+  applyNear(id, p) {
+    const n = this.near?.[id];
+    if (!n || !p) return p;
+    for (let i = 0; i < PLAYER_NEAR_FIELDS.length; i++) p[PLAYER_NEAR_FIELDS[i]] = n[i];
+    return p;
   }
 
   /** Siembra la caché con la lista completa de jugadores de game_started / joined_midgame. */
@@ -429,7 +466,7 @@ export class WorldTickDecoder {
       }
       const p = Object.assign({ id }, c);
       if (id === this.selfId && this.self) Object.assign(p, this.self);
-      players[id] = unpackFields(msg.p[id], PLAYER_HOT_FIELDS, p);
+      players[id] = this.applyNear(id, unpackFields(msg.p[id], PLAYER_HOT_FIELDS, p));
     }
 
     if (msg.plc !== undefined) this.planeCold = msg.plc;

@@ -31,6 +31,11 @@ fn comparar(id: IdEscenario) {
                 let col = r.colisionador.map_or("-".to_string(), |i| i.to_string());
                 format!("{} {} {col} {}", bandera(r.hit), hx(r.dist), hs(&r.punto))
             }
+            "sin_limites" => {
+                let r = raycast_voxels(&vista.sin_limites(), v(1), v(4), a(7));
+                let col = r.colisionador.map_or("-".to_string(), |i| i.to_string());
+                format!("{} {} {col}", bandera(r.hit), hx(r.dist))
+            }
             "normal" => {
                 let d = v(4);
                 let l = js::hypot(&d);

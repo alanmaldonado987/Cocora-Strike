@@ -7,7 +7,7 @@
 use crate::Columna;
 
 /// `PLAYER_HOT_COLUMNS`
-pub const JUGADORES: [Columna; 27] = [
+pub const JUGADORES: [Columna; 25] = [
     Columna::I32 { escala: 1000.0 }, // x
     Columna::I32 { escala: 1000.0 }, // y
     Columna::I32 { escala: 1000.0 }, // z
@@ -19,14 +19,12 @@ pub const JUGADORES: [Columna; 27] = [
     Columna::Texto, // state
     Columna::Texto, // moveMode
     Columna::U8, // alive
-    Columna::I32 { escala: 1.0 }, // hp
     Columna::U8, // onGround
     Columna::I32 { escala: 100.0 }, // animWalk
     Columna::U8, // isSliding
     Columna::U8, // isCrouching
     Columna::U8, // isSwimming
     Columna::Texto, // equipped
-    Columna::U16, // mag
     Columna::I32 { escala: 1.0 }, // lastSeq
     Columna::I32 { escala: 1000.0 }, // cabinProgress
     Columna::U8, // reloading
@@ -74,7 +72,7 @@ pub const VEHICULOS: [Columna; 17] = [
 ];
 
 /// `DRONE_COLUMNS`
-pub const DRONES: [Columna; 8] = [
+pub const DRONES: [Columna; 9] = [
     Columna::Prefijo { prefijo: "drone_" }, // id
     Columna::I32 { escala: 100.0 }, // x
     Columna::I32 { escala: 100.0 }, // y
@@ -83,10 +81,11 @@ pub const DRONES: [Columna; 8] = [
     Columna::I32 { escala: 1000.0 }, // pitch
     Columna::U16, // hp
     Columna::I32 { escala: 1000.0 }, // aimYaw
+    Columna::I32 { escala: 100.0 }, // aimY
 ];
 
 /// `PLAYER_HOT_FIELDS`
-pub const CAMPOS_CALIENTES: [&str; 27] = [
+pub const CAMPOS_CALIENTES: [&str; 25] = [
     "x",
     "y",
     "z",
@@ -98,14 +97,12 @@ pub const CAMPOS_CALIENTES: [&str; 27] = [
     "state",
     "moveMode",
     "alive",
-    "hp",
     "onGround",
     "animWalk",
     "isSliding",
     "isCrouching",
     "isSwimming",
     "equipped",
-    "mag",
     "lastSeq",
     "cabinProgress",
     "reloading",
@@ -117,7 +114,7 @@ pub const CAMPOS_CALIENTES: [&str; 27] = [
 ];
 
 /// `PLAYER_COLD_FIELDS`
-pub const CAMPOS_FRIOS: [&str; 25] = [
+pub const CAMPOS_FRIOS: [&str; 24] = [
     "name",
     "isBot",
     "colorIdx",
@@ -137,7 +134,6 @@ pub const CAMPOS_FRIOS: [&str; 25] = [
     "reviving",
     "vehicleId",
     "seat",
-    "armor",
     "shield",
     "emote",
     "drone",
@@ -146,7 +142,7 @@ pub const CAMPOS_FRIOS: [&str; 25] = [
 ];
 
 /// `DRONE_HOT_FIELDS`
-pub const DRONES_CALIENTES: [&str; 8] = [
+pub const DRONES_CALIENTES: [&str; 9] = [
     "id",
     "x",
     "y",
@@ -155,16 +151,18 @@ pub const DRONES_CALIENTES: [&str; 8] = [
     "pitch",
     "hp",
     "aimYaw",
+    "aimY",
 ];
 
 /// `DRONE_COLD_FIELDS`
-pub const DRONES_FRIOS: [&str; 6] = [
+pub const DRONES_FRIOS: [&str; 7] = [
     "type",
     "owner",
     "maxHp",
     "ammo",
     "fired",
     "leaving",
+    "lock",
 ];
 
 /// `PLAYER_PRIVATE_FIELDS`

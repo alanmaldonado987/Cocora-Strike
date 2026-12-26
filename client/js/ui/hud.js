@@ -31,6 +31,7 @@ import {
   triggerDamageFlash
 } from './hudUpdater.js';
 import { getWeaponVariant } from '/shared/weaponVariants.js';
+import { MELEE_HANDS } from '/shared/melee.js';
 import { SIGHTS } from '/shared/sights.js';
 import { ARMOR_MAX } from '/shared/armor.js';
 import { SHIELD_MAX } from '/shared/shield.js';
@@ -51,9 +52,13 @@ const _aimBlockNdc = new THREE.Vector3();
 
 /** Tecla configurada de una acción, para los avisos en mayúsculas ("[ESPACIO]", "[F]"). */
 const K = (id) => keyHint(id).toUpperCase();
+/** En el móvil (core/mobile.js) los avisos nombran el botón táctil, no la tecla. */
+const touchUi = () => typeof document !== 'undefined' && document.documentElement.classList.contains('is-mobile');
 
 export const WEAPON_SVG_PATHS = {
   fists: 'M12 25 L28 23 L32 18 L106 14 L112 19 L32 25 L28 29 L12 29 Z',
+  // A puños (shared/melee.js MELEE_HANDS): antebrazo y puño cerrado
+  punos: 'M8 17 L34 15 L40 11 L52 9 L58 12 L64 9 L72 9 L76 12 L82 10 L89 11 L92 14 L98 14 L102 18 L102 27 L97 32 L88 34 L52 34 L44 30 L34 29 L8 30 Z',
   pistol: 'M32 12 L86 12 L86 19 L54 19 L48 33 L36 33 L41 19 L32 19 Z',
   revolver: 'M28 15 L44 15 L48 11 L66 11 L68 14 L94 14 L94 18 L68 18 L66 23 L50 23 L45 34 L34 33 L40 22 L28 19 Z',
   shotgun: 'M8 22 L28 16 L112 16 L112 20 L62 20 L58 24 L34 24 L20 31 L8 29 Z',
@@ -77,6 +82,7 @@ export const WEAPON_SVG_PATHS = {
 
 /** Nombre del arma en mano: los explosivos y las armas blancas muestran la variante concreta (molotov, cuchillo táctico…). */
 function equippedWeaponName(wKey, localPlayer) {
+  if (wKey === 'fists' && localPlayer.weaponSkins?.fists === MELEE_HANDS) return 'Puños';
   if (wKey === 'throwable' || wKey === 'fists') {
     const v = getWeaponVariant(wKey, localPlayer.weaponSkins?.[wKey]);
     if (v) return v.label.replace(/\s*\((v2|época)\)$/i, '');
@@ -508,7 +514,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     if (hudCache.weaponKey !== nameKey) {
       hudCache.weaponKey = nameKey;
       setTextIfChanged(hudCache, 'weaponName', ui.weaponName, equippedWeaponName(wKey, owner).toUpperCase());
-      setAttrIfChanged(hudCache, 'weaponIconD', ui.weaponIconPath, 'd', WEAPON_SVG_PATHS[wKey] || WEAPON_SVG_PATHS.fists);
+      setAttrIfChanged(hudCache, 'weaponIconD', ui.weaponIconPath, 'd', (wKey === 'fists' && owner.weaponSkins?.fists === MELEE_HANDS ? WEAPON_SVG_PATHS.punos : WEAPON_SVG_PATHS[wKey]) || WEAPON_SVG_PATHS.fists);
     }
 
     if (spec) {
@@ -732,6 +738,8 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
         const airLabel = rawLabel.toUpperCase();
         const text = disembark
           ? `${airLabel}\nAvanzando por la bodega hacia la rampa...`
+          : touchUi()
+          ? `${airLabel} · ${alt} m\nToca SALTAR para lanzarte`
           : `${airLabel} · ${alt} m\n[${K('jump')}] o [${K('parachute')}] Saltar · [${K('camera')}] Cambiar vista`;
         setTextIfChanged(hudCache, 'actionBannerText', ui.actionBanner, text);
       }
@@ -748,7 +756,9 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
           hudCache,
           'actionBannerText',
           ui.actionBanner,
-          `CAÍDA LIBRE · ${alt} m\n${spd} m/s · [${K('jump')}] o [${K('parachute')}] Paracaídas (se abre solo a ${PARACHUTE_CONFIG.autoDeployHeight} m)`
+          touchUi()
+            ? `CAÍDA LIBRE · ${alt} m\n${spd} m/s · Toca PARACAÍDAS (se abre solo a ${PARACHUTE_CONFIG.autoDeployHeight} m)`
+            : `CAÍDA LIBRE · ${alt} m\n${spd} m/s · [${K('jump')}] o [${K('parachute')}] Paracaídas (se abre solo a ${PARACHUTE_CONFIG.autoDeployHeight} m)`
         );
       }
       toggleClassIfChanged(hudCache, 'actionBannerHidden', ui.actionBanner, 'hidden', false);
@@ -764,7 +774,9 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
           hudCache,
           'actionBannerText',
           ui.actionBanner,
-          alt >= PARACHUTE_CONFIG.minClearanceToClose
+          touchUi()
+            ? `PARACAÍDAS · ${alt} m\n${spd} m/s · Planea con el joystick`
+            : alt >= PARACHUTE_CONFIG.minClearanceToClose
             ? `PARACAÍDAS · ${alt} m\n${spd} m/s · Planea con ${moveKeysHint()} · [${K('jump')}] o [${K('parachute')}] Cerrar`
             : `PARACAÍDAS · ${alt} m\n${spd} m/s · Planea con ${moveKeysHint()}`
         );

@@ -112,14 +112,14 @@ fn del_corredor([cx, cz]: [f64; 2]) -> [f64; 2] {
     [(cx - cz) * FRAC_1_SQRT_2, (cx + cz) * FRAC_1_SQRT_2]
 }
 
-#[test]
-fn al_volante_con_el_rio_delante_frena_y_no_se_tira() {
+/// Un bot llega al volante, lanzado desde un punto del corredor hacia otro con el río detrás, y maneja 15 s hacia un
+/// destino junto a la orilla. Devuelve si maniobró hacia atrás; falla si se moja.
+fn al_volante_hacia_el_rio(desde: [f64; 2], hacia: [f64; 2]) -> bool {
     let opciones = json!({ "botCount": 1, "botDifficulty": "normal", "mapId": "malecon_rio" });
     let mut s = jugando(1, opciones);
     s.botin.clear();
-    // El destino queda al lado de la orilla y el carro llega lanzado hacia ella
-    let [x, z] = del_corredor([-318.8, -47.7]);
-    let hacia = del_corredor([-311.5, -54.5]);
+    let [x, z] = del_corredor(desde);
+    let hacia = del_corredor(hacia);
     let y = mapa(&mut s).piso_bajo(x, 3.0, z);
     let tesla = { s.vehiculos.values() }.position(|v| v.tipo.id == "tesla_m3");
     let v = tesla.expect("un carro");
@@ -149,5 +149,16 @@ fn al_volante_con_el_rio_delante_frena_y_no_se_tira() {
         let viaje = s.jugadores[1].ia().viaje.as_ref();
         retrocede |= viaje.is_some_and(|v| v.reversa_hasta > s.ahora);
     }
-    assert!(retrocede, "maniobra hacia atrás para girar");
+    retrocede
+}
+
+#[test]
+fn al_volante_con_el_rio_delante_frena_y_no_se_tira() {
+    // El destino queda al lado de la orilla
+    al_volante_hacia_el_rio([-318.8, -47.7], [-311.5, -54.5]);
+    let retrocede = al_volante_hacia_el_rio([-318.8, -47.7], [-318.8, -54.5]);
+    assert!(
+        retrocede,
+        "de frente al río, maniobra hacia atrás para girar"
+    );
 }

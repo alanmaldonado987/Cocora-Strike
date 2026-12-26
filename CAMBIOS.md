@@ -4,7 +4,7 @@ Qué trae de nuevo la rama `feat/texturas-casas-ventanas-puertas-paracaidas` res
 
 Cómo está armado el proyecto y qué se afecta al tocar cada parte: [CLAUDE.md](CLAUDE.md).
 
-**Estado:** todo lo de este archivo está en la rama `dev-dairo`, que contiene `main` hasta `7fb9b04`. Lint y tipos pasan; de las pruebas falla siempre la de triángulos del pibe (`rigRegistry`; ver Pendientes).
+**Estado:** todo lo de este archivo está en la rama `dev-dairo`, que contiene `main` hasta `1f82b98`. Lint, tipos y pruebas pasan.
 
 La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equipos y el modo Resurgimiento (Pueblo atómico y Carguero). Cómo conviven con lo de esta rama:
 
@@ -12,6 +12,328 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - Battle Royale, Equipos y Práctica usan el mapa elegido en la sala; Resurgimiento usa su escenario sin cambiar esa elección (`lobbyChosenMapId`).
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
+
+## Manos a puños en primera persona (25 de diciembre de 2026)
+
+Archivos: `viewmodel.js`, `fpGripPoses.js`, `handGrip.js`, `hud.js`. Se probó también una música sintetizada para los bailes y se quitó a pedido: los bailes siguen sin sonido.
+
+- Antes la mano derecha seguía al arma invisible, que va inclinada: salía de lado, 8 cm más baja que la izquierda, y la izquierda usaba la pose de apoyo del revólver, que no es un puño.
+- Ahora los dos puños van en guardia en el espacio de la cámara, uno espejo del otro (`HANDS_LEFT_GUARD`, `HANDS_RIGHT_GUARD`), con el antebrazo subiendo y la palma hacia dentro. Al pegar, el puño sale al frente y gira hasta quedar con la palma abajo (`HANDS_*_AXES`); el remate se echa atrás antes (`HANDS_RIGHT_WIND`).
+- Pose de dedos nueva `punch`: el puño de los mandos apretado más allá del agarre; la izquierda es la derecha reflejada. También en `handGrip.js` para los brazos del soldado.
+- El HUD muestra un puño en vez del machete cuando se va a puños.
+- Medido en el juego: muñecas en (±0,16; −0,16; −0,38) en guardia y en (±0,03; −0,09; −0,74) en el golpe. Visto solo con el navegador de pruebas a 1 FPS: el movimiento a velocidad normal no se ha visto.
+- En tercera persona no se cambió nada.
+
+## Registro de errores: sin falsas alarmas al recargar a mitad de carga (25 de diciembre de 2026)
+
+- **Qué se veía en `logs/`:** ráfagas de 15 a 20 «THREE.GLTFLoader: Couldn't load texture blob:…» en el mismo segundo, de un jugador «sin nombre» y sin datos de partida. 100 entradas entre el 19, el 23 y el 25 de diciembre; 99 del navegador integrado de las pruebas y una de Edge.
+- **Causa:** recargar, cerrar o ir a otra dirección con la página a medio cargar. El navegador corta las descargas en curso, cada textura de un GLB que estaba llegando falla y `errorLog.js` lo avisaba antes de irse. Reproducido recargando a propósito durante la carga: una de seis recargas dejó la ráfaga de 19. Nadie se queda sin texturas: la página ya se estaba yendo.
+- **Arreglo** (`client/js/core/errorLog.js`): desde `beforeunload` o `pagehide`, y durante `LEAVING_MS` (4 s), los avisos de tipo «error» no se mandan. Si al final no se sale, vuelven a mandarse; volver por la caché de páginas (`pageshow`) los reanuda en el acto. Los congelamientos y los cierres de golpe no cambian.
+- Comprobado: 15 recargas a mitad de carga sin una sola entrada nueva, y un `console.error` normal sigue llegando al registro. Prueba en `test/clientErrors.test.js`.
+
+## Aviso de servidor con código viejo (25 de diciembre de 2026)
+
+El 25 a las 12:11 un jugador tuvo `RangeError: Offset is outside the bounds of the DataView` en `unpackDeltaRows`. Causa: el servidor llevaba abierto desde antes de que `hp` y `mag` salieran de `PLAYER_HOT_COLUMNS`; él seguía empaquetando con las columnas de antes y el navegador, que recibe el archivo del disco, leía con las nuevas. La versión (`buildId`) no lo detecta porque se calcula al arrancar y la página adopta la que le diga el servidor. Se arregla reiniciando.
+
+- `watchSharedCode` (`server/buildId.js`) compara `shared/` del disco con el del arranque cada 20 s, sin detener el tick. Si cambió, el servidor lo escribe en la consola (`[versión] …`), `/health` trae `staleCode: true` y quien entra ve el aviso «El servidor quedó con código viejo».
+- No recarga ni reinicia nada: solo avisa. Los cambios de `client/` no cuentan, se arreglan recargando la página.
+- Prueba: `node --test test/codigoViejo.test.js`.
+
+## Paracaídas nuevos, todos por código: tres de tela rehechos y cuatro cómicos (25 de diciembre de 2026)
+
+- **Los tres de tela, rehechos.** Los GLB de Meshy tenían la textura revuelta (el mapeado se dañó al reducirlos), la campana dentada y las cuerdas rotas: no se arreglaban cambiando la textura. Se borraron de `client/assets/models/parachutes/` y ahora son modelos por código con los mismos ids, así que nada cambia en perfiles guardados, bots ni paquetes aéreos: **Militar oliva** (campana redonda de 16 gajos en dos tonos, con cintas en las costuras y chimenea), **Táctico comando** (ala negra de nueve celdas con el centro oliva y estabilizadores) y **Suministro aéreo** (campana de carga de 12 gajos naranja y blanco).
+- **Cuatro cómicos** en el selector de la sala: **Bolsas de basura** (campana de retazos de bolsa pegados con cinta, con cuerdas de pita), **Sombrilla** (negra, de mango curvo, sostenida por encima de la cabeza), **Globos** (un racimo de 17 de colores, con sus hilos a las manos) y **Bicicleta voladora** (una BMX roja con canasta; el personaje cae montado en ella).
+- Todos salen de `client/js/player/parachuteBuilders.js`: sin GLB ni descargas, una o dos mallas por paracaídas con el color por vértice (solo las bolsas llevan textura, un lienzo dibujado una vez), y geometría y materiales compartidos entre copias. `parachuteModel.js` ya no carga nada: arma cada plantilla la primera vez que se pide.
+- Ids en `PARACHUTE_CLOTH_STYLES` (antes `PARACHUTE_GLB_STYLES`) y `PARACHUTE_FUN_STYLES` (`shared/map/openingStyles.js`); opciones en `PARACHUTE_OPTIONS` (`shared/loadout.js`). «Automático» y los paquetes aéreos reparten solo los de tela; a los bots sí les puede tocar uno cómico.
+- Solo cambia lo que se ve: todos caen igual de rápido.
+- **El servidor valida el paracaídas elegido** (`sanitizeLoadout`). Uno que arrancó antes de este cambio no conoce los ids nuevos y los convierte en «Automático»: hay que reiniciarlo. Así pasó al probarlo: en la sala salían las tarjetas nuevas y en la partida, los viejos.
+- `tools/import_ventanas_puertas_paracaidas.mjs` ya no genera los GLB de paracaídas salvo con `--with-parachutes`.
+- Pruebas: `node --test test/paracaidasComicos.test.js` y `test/ventanasPuertasParacaidas.test.js`. Vistos los siete en la sala (retratos) y en el personaje durante la caída.
+- **Cada cómico se lleva a su manera** (`soldierAvatar.js`, sección del paracaídas abierto; los datos vienen en `userData` de cada modelo):
+  - **Sombrilla y globos, en una mano.** La derecha va al mango (`userData.grip.right`) y la izquierda baja suelta junto a la cadera. El modelo quedó corrido a esa mano.
+  - **Bicicleta, montado.** Sentado en el sillín, manos en los puños y pies en los pedales por IK. Pedalea solo al avanzar (W); sin avanzar va en punto muerto con las ruedas girando. El manillar, la horquilla, la canasta y la rueda delantera giran hacia donde se vira (A y D; `bikeSteerAngle`). Para eso la bicicleta tiene piezas con nombre (`bikeSteer`, `bikeCrank`, `bikePedalL/R`, `bikeWheelF/R`) y copia el giro del cuerpo (`flight`) para inclinarse con él. Cuelga de la raíz del avatar y no de `flight`: lo que cuelga del cuerpo solo se actualiza con cada pose nueva (`avatarMatrices.js`) y, en jugadores lejanos, se vería a tirones.
+  - **Los globos se balancean.** El racimo va en tres grupos (`balloonSway0..2`, en `userData.sway`) que giran sobre el nudo del puño: cada uno se mece a su ritmo y todos se quedan atrás al avanzar y hacia el lado contrario al virar (`swayAngles`).
+  - Los de tela y el de bolsas siguen con las dos manos en los elevadores.
+- Comprobado en la caída con una cámara de depuración (frente, lado y espalda): pose de ciclista, pedaleo al avanzar, sombrilla y globos en una mano. El sentido del manillar, medido en vivo (con D la rueda apunta a la derecha; con A, a la izquierda) y fijado por una prueba.
+- **Sin hacer:** En primera persona la copia del paracaídas (`fpCanopy`) no anima los pedales, la dirección ni el balanceo de los globos. El avatar de respaldo (sin modelo de soldado) no tiene estas poses. El de bolsas tiene la cinta en cuadrícula muy regular.
+
+## Red: la vida, el cargador, el chaleco y el escudo de un rival solo llegan de cerca (25 de diciembre de 2026)
+
+Antes el `world_tick`, que es el mismo para toda la sala, llevaba la vida, el cargador, el chaleco y el escudo de todos: el navegador de cada jugador conocía los de rivales al otro lado del mapa. La posición de todos sigue viajando a todos; esto es solo esos cuatro datos.
+
+- **Chaleco y escudo.** `armor` salió de `PLAYER_COLD_FIELDS` y va con la vida. `shield` sigue en el tick, pero para toda la sala solo dice si lo lleva (`SHIELD_MAX` o 0), porque el escudo se dibuja en el cuerpo; lo que le queda va con la vida y en el cliente pisa ese valor. A un rival lejano el escudo se le ve siempre como nuevo.
+- **Fuera del tick.** `hp` y `mag` salieron de `PLAYER_HOT_FIELDS` y de `serializePlayers` (tampoco van en `game_started` ni en `resumed`). Ahora son `PLAYER_NEAR_FIELDS` (`shared/snapshotCodec.js`).
+- **A cada jugador lo suyo.** Mensaje nuevo `S2C.NEAR_STATE`: `{ id: [hp, mag, armor, shield] }`, la lista entera y solo cuando cambia. La arma `nearStateOf` y la envía `sendSelfStates` (`server/gameRoom.js`), justo antes del tick.
+- **Quién recibe la de quién** (`seesVitals`): la propia, la de su bando, la de rivales a menos de 40 m (`NEAR_STATE_RADIUS`) de su cuerpo o del dron que maneja, y, muerto u observando, la de todos. La placa del rival se ve hasta 25 m, así que en pantalla no cambia nada.
+- **Avisos.** `PLAYER_DAMAGED` lleva `hp`, `armor`, `shield` (y `hpBefore`, nuevo) solo a quien pegó, al herido y a quien puede verla; los demás reciben el golpe sin la vida (`emitHidingVitals`). `PLAYER_ELIMINATED` lleva `killerHp` solo al caído, para «Vida que le quedó».
+- **Cliente.** `WorldTickDecoder.setNear` / `applyNear` juntan lo recibido con cada fila; quien no está en la lista llega sin `hp` ni `mag` y el avatar conserva lo último conocido (`network.js`).
+- **Lo que cambia a la vista:** la recarga de un rival a más de 40 m se anima siempre como recarga en vacío, porque ya no se sabe cuántas balas le quedaban.
+- **Medido** con 32 participantes en el Cocora: el tick pesa lo mismo (1,07 KB) y `near_state` suma menos de 0,1 KB/s por jugador.
+- Pruebas: `node --test test/vidaCercana.test.js test/snapshotCodec.test.js`. Probado además con dos clientes por WebSocket contra un servidor aparte; no se pudo ver en el navegador (la app estaba en segundo plano).
+- **Al actualizar hay que reiniciar el servidor:** el cliente nuevo no entiende el tick de un servidor que arrancó antes del cambio.
+- **Sin hacer:** la posición de todos sigue viajando a toda la sala. El HUD del espectador no muestra el chaleco ni el escudo de quien se sigue (ya era así: la lista de jugadores a seguir que arma `main.js` no los pasa).
+
+## Cuerpo a cuerpo: cadena de tres golpes, puños y lanzar el arma blanca (25 de diciembre de 2026)
+
+- **Cadena de tres golpes.** Cada golpe dado antes de 1 s desde el anterior sube un paso; el tercero es el remate (más daño y más espera) y después vuelve al primero. Con hoja: 38, 42 y 61 (tajo, tajo y estocada). Las reglas están en `shared/melee.js` y el servidor las aplica en `executeAuthoritativeShot` (`combat.js`); `SHOT_FIRED` lleva `combo` (0, 1 o 2) para que los demás animen ese golpe.
+- **Puños.** Con el arma blanca en la mano, la tecla 1 la guarda y la vuelve a sacar. A puños: 14, 14 y 30 (izquierda, derecha y derechazo), más rápidos y de menos alcance. En la red es `weaponSkins.fists = 'punos'` (`MELEE_HANDS`), que no está en el catálogo de variantes: no sale de botín ni en la armería.
+- **Lanzar el arma.** Con machete o cuchillo, mantener el clic derecho la prepara y soltarlo la lanza hacia la mira (un toque corto no). Vuela en parábola (27 m/s), hace 70 de daño (85 el machete; ×1,6 a la cabeza) y queda en el suelo como botín. Quien la lanzó va a puños y la recoge al pasar por encima. Servidor en `server/room/melee.js`; el modelo que vuela, en `client/js/world/thrownBlades.js`.
+- **Animación en las dos vistas.** Primera persona: los packs de cuchillo usan sus clips en el orden de la cadena (`combo` en `fpMelee.js`); los puños y el gesto de lanzar van por código en `viewmodel.js`. Tercera persona: tajo, hachazo y estocada con hoja; izquierda, derecha y derechazo con preparación (`Boxing_Guard_Prep_Straight_Punch`, que salió de `UNUSED_CLIPS`) a puños; el lanzamiento usa `throw_overhand`.
+- **El remate empuja.** Si el tercer golpe le llega (`hitSeq` del golpeado, que sube en `damagePlayer`: sirve también con el muñeco de práctica, que recupera la vida al instante), el golpeado sale despedido alejándose de quien pega: 11 m/s con hoja y 8 m/s a puños, que la fricción del suelo frena en algo más de un metro. A un jugador se le suma a `vx`/`vz` en el servidor (`knockBack` en `server/room/melee.js`): lo mueve `stepPlayer` y su cliente lo reproduce al reconciliar, sin mensaje nuevo. A bots y muñecos los desliza `updateKnockbacks`, sin cruzar paredes ni tirarlos por un borde. No empuja a abatidos, cuerpo a tierra, nadando, trepando ni en vehículo.
+- Prueba: `node --test test/melee.test.js`. Probado en la Práctica en las dos vistas; el empuje, medido contra un muñeco: 1,24 m con hoja y 0,88 m a puños, en menos de 0,6 s.
+- **Sin hacer:** el remate a puños es un derechazo y no una patada (en primera persona no hay pierna que mostrar); en el celular no hay botón para guardar el arma ni para lanzarla; los bots no lanzan ni van a puños; el icono del arma en el HUD sigue siendo el machete a puños; el arma clavada se ve un par de segundos y lo que se recoge es el botín del suelo.
+
+## Móvil: botones compactos, con forma por grupo (25 de diciembre de 2026)
+
+Los botones tapaban el 19 % de la pantalla a pie y llegaban hasta el centro, sobre el personaje. La disposición de fábrica cambió (`TOUCH_BUTTONS` en `core/touchLogic.js`); medidas en px de diseño, 667 × 375.
+
+- **Tamaño y lugar:** Disparar baja de 84 a 70 y los demás quedan entre 40 y 46. Lo del pulgar derecho queda en el 40 % derecho de la pantalla y por debajo del 40 % de arriba (hay prueba). Lo que está siempre a la vista tapa el 7,5 %; con Recargar, Usar, Curarse y Granada, el 10,9 %.
+- **Forma por grupo** (`mobile.css`, por `data-btn`): círculo para Disparar y Apuntar (con aro), flecha arriba o abajo para Saltar, Agacharse y los Subir y Bajar de helicóptero, dron y espectador, esquina cortada para el equipo, y placa baja para la fila de arriba (`plate: true`). El tamaño por forma sale de `buttonSize`, que usan el juego, el editor y la prueba.
+- **Fila de arriba:** Menú, Chat, Marcar, Bailes, Vista y Hombro. La placa se dibuja a tres cuartos de alto, pero su zona de toque mide 40: la prueba de siempre exige ese mínimo en todos los botones.
+- **Translúcidos:** el fondo del botón pasa de 0,82 a 0,5 de opacidad; el icono no cambia.
+- **Solo cuando hacen falta:** Recargar con el cargador incompleto (`NEED.reload`) y Curarse herido y con venda o botiquín (`NEED.heal`). Curarse es un botón nuevo que usa el botiquín si faltan más de 30 de vida o no hay vendas, y la venda si no (`healChoice`).
+- **Al disparar** (`tc-combat`): todo menos Disparar, Apuntar, Saltar y Agacharse baja a 0,22 de opacidad. Sigue funcionando.
+- **Fuera de fábrica:** Tumbarse, Machete, Venda y Botiquín (`OFF_BY_DEFAULT`); se vuelven a poner en el editor. A quien tenía la disposición guardada (`v: 1`) se le ocultan esos cuatro al cargar, salvo los que ya había tocado; sus botones movidos se quedan donde los puso.
+- **Otros modos:** el disparo es el mismo botón en vehículo armado y Halcón, así que se movieron Asiento, Turbo y los tres del Halcón (Arma, Zoom, Fijar) para no taparse. Conducir, helicóptero, Atlas y espectador conservan sus posiciones.
+- **Error corregido:** `touchControls.js` usaba el botón `vAim`, que se fue con los vehículos armados. Cada vez que se apuntaba o se dejaba de apuntar en el móvil saltaba un error y se perdía el resto de ese fotograma de los controles.
+- Pruebas: `touchLogic` (30), `deteccionMovil` y `miradaTactil` pasan. Visto en Práctica a 740 × 360 con `?movil=1`: la disposición, Recargar al gastar balas, el atenuado y apuntar sin errores. Falta un teléfono de verdad: sobre todo si 40–46 resulta pequeño para el dedo, y los modos de vehículo, Halcón y Curarse, que no se vieron en pantalla.
+
+## Móvil: Novedades y Cuenta en el teléfono, guía de controles y fijar con el Halcón (25 de diciembre de 2026)
+
+Revisión de lo que está sin subir (cuentas, novedades, muertes según el tiro, casas voladas, contenedores HD) con `?movil=1` a 740 × 360 y 568 × 320, en un servidor aparte (`PORT=3100`, `DATA_DIR` fuera de `datos/`).
+
+- **Lo que estaba mal en el teléfono y se corrigió:**
+  - Panel Cuenta: no cabía (418 px de contenido en 343) y el campo para escribir el código quedaba cortado abajo, donde lo tapa el teclado. En el móvil va en dos columnas (`mobile.css`): código a la izquierda, recuperar a la derecha. A 568 × 320 aún se desplaza 27 px.
+  - Botón Copiar del código: por la red local la página no es https y el portapapeles no está. Ahora, si falla, selecciona el código y lo copia con `execCommand` (`accountPanel.js`); el código también se puede seleccionar con el dedo (`.lb-account-code` en `editable` de `core/mobile.js`).
+  - Con Novedades y Cuenta en la fila de arriba, a 568 px de ancho el botón de cambiar el nombre quedaba recortado. Por debajo de 680 px los tres botones van más estrechos y se oculta la barra de experiencia.
+  - Novedades: la lista se desplaza con el dedo sin arrastrar el fondo, y las entradas van más compactas.
+- **Lo demás no tocaba el móvil:** las muertes según el tiro, las casas y los contenedores no cambian pantallas; el «atrás» del teléfono cierra Novedades y Cuenta porque usan `.lb-drawer-close`.
+- **Guía de la primera partida** (`touchControls.js`, `guideFinished` en `touchLogic.js`): la primera vez que se está a pie sale el nombre bajo cada botón y dos avisos, «Muévete» sobre el joystick y «Mira» bajo la fila de arriba. Cada aviso se va al hacer lo que dice; todo se va a los 12 s si ya se movió y miró, o a los 40 s. No recibe toques. Se guarda en `cocora.touchGuia.v1`. En Ajustes → Táctil hay «Mostrar el nombre de cada botón» (`layout.labels`) y «Ver otra vez la guía de controles».
+- **Avisos del avión, la caída y el paracaídas** (`hud.js`, `touchUi`): en el móvil decían `[ESPACIO] o [F] Saltar`. Ahora nombran el botón: «Toca SALTAR para lanzarte», «Toca PARACAÍDAS», «Planea con el joystick».
+- **Botón Fijar del Halcón** (`dLock` en `TOUCH_BUTTONS`): es el clic derecho (`toggleLock`); queda encendido mientras hay un punto fijado y con él Disparar hace la ráfaga. Sin probar en partida: solo con las pruebas (no se tapa con los otros botones y su acción es `{ fire: 2 }`).
+- Pruebas: `touchLogic` (27), `novedades`, `cuentas`, `muertes`, `contenedoresHd`, `fincasDestructibles`, `connections` y `soldierClips` pasan. No se corrió `npm run check` completo.
+- Visto en el panel del navegador a 4–12 FPS, no en un teléfono: falta probar el teclado en pantalla sobre el panel Cuenta y el copiado en un Android y un iPhone.
+
+## Casas voladas: piso entero y escombros limpios (25 de diciembre de 2026)
+
+- La base de cada casa destructible (piso y zócalo, hasta `dhBaseTop` en `shared/map/destructibleHouses.js`) ya no se destruye. Antes, al caer un fragmento de la planta baja se iba también su pedazo de piso y quedaba un hueco hasta la tierra junto al piso sano.
+- En la colisión, cada caja se corta a la altura del piso: lo de abajo queda como caja fija (`meta.base`) y lo de arriba sigue en su fragmento. En el cliente la malla se corta a la misma altura y la base va en una celda aparte (`BASE_CELL`) que nunca se borra.
+- Los trozos de la malla de la casa (láminas y astillas con textura) vuelan con la explosión y se deshacen al tocar el piso. Antes se quedaban acostados unos sobre otros, tapaban el piso y parpadeaban. En el piso quedan solo los cascotes cuadrados, algunos más que antes (5 a 8 por fragmento).
+- A quien entra con la partida empezada ya no se le arman esos trozos: solo los cascotes.
+- La huella del mapa (`test/fixtures/mapFingerprint.golden.json`) cambió en `colliders` y `destructibleHouses`; el botín y lo demás quedaron igual. Prueba nueva en `test/fincasDestructibles.test.js`: de una casa derrumbada solo queda la base, con colisión.
+- Visto en Práctica moviendo la cámara por la consola del navegador, con el panel a 1–2 FPS. Falta verlo jugando con explosivos de verdad. En la huella de algunos muros queda un parpadeo fino donde la tapa de abajo del muro coincide con el piso.
+
+## Cuentas de los jugadores en SQLite (25 de diciembre de 2026)
+
+- El servidor guarda una cuenta por navegador en `datos/cuentas.db` (`server/accounts.js`, con `node:sqlite`; `DATA_DIR` para otra carpeta, `ACCOUNTS=0` las apaga). Una tabla `cuentas` con fechas, IP de la última entrada y una columna JSON: apodo, estadísticas, equipamiento, apariencias de armas y última novedad vista.
+- No hay usuario ni contraseña. El navegador crea un código al azar (`cocora.cuenta`, `client/js/net/account.js`) y lo manda en `JOIN_LOBBY`. La base guarda la huella SHA-256 del código, no el código. La IP es solo un dato: no identifica la cuenta.
+- Migración única: a una cuenta nueva el servidor le responde `ACCOUNT` con `needsImport` y el navegador sube lo que tenía (`ACCOUNT_IMPORT`), con topes. Una segunda subida se ignora.
+- Desde ahí manda el servidor: suma partida, bajas y victoria a cada humano al anunciar el fin de partida (`onGameOver` en `announceGameOver`) y le manda el total, que pisa la copia del navegador. El equipamiento, las apariencias y el apodo se guardan al cambiarlos.
+- La ventana de novedades avisa a la cuenta lo visto (`ACCOUNT_NEWS_SEEN`).
+- Con un Node anterior al 22.5 no hay `node:sqlite`: el servidor lo avisa y se juega como antes, con lo del navegador. El servidor de escritorio guarda la base junto a sus ajustes.
+- Código de recuperación (botón «Cuenta» del lobby, `client/js/ui/accountPanel.js`): el jugador pide un código de 16 caracteres, que se muestra una sola vez; la base guarda su huella y generar otro anula el anterior. Al escribirlo en otro navegador (`ACCOUNT_RECOVER`), ese navegador queda enlazado a la cuenta (tabla `accesos`), copia sus datos (estadísticas, apodo, equipamiento, apariencias y novedades vistas) y recarga. Tras 8 códigos fallados, esa IP espera 10 minutos.
+- Pruebas en `test/cuentas.test.js`. Visto en el navegador con un servidor aparte: migró una vez, y unas estadísticas cambiadas a mano en el navegador volvieron a las del servidor al entrar. No se jugó una partida entera con la cuenta puesta: la suma al terminar está cubierta solo por la prueba.
+
+## Ventana de novedades al entrar (25 de diciembre de 2026)
+
+- El lobby abre sola una ventana con lo que cambió desde la última vez que el jugador entró. Las entradas están en `client/novedades.json` (la más nueva arriba, con el `id` más alto) y la ventana es `client/js/ui/novedades.js`.
+- El navegador guarda el `id` de la última entrada vista (`cocora.novedades.vista`) al cerrar la ventana. Quien entra por primera vez no la ve; quien ya jugaba (tiene apodo guardado) y nunca la había visto recibe las últimas 4.
+- Botón «Novedades» arriba, junto a «Sala», para volver a abrirla; lleva un punto amarillo mientras hay algo sin ver.
+- Entradas cargadas: la portada nueva, la locomoción en 8 direcciones con los puentes para carros, y lo que está sin subir (fauna que reacciona, modelos nuevos de fauna, nitidez a lo lejos y mapas más livianos). El visor de casas no va: no lo ve el jugador.
+- Regla nueva en `CLAUDE.md`: cada cambio que note un jugador se carga en `novedades.json`. Prueba en `test/novedades.test.js`.
+- Lo visto se guarda en el navegador y, con cuenta, también en el servidor.
+
+## Visor de Casas 3D y guía de creación modular (25 de diciembre de 2026)
+
+- Se agregó el visor local `tools/visor_casas.mjs` + `tools/visor_casas.html` (`npm run visor:casas`, puerto 3333 por defecto) para inspeccionar todas las casas de `Modelos 3D/Elementos 3D/Casas 3D` (tanto las integradas como las marcadas con `NO_INCLUIR`), probar destrucción por piezas (disparo, bomba, vista explotada, escala 2 m), comparar código fuente vs `.glb` horneado, editar `casa.json`, alternar `NO_INCLUIR` y ejecutar `npm run casas` directo desde la interfaz.
+- Se guardó el proyecto de referencia `modular-colonial-house-model` en `Modelos 3D/Elementos 3D/Casas 3D/modular-colonial-house-model` con `NO_INCLUIR` para mantenerlo en el proyecto sin cargarlo al juego.
+- Se documentó el flujo completo de creación de casas modulares destructibles en `docs/CREAR_CASAS_3D.md` (enlazado desde `docs/CASAS_3D.md`).
+
+## La fauna reacciona a la cercanía y al ruido (25 de diciembre de 2026)
+
+- Antes un animal solo reaccionaba si le disparaban. Ahora nota al jugador a pie más cercano (cada 300 ms) y oye los disparos sin silenciador y las explosiones (`server/room/wildlife.js`).
+- Oso y jaguar: a 20 y 26 m se detienen y miran al jugador (postura `alert`); si se queda ahí 4,5 y 3 s, o se acerca a menos de 8 y 11 m, lo embisten. Un disparo a menos de 28 y 35 m los manda contra quien disparó; más lejos, hasta 60 y 70 m, solo los alerta.
+- Chigüiro: mira desde 16 m, huye a 9 m y con cualquier disparo que oiga (80 m).
+- Danta de páramo, especie nueva (`tapir`, 130 de vida, 14 de daño): huye del ruido, pero embiste 9 s si se le acercan a menos de 5 m o la hieren. Ocupa uno de cada tres sitios de chigüiro; el generador del mapa no cambió.
+- Agachado, el jugador se puede acercar a la mitad de esas distancias. Una explosión se oye al doble. Un animal que ya persigue a alguien no cambia de presa. El cóndor abre su vuelo con el ruido.
+- Las distancias están por especie en `WILDLIFE_TYPES` (`shared/config.js`). Pruebas en `test/faunaReacciones.test.js`.
+- La postura de alerta usa el clip de quieto mirando al jugador: no hay un clip propio de aviso (gruñido, erguirse). Falta probarlo en partida; los bots también provocan a los animales.
+
+## Fauna con huesos de Meshy y nitidez a lo lejos (25 de diciembre de 2026)
+
+- Jaguar, oso de anteojos, danta y chigüiro son modelos nuevos de Meshy con esqueleto de cuadrúpedo (33 a 44 huesos: columna, cuello, cola y patas de cuatro tramos) y cinco clips cada uno: caminar, correr, quieto y, según el animal, atacar, pastar o descansar. Archivos `client/assets/models/wildlife/<animal>_rig.glb` (400 a 670 KB).
+- `wildlife.js` elige el clip según la postura que manda el servidor y los funde sin saltos. Al andar mezcla caminar y correr según la velocidad real y ajusta el ritmo para que las patas no patinen (la fauna camina a 2–3,4 m/s, entre los dos clips). Si la postura es de andar pero el animal está quieto, pasa a quieto.
+- Se generan con `MESHY_API_KEY=… node tools/meshy_fauna.mjs "Modelos 3D/Fauna Meshy"` (guarda el avance y no vuelve a cobrar lo hecho; unos 50 créditos por animal) y se arman con `node tools/build_fauna.mjs "Modelos 3D/Fauna Meshy"`.
+- El oso y el jaguar salieron de Meshy con el cuello torcido (la cabeza apuntaba 44° y 16° a un lado en todos los clips, también quietos): `NECK_FIX` en `wildlife.js` gira el modelo y los huesos del cuello sobre cada clip. Si se regenera un animal, hay que volver a medirlo de arriba y ajustar o quitar su entrada.
+- El cóndor sigue igual: Meshy solo pone huesos a humanoides y cuadrúpedos. El esqueleto automático (`quadrupedRig.js`) queda para un modelo de cuatro patas sin huesos.
+- El chigüiro salió con las patas más largas de lo real y de color muy naranja: con patas cortas Meshy no le reconocía el esqueleto. Los modelos viejos (`bear.glb`, `capybara.glb`, `tapir.glb`, `jaguar_meshy.glb`, `jaguar.glb`) ya no se cargan y siguen en la carpeta.
+- Nitidez a lo lejos: la resolución interna de «alta» pasó de 0,85 a 1,0 (mínimo 0,7) y la de «media» de 0,75 a 0,85 (mínimo 0,65). Por debajo, hojas, barandas y bordes lejanos medían menos de un píxel. «Baja» y «mínima» no cambiaron. Cuesta FPS en equipos justos; el ajuste automático la sigue bajando hasta el mínimo si hace falta.
+- Falta ver a los animales moviéndose en una partida real: se revisaron las poses en una página aparte y la elección de clips con animales de prueba, con el navegador en segundo plano.
+
+## Nado en primera persona al ritmo de la tercera (25 de diciembre de 2026)
+
+- Ritmo: los brazos de primera persona iban casi el doble de rápido que el cuerpo que ven los demás. Ahora duran lo mismo que los clips de tercera persona: brazada de 2,25 s (antes 1,25), 1,59 s nadando rápido (antes 0,86) y 3 s el bracear flotando (antes 1,33). `SWIM_STROKE_S`, `SWIM_FAST_RATE` y `SWIM_SCULL_S` en `fpSwim.js`.
+- Altura: nadando en primera persona la vista usaba la altura de ojos de estar de pie, 0,40 m sobre el agua y 25 cm por encima de la cabeza del cuerpo. Ahora va a 0,25 m (`swimEyeHeight` en `camera.js`), a menos de 10 cm de la coronilla. La tercera persona no cambia.
+- No baja hasta la cabeza (0,15 m): los parches de espuma del río flotan 9 cm sobre el agua y a esa altura quedaban a ras de la vista como una losa clara. Probado en una partida de Práctica en la laguna del Cocora; a 0,25 m solo asoma una esquina si se mira hacia abajo justo al pasar sobre un parche. Para bajar más habría que acercar la espuma al agua o desvanecerla cerca de la cámara.
+- Salir del agua trepando ya coincidía (0,85 s y 0,80 s).
+- Pruebas en `test/nadoIgual.test.js`. Capturas en `capturas/nado/`.
+
+## Muertes según el tiro (25 de diciembre de 2026)
+
+- Quien muere de pie o agachado por un golpe cae según de dónde vino: de frente se dobla y cae hacia delante, por la espalda cae de bruces, de lado cae hacia el otro lado, y un tiro a la cabeza por delante lo tumba de espaldas. Agachado y a la cabeza tiene la suya. Son siete caídas; antes había una sola.
+- Los clips son las seis muertes del paquete «Rifle 8-Way Locomotion Pack» de Mixamo (`mx_death_*` en `soldier_loco8.anim.glb`, que pasa a pesar 534 KB). La del golpe desde la izquierda no viene: se saca en espejo de la de la derecha al cargar.
+- El servidor no cambió: ya mandaba con cada daño de dónde vino (`from`) y si fue a la cabeza. El cliente lo anota (`setDeathHit`) y al morir elige la caída (`deathNodeFor` en `soldierClips.js`). Vale el último golpe si tiene menos de 1,5 s.
+- Con el clip de siempre mueren los abatidos, quien está tendido, nadando, en el aire o en un vehículo, y las muertes sin golpe (caída, tormenta, ahogo).
+- De paso, `mirrorClip` ya no deja el último fotograma igual al primero: en un clip de una sola pasada el cuerpo acababa otra vez de pie.
+- Capturas: `node tools/capture_personajes.mjs capturas/muertes --poses muerte_frente,muerte_espalda,muerte_derecha,muerte_izquierda,muerte_cabeza`. Pruebas en `test/muertes.test.js`. Falta verlo en una partida; el arma sigue en la mano del caído, como antes.
+
+## Agachado en 8 direcciones y zonas de impacto por dirección (25 de diciembre de 2026)
+
+Hay que reiniciar el servidor para que valgan las zonas de impacto.
+
+- Agachado, el personaje camina con un clip por dirección (los de «walk crouching» del mismo paquete de Mixamo). De lado el pie apoyado patinaba el 80 % de la velocidad del cuerpo; ahora del 3 al 7 %. De frente pasa del 14 al 11 % y hacia atrás del 12 al 17 %. Agachado en diagonal hacia delante a la izquierda patina más que antes (32 % frente a 14 %): ese clip del paquete es peor y no tiene sustituto. El reposo agachado es el de siempre, así que la cabeza no cambia de altura al parar.
+- Costuras del paquete: entre frente-izquierda e izquierda, y entre atrás-derecha y derecha, sus clips pasan de pisar hacia delante a pisar hacia atrás, y mezclados se anulan (el pie patinaba un 80 %; solo se nota con palanca o al cambiar de dirección). Ahí se usa el clip más cercano y las piernas giran lo que falta, hasta 22° (`LOCO8_SEAMS`, `loco8SnapAzimuth` en `soldierClips.js`). Queda en 6 a 8 %.
+- Zonas de impacto: los clips nuevos mueven la cabeza y el tronco según la dirección (corriendo de frente la cabeza va 13 cm más baja y 13 cm más adelante), y el servidor seguía con la postura de antes: caminando de frente, la piel fuera de zona había subido del 24 al 58 %, casi toda la cabeza. Ahora hay una postura por dirección al caminar de pie y agachado (`walk_f`, `crouchWalk_l`...), elegida con la velocidad y el rumbo del jugador (`moveDirKey` en `shared/hitbox.js`). Medido en el soldado base: 30 % fuera, con la cabeza en el 3 %; esprintando, 34 % (antes de todo esto, 55 %).
+- Las cápsulas por dirección salen de `node tools/build_hitbox_loco8.mjs` -> `shared/hitboxLoco8.data.js`: pega cada cápsula del tronco al hueso que le toca y la lleva a cada dirección. Las piernas siguen siendo las de siempre; con la zancada más larga, los pies quedan fuera de zona al final del paso, como antes.
+- Pruebas en `test/patinaje.test.js` y `test/hitbox.test.js`. Falta verlo en una partida.
+
+## Locomoción en 8 direcciones, y auditoría frente a Fortnite (25 de diciembre de 2026)
+
+- De pie, el personaje camina, corre y esprinta con un clip propio para cada dirección: al frente, atrás, a los lados y en diagonal (24 clips con fusil). Antes solo había clips de frente y las piernas se giraban hacia el avance.
+- El pie apoyado patinaba el 51 % de la velocidad del cuerpo de frente y el 75 % de lado. Ahora entre el 4 y el 12 %; retroceder en diagonal a la derecha llega al 19 %. Medido en el personaje selva; la tabla está en `docs/AUDITORIA_NIVEL_FORTNITE.md`.
+- Los clips son del paquete «Rifle 8-Way Locomotion Pack» de Mixamo, bajado con cuenta propia. `node tools/build_mixamo_loco.mjs "Rifle 8-Way Locomotion Pack"` escribe `client/assets/models/characters/soldier_loco8.anim.glb` (257 KB) y `client/js/player/loco8.data.js` (velocidad y dirección de cada clip). La carpeta del paquete está en `.gitignore`: los FBX originales no se suben.
+- La mezcla es polar, por dirección y velocidad (`PolarBlendTree` en `soldierAnimGraph.js`): anillos de caminar, correr y esprintar. Al cambiar de lado gira poco a poco (`LOCO8_TURN_RATE`) en vez de saltar de un clip a su contrario.
+- Si falta ese archivo, el juego usa caminar, trotar y esprintar de frente de la Universal Animation Library (`soldier_loco.anim.glb`, CC0); si falta también, los clips de antes.
+- `node tools/medir_patinaje.mjs` mide el patinaje en 8 direcciones. `tools/capture_personajes.mjs` tiene posturas nuevas: `paso_izquierda`, `paso_derecha`, `retroceder` y `diagonal_atras`. Pruebas en `test/patinaje.test.js`.
+- El límite de láminas de piel del paisa pasó de 65 a 70 (`test/skinStretch.test.js`): el borde del poncho se abre un poco más al caminar.
+- `docs/AUDITORIA_NIVEL_FORTNITE.md`: qué falta en movimiento, animación y gráficos, y el orden de trabajo.
+- El paquete trae además giros de 90°, sin conectar.
+
+## Puentes del Cocora para carros (24 de diciembre de 2026)
+
+- Los dos puentes del río dejan 4 m libres entre barandas (antes 1,70 el norte y 1,42 el sur). El carro más ancho, el Hummer, mide 2,2 m.
+- El ensanche se hace al hornear (`npm run puentes`, opción `paso`): barandas, sogas y torres se corren hacia afuera sin deformarse y los tablones se alargan. Dibujo, choques, balas y tierra salen de ahí.
+- El puente norte tenía peldaños de casi 80 cm en cada entrada que ningún carro subía: quedaron bajo tierra y el puente bajó 70 cm.
+- Los 15–20 m de camino a cada lado quedan sin rocas ni árboles (`shared/map/props.js`). Por eso cambian de sitio parte de la vegetación y las rocas del mapa.
+- Los 11 vehículos de tierra cruzan los dos puentes en ambos sentidos en la simulación. El Hummer roza la entrada del norte si va 70 cm corrido del centro.
+- De paso, el cálculo de rayos de respaldo (`shared/physics/raycast.js`, sin Rapier) ya no choca con una roca que quedó por debajo del rayo.
+- La prueba está en `test/puentesCarros.test.js`; se regeneró la huella de `mapFingerprint`. Falta probarlo en una partida.
+
+## Árboles lejanos con su copa (24 de diciembre de 2026)
+
+- El árbol de selva se veía pelado de lejos en todas las calidades y el de niebla en los teléfonos: sus versiones lejanas no tenían **ninguna** hoja. Las hojas son tarjetas sueltas desde el 23 de diciembre y el simplificador las borraba; `jungle_tree_lod.glb` tampoco las traía.
+- `client/js/world/treeCrown.js` (`farTree`) simplifica solo la madera y deja una de cada dos o tres tarjetas, agrandadas. Triángulos por árbol lejano: selva 1.174 (antes 1.178, y 1.384 en teléfono); niebla en teléfono 958 (antes 1.064).
+- En el Pueblo atómico los árboles grandes habían perdido el 74 % de las hojas por lo mismo: usan la misma función.
+- `jungle_tree_lod.glb` ya no se carga; sigue en el repositorio.
+- **Medido** en una Intel UHD 620, 1280 × 720, con sombras y sin posprocesado, alternando las dos versiones. Tiempo de GPU por fotograma (mediana, ms). El móvil es `?movil=1` en este equipo, no un teléfono. Hay los mismos triángulos o menos; lo que cuesta es pintar las hojas que antes faltaban:
+
+  | Cámara | Alta | Baja | Móvil |
+  |---|---|---|---|
+  | Valle | 44,4 → 44,8 | 20,4 → 20,6 | 9,0 → 9,1 |
+  | Bosque de cerca | 25,2 → 25,3 | 12,7 → 13,2 | 5,9 → 6,1 |
+  | Aérea | 26,5 → 27,5 | 13,8 → 14,3 | 6,5 → 6,9 |
+
+- La prueba está en `test/copasLejanas.test.js`.
+
+## Helecho nuevo del Cocora (24 de diciembre de 2026)
+
+- Los 230 helechos eran 9 conos lisos que, por el orden de los giros, apuntaban todos al mismo lado. Ahora tienen hojas curvas con hojitas (`client/js/world/fern.js`), en los mismos sitios. Siguen sin chocar ni esconder; no cambia nada en el servidor.
+- **Versión lejana** desde unos 45 m (`createFernGeo({ simple: true })`): las mismas hojas con una de cada tres hojitas. Triángulos por planta: 980 de cerca y 292 de lejos; los conos tenían 72. La primera versión lejana, de hojas macizas, no parecía un helecho con la mira.
+- Cinco tonos según el sitio (`tintFerns`) y material propio por ambas caras (`windMatLeaf` en `materials.js`).
+- **Medido** en una Intel UHD 620, 1280 × 720, alternando conos y helecho nuevo en la misma página, sin el posprocesado. Tiempo de GPU por fotograma (mediana, ms). El móvil es `?movil=1` en este equipo, no un teléfono:
+
+  | Cámara | Alta | Baja | Móvil |
+  |---|---|---|---|
+  | Junto a un grupo de helechos | 27,9 → 27,9 | 15,5 → 15,8 | 7,4 → 7,6 |
+  | Valle, con sombras | 44,4 → 44,8 | 20,2 → 20,6 | 9,1 → 9,1 |
+  | Aérea | 44,7 → 45,1 | 22,0 → 22,1 | 10,3 → 10,4 |
+
+- La prueba está en `test/helecho.test.js`.
+
+## Árboles lejanos del Malecón más livianos (24 de diciembre de 2026)
+
+- La versión lejana de los árboles y arbustos (`lo` en `loadTreeVariant`, `maleconLoader.js`) se pinta por una sola cara. La de adentro de la copa se asomaba como triángulos oscuros. La sombra sigue con las dos.
+- **Medido** en una Intel UHD 620, 1280 × 720, calidad alta, contra un control que no cambia nada (±1,1 %): el fotograma baja 7–11 % en cinco vistas, dos desde lo alto y tres a la altura de los ojos. En baja con `?movil=1` en este equipo, 2–4 %.
+- Desde el suelo, el borde de algunas copas muy lejanas queda algo más dentado contra el cielo.
+
+## Revisión: otros modelos que pintan caras que no se ven (24 de diciembre de 2026)
+
+Solo se midió; de esta lista se aplicaron las copas del Malecón (sección de arriba). Tiempo de GPU en la Intel UHD 620 contra un control que no cambia nada (ruido de ±1,5 %; hasta ±3 % en el Cocora):
+
+| Qué | Ahorro | Dónde está |
+|---|---|---|
+| Copas lejanas de los árboles del Malecón | 5–10 % en alta, 2–4 % en baja con `?movil=1` | `side` del material `lo` en `maleconLoader.js` |
+| Barco del Carguero por dentro: muros, pisos y cubierta | 5–8 % bajo cubierta; afuera, nada medible | `shipModel.js` (`side: src.side`) |
+| Casas del Cocora | de 0 a 7 %, dentro del ruido en casi todas las vistas | `destructibleHouses.js` |
+
+- No sirven a una cara: las lámparas del barco (`barco_luces`, desaparecen), `barco_liso` y el casco (se ven por dentro), el pasto, las hojas y las flores.
+- En las casas no se probó con muros rotos, que es para lo que llevan las dos caras.
+- En el pueblo atómico y en los pisos, el agua y el skatepark del Malecón no hay ahorro.
+
+## Contenedores del Carguero más livianos (24 de diciembre de 2026)
+
+- **Los cerrados se pintan por una sola cara** (`tools/bake_contenedores.mjs`); antes se pintaba también la de adentro, que no se ve. Los abiertos siguen con las dos. Las colisiones y las texturas son las mismas.
+- Los cerrados llevan dos tapas nuevas: abajo (se ve cuando uno cae) y detrás de la ranura de las puertas, por donde antes se colaba la luz.
+- La sombra sigue calculándose con las dos caras (`shadowSide` en `containers.js`): con una queda una línea de luz al pie.
+- **Medido** en una Intel UHD 620, 1280 × 720, alternando los dos modelos. Tiempo de GPU por fotograma (mediana, ms). El móvil es el modo `?movil=1` en este mismo equipo, no un teléfono:
+
+  | Cámara | Alta | Baja | Móvil (baja) |
+  |---|---|---|---|
+  | Contenedor abierto | 33,4 → 31,5 (−6 %) | 8,8 → 8,4 (−4 %) | 12,0 → 11,2 (−6 %) |
+  | Cerca | 33,0 → 30,2 (−9 %) | 8,7 → 8,1 (−6 %) | 13,1 → 12,8 (−2 %) |
+  | Pasillo | 33,3 → 30,6 (−8 %) | 9,2 → 9,0 (−2 %) | 12,4 → 11,5 (−7 %) |
+  | Aérea | 31,9 → 31,3 (−2 %) | 7,3 → 7,1 (−3 %) | 10,9 → 10,4 (−4 %) |
+
+- La prueba está en `test/contenedoresHd.test.js`.
+
+## Prueba: contenedores del Carguero en HD (24 de diciembre de 2026)
+
+Prueba para saber cuánto detalle más aguanta el juego, pensando en un paquete HD para la app de escritorio. **Solo se ve con `?contenedores=hd` en la dirección**; sin eso no cambia nada, y en el móvil no se activa. Las colisiones no se tocan.
+
+- **Modelos:** `tools/bake_contenedores_hd.mjs` escribe `carguero_hd.glb` (3,2 MB; el de siempre pesa 0,3). Cerrado, de 474 a 2.944 triángulos: onda real de 20 cm, esquineros con huecos, bisagras, barras, manijas y techo ondulado.
+- **Texturas:** las del original miden lo mismo que las del juego (costado de 512 × 256). Van ampliadas al doble y el relieve, el grano y el descascarado los genera la herramienta. En memoria de video, unos 225 MB contra 50 MB (calculado).
+- **Dibujo:** `client/js/world/containersHd.js` pone el detallado hasta 28 m y el liviano más allá. `?contenedores=hd:40` cambia la distancia; `hd:999` los detalla todos.
+- **Material (`toContainerHdMaterial` en `cocoraAssets.js`):** Lambert con relieve. Los cerrados se pintan por una sola cara; los abiertos por las dos, porque se ven por dentro. La primera versión (PBR a dos caras) casi duplicaba el fotograma: más de la mitad era la segunda cara y casi todo el resto la iluminación física. El relieve sale casi gratis.
+- **Medido** en una Intel UHD 620, 1280 × 720, con `tools/perf/contenedores_fps.mjs`. Tiempo de GPU por fotograma (mediana, ms) y cuánto más que los actuales; la última columna es el sobrecosto que tenía la primera versión:
+
+  | Cámara | Calidad | Actuales | HD de cerca | Más | HD todos | Más, primera versión |
+  |---|---|---|---|---|---|---|
+  | Cerca | alta | 38,7 | 45,5 | 18 % | 58,3 | 94 % |
+  | Pasillo | alta | 30,0 | 35,6 | 19 % | 42,3 | 83 % |
+  | Aérea | alta | 28,4 | 27,6 | −3 % | 40,6 | 35 % |
+  | Cerca | baja | 8,6 | 12,3 | 43 % | 16,5 | 68 % |
+  | Pasillo | baja | 7,4 | 9,7 | 32 % | 14,8 | 72 % |
+  | Aérea | baja | 6,1 | 6,4 | 5 % | 13,5 | 22 % |
+
+- Esta tabla se midió antes de aligerar los contenedores de siempre (sección de arriba): contra los de ahora, el HD cuesta algo más de lo que dice «Más».
+- La herramienta cambia de modelo cada 6 fotogramas: midiendo por tandas, la misma escena daba de 12 a 33 FPS según el momento.
+- Falta medir en una gráfica dedicada, que es a la que apunta el HD.
+- Prueba nueva: `test/contenedoresHd.test.js`.
+
+## `main` traído a la rama local (23 de diciembre de 2026)
+
+- La rama avanzó a `main` (`7fb9b04`, con la Carrera de armas de `dev-sebasjf`). El trabajo sin commit de los chats se conservó: 14 archivos tenían cambios de los dos lados y se unieron línea a línea.
+- **Drones (`server/room/drones.js`, `dronesAllowed`):** la rama los permite en todos los modos y `main` los quitaba en Resurgimiento y en la Carrera de armas. Quedan en todos los modos menos en la Carrera de armas.
+- Lint y tipos pasan. De las pruebas, 2105 de 2106; `botsMalecon` falló con el equipo cargado y pasa sola.
+
+## Paracaídas: ya no se aterriza dentro de la pared de una casa (23 de diciembre de 2026)
+
+- **Error:** al bajar dirigido contra una casa destructible, a veces el jugador quedaba dentro de un muro y no podía salir. Pasaba sobre todo junto al corredor de `finca_destructible`: 22 de 1374 caídas simuladas dirigidas hacia las casas.
+- **Causa:** el choque horizontal (`resolveSlidingHorizontal`) deja pasar como escalón lo que queda hasta 0,38 m por encima de los pies, y las cajas pisables (aleros, pisos de balcón) hasta 0,85 m. En tierra el jugador se sube a ellas. En el aire no hay subida: la baranda del corredor o el alero quedaban dentro del cuerpo al bajar. Cuando por fin contaban como pared, el choque sacaba al jugador por la cara más cercana, que podía dar hacia la casa: hasta 2 m en un solo paso, dentro del muro.
+- **Arreglo:** el aterrizaje en paracaídas y en caída libre se apoya también en lo que el choque deja pasar como escalón y toca la huella de los pies (`queryLandingStepY` en `playerController.js`). La regla está ahora en una sola función, `slideStepsOver` (`collision.js`), que usan el choque y el aterrizaje.
+- **Resultado simulado:** 0 atascos en 1370 caídas dirigidas con paracaídas, 1282 en caída libre y 12 321 verticales sobre las nueve casas. Antes eran 22, 18 y 0 sin salida; en las verticales, 893 terminaban con el cuerpo 15 cm dentro de los escalones del techo, aunque se salía caminando.
+- Prueba nueva: `test/paracaidasCasas.test.js`. Falla sin el arreglo.
+
+## Modelos sin uso borrados (23 de diciembre de 2026)
+
+Se borraron 35 `.glb` de `client/assets/models` que el juego no cargaba (unos 52 MB). Antes se revisó que ningún módulo JS quedara sin importar, y no hay ninguno.
+
+- **13 edificios que ningún mapa colocaba:** `tienda`, `church`, `finca_1f`, `lab_shack`, `outpost`, `warehouse`, `rural_house`, `lumber_house`, `colonial_villa`, `stone_cottage`, `hacienda_courtyard`, `terracotta_cottages` y `ruined_house`. Salieron de `ERA_STRUCTURE_MODELS` y del proxy de colisión (`npm run build:collision`, que solo quitó esas 13 entradas). Como `preloadCocoraModels()` descarga todo el catálogo, cada partida baja ahora unos 6,5 MB menos. Ya no salen en la vitrina de Práctica. `ERA_COLLISION_CARVES` quedó vacío: solo lo usaba `ruined_house`.
+- **Sin ninguna referencia en el código:** `bollo_yuca.glb` (39 MB; el Bollo usa `character_bollo.glb`), las casas coloniales de 1, 2 y 3 pisos, `finca_2f`, `finca_3f`, `cocora_monument`, `stone_bridge`, los seis muebles de `furniture/`, los caminos `equestrian_trail` y `mossy_path`, `fern`, `rock_cliff`, `ch47_transport` y los tres árboles de `maps/malecon/trees/`.
+- `test/elementosInteriores.test.js` solo revisa los 7 modelos que quedan.
+- El pasillo de estructuras del campo de pruebas (`flatMap.js`) pone uno de cada modelo: ahora tiene 8. Antes, `test/testField.test.js` pedía al menos 15. Ahora revisa que estén todos los modelos del catálogo que no son casas ni decorado de eventos.
+- Si se vuelven a correr, `tools/import_unity_assets.mjs`, `tools/import_elementos_3d.mjs` y `tools/import_malecon_trees.mjs` crean otra vez algunos de estos archivos.
+- No se tocaron `dist/` (2,3 GB de instaladores) ni `capturas/`: no están en git y siguen ahí.
 
 ## Unión con `main`: balística nueva y armas nuevas (23 de diciembre de 2026)
 
@@ -253,7 +575,7 @@ Resumen: ningún personaje deja ver ya el fondo a través del cuerpo al animar (
 
 - **Portada (antes del lobby):** los 4 mapas en columnas unidas con degradado y cinco personajes delante (Abelardo, Petro, La garra, Uribe y el cuñado). Tres formas, para que no se recorten los extremos: `splash.jpg` (16:9), `splash_43.jpg` (menos de 3:2) y `splash_movil.jpg` (menos de 4:5).
 - **Carga de cada mapa:** 10 fotos por mapa en `client/assets/ui/carga/<mapa>/`, en orden al azar y fundiéndose cada 4,5 s (`client/js/ui/mapLoading.js`). Los sectores del Malecón usan las del mapa entero. Se piden aparte y una a la vez: no alargan la carga.
-- **Sin pantalla negra al empezar:** la portada lleva incrustada en `index.html` una miniatura de 1 KB (`tools/lib/portadaMini.mjs`, la rehace `capture_cargas.mjs`) y se precarga; de cada mapa se baja una foto al abrir el juego, que sale en el primer cuadro.
+- **Sin pantalla negra al empezar:** la portada lleva incrustada en `index.html` una miniatura de 1 KB (`tools/lib/portadaMini.mjs`, la rehace `capture_cargas.mjs`) y se precarga; de cada mapa se baja una foto al abrir el juego. El mapa no empieza a armarse hasta que esa foto está en pantalla (`mapLoading.show` devuelve una promesa), así no se ve antes la portada.
 - **Peso:** 4 MB las 40 fotos (WebP 1600×900, menos de 240 KB cada una) y entre 200 y 270 KB cada portada.
 - **Cómo se hacen:** `node tools/capture_cargas.mjs` (encuadres en `tools/cargas_vistas.mjs`). `tools/capture_splash.mjs` no servía tres librerías nuevas y el juego no arrancaba con él; corregido. `tools/splash_scene.js` queda para el fondo del lobby; su `captureSplash` pisaría la portada nueva.
 - Prueba nueva: `test/fotosCarga.test.js`.
@@ -622,8 +944,9 @@ Consola con `º` o `F2`, solo en Práctica: `carro tesla`, `moto gsxr`, `helicop
 - Corregido: en el Pueblo, la mayoría de los regalos caía fuera de las paredes (venía de `main`).
 - Corregido: al empezar en tierra la cámara miraba al lado contrario, también en Equipos y Resurgimiento.
 - Corregido: Equipos no mandaba si era de día o de noche.
+- Corregido (22 de diciembre de 2026): el Halcón MQ-X (tecla K) no servía en estos dos mapas. Orbita a 90 m y el techo invisible está a 40 m (`WALL_H`, tag `bounds`): el láser marcaba el techo y el misil estallaba contra él. Ahora el láser y las armas del Halcón atraviesan el techo y las paredes invisibles (`skipScenarioBounds` en `shared/drones.js`, filtro `skip` de `raycastVoxels`); las granadas y cohetes lanzados desde dentro siguen chocando con ellos. El Atlas X1 sí se detiene en el techo (es un choque de verdad).
 
-Prueba: `test/mapasPequenos.test.js`.
+Pruebas: `test/mapasPequenos.test.js`, `test/drones.test.js`.
 
 ## 11. Servidor en modo desarrollo
 
@@ -861,6 +1184,39 @@ Detalle y tabla antes/después: [PROGRESO_AJUSTES_SKINS.md](docs/personajes/PROG
 - Cuesta un segundo dibujo de cada cuerpo (hasta 25 000 triángulos más por jugador cercano): por eso no está en media. Con WebGPU no tiene efecto (no usa `onBeforeCompile`); la copia queda tapada por el cuerpo. No se midió en una GPU real.
 - Hallazgo: el postproceso ya incluía bloom, saturación, contraste y viñeta (`core/postFx.js`, calidades media y alta); no se tocó.
 - `tools/capture_personajes.mjs` acepta `--calidad alta` para ver el borde.
+
+## 32. Halcón MQ-X: mira fija en el suelo (22 de diciembre de 2026)
+
+Antes el ratón movía la cámara de la torreta y el clic disparaba a donde apuntaba el láser en ese instante; como el dron orbita a 30 m/s, el punto se corría solo y costaba acertar. Ahora:
+
+- **La mira es un punto del suelo** que la torreta sigue sola mientras el dron da la vuelta: el suelo se queda quieto en pantalla y lo que gira es el horizonte. El ratón corre ese punto por el suelo (arriba = más lejos del dron, derecha = derecha), a la velocidad que giraría la cámara a esa distancia, partida por el zoom.
+- **Clic derecho fija** el punto donde pega el láser (se queda quieto aunque se mueva la mira; la mira se pone verde y se ve un anillo rojo en el suelo) y vuelve a soltarlo. **Clic izquierdo:** sin punto fijado dispara uno a la mira; con punto fijado lanza la ráfaga.
+- **Shift: vista cenital** desde encima de la mira, con el norte arriba, mientras se tiene pulsado.
+- Se entra con zoom 2×.
+- **Ráfaga en línea (clic o F).** Con un punto fijado, el Halcón suelta hasta tres misiles (o las bombas que queden) que caen en línea recta desde el punto fijado hacia donde está la mira, a 10 m uno del otro y cada 0,35 s, «caminando» por el suelo. Las marcas pequeñas en el suelo enseñan dónde caerán los demás (tantas como armas queden). Para volver a tirar de uno en uno hay que soltar el punto.
+- **Sin el fuselaje delante:** mientras se mira desde la torreta, el Halcón propio no se dibuja (antes tapaba la parte de arriba de la vista al mirar hacia delante). Los demás jugadores lo siguen viendo, y al salir de la cámara vuelve a verse (`hiddenDrone` y `showOwnDrone` en `droneControl.js`). El Atlas no cambia.
+- **Fijar un blanco:** si al fijar hay un enemigo a menos de 6 m del láser (8 m un vehículo con alguien dentro, 14 m un dron), el punto lo sigue y el misil lo persigue como el Javelin (`HALCON_LOCK_RADIUS`, `followHalconLock`). En la ráfaga solo persigue el primero. Si la mira está pegada al punto, la línea sigue la dirección del dron al punto. Mientras dura la ráfaga no se dispara otra cosa (`HALCON_SALVO`, `stepSalvo` en `server/room/drones.js`; `DRONE_FIRE` lleva `salvo`, `dx`, `dz`).
+- Servidor: `aimX`, `aimZ`, `aimY` y `lock` en el Halcón (`server/room/drones.js`: `handleDroneInput`, `halconLaserPoint`, `updateHalconAim`, `handleDroneFire`). La instantánea lleva `aimY` (caliente) y `lock` (frío): `DRONE_HOT_FIELDS`, `DRONE_COLD_FIELDS`, `DRONE_COLUMNS`. El cliente (`client/js/player/droneControl.js`) manda la mira 20 veces por segundo y el disparo solo lleva el arma.
+- **Torreta .50 (tecla 4, 23 de diciembre de 2026):** 500 balas, 10 por segundo mientras se tiene el clic, a la mira o al punto fijado (si sigue a un blanco, las balas van a donde está). 40 de daño por bala (la M2 del suelo hace 25), 1,5× en la cabeza, sin caída y con un poco de dispersión (unos 50 cm a 130 m). Son las balas con vuelo del juego (`HALCON_GUN` en `shared/drones.js`, `stepHalconGun` en `server/room/drones.js`): dañan vehículos, drones, puertas, ventanas y muros como la M2, el blindaje y el escudo las frenan igual, y la baja se anuncia como de la M2. El disparador viaja en `DRONE_INPUT` (`trigger`) y cada bala sale en `SHOT_FIRED` con `droneId`. El Halcón ya no se retira al gastar misiles y bombas si le quedan balas.
+- Táctil: el botón de disparar tira a la mira (con la torreta, mientras se mantenga); el botón de cambiar arma llega a la torreta; no hay botón para fijar todavía (ver Pendientes).
+
+**Drones en todos los modos y mapas (22 de diciembre de 2026).** Antes solo se conseguían en los regalos del árbol de Navidad del Cocora (y como bono por baja), y en Resurgimiento estaban prohibidos (`dronesAllowed`). Ahora:
+
+- Resurgimiento, Equipos, Práctica y Battle Royale permiten desplegarlos y reciben el bono por baja (modo TEST).
+- Los mapas sin árbol (Gran Malecón, Pueblo atómico, Carguero) reparten los mismos tres regalos (un Halcón y dos Atlas) junto a puntos de botín, separados entre sí (`spawnDroneGifts` en `server/room/loot.js`, marcados con `droneGift`). Por equipos van en los puntos más cercanos al centro entre las dos bases. En Equipos se reponen en cada ronda con el botín.
+- Los escenarios siguen sin avión, vehículos ni paquetes aéreos; el Atlas se detiene en su techo invisible y el Halcón orbita por encima.
+
+Pruebas: `test/drones.test.js`, `test/droneHandoff.test.js`, `test/snapshotCodec.test.js`, `test/resurgence.test.js`.
+
+## 33. Fusión de main en la rama (23 de diciembre de 2026)
+
+Commit `7cf8499`, sin subir. De `main` llegan la primera persona, el machete, el sonido, la consola y el campo de pruebas, y salen los vehículos militares. En los choques:
+
+- Se conservan de la rama las balas en vuelo, las trazadoras viajeras, la espera al sacar el arma y el eco del disparo ajeno lejano.
+- De `main`: color de las trazadoras, efectos de impacto por material, capas del disparo propio y El Pibe rehecho.
+- El comando `dron` de la sección 32 ahora está en la consola nueva (`ui/consoleCommands.js`), y la torreta del Halcón suena con `audio.playShot`.
+- Huellas del mapa regeneradas.
+- El Pibe rehecho tiene 27 225 triángulos: en `test/rigRegistry.test.js` su límite sube a 28 000 (los demás siguen en 25 000).
 
 ## Resumen de la línea de trabajo de personajes (auditoría de skins)
 
@@ -1338,16 +1694,36 @@ Todo lo borrado está en git hasta el commit `c04844a`.
 
 Las pruebas abren el juego en un Chrome invisible que capturaba el mouse de verdad: el cursor del equipo quedaba en un recuadro de 1270×710 hasta que terminaban. Ahora, si el navegador es automatizado, la captura se simula (`client/js/core/simulatedPointerLock.js`, prueba `pointerLockSimulado`). Para los jugadores no cambia nada.
 
+## 70. Unión con `main` (`1f82b98`): sus reglas nuevas, en el servidor de Rust
+
+`main` escribió estas reglas para el servidor de Node, que aquí ya no existe. Donde sus secciones de este archivo nombran `server/…`, la regla está en el módulo del mismo tema de `rust/`.
+
+- **En la sala** (`rust/cocora-sala`): cuerpo a cuerpo (cadena de tres golpes, puños, lanzar el arma, empujón del remate), vida y cargador solo de cerca, fauna que ve y oye, Halcón con mira fija, ráfaga y torreta, y drones en todos los mapas.
+- **En la red** (`rust/cocora-server`): cuentas en SQLite con código de recuperación (`cuentas.rs`, `con_cuenta.rs`; crate nueva `rusqlite`, con SQLite compilado adentro), los mensajes nuevos con su límite, y el aviso de código viejo (`vigia.rs`). La base es la misma de Node: `datos/cuentas.db` se abre tal cual.
+- **En `shared/` con puerto:** puentes más anchos, base de las casas, escalones al aterrizar, zonas de impacto según la dirección al caminar y las columnas nuevas del `world_tick`.
+- **Cómo se comprobó:** las 80 partidas congeladas y 42 nuevas se jugaron con las reglas de `main` en Node y en Rust, y dieron el mismo estado y los mismos avisos en cada tick. Eso destapó un error del puerto, ya corregido: la fauna seguía reaccionando con la partida terminada.
+- **Partidas congeladas:** se rehicieron las 80 y hay 5 más de cuerpo a cuerpo (85). Las grabaciones son **versión 6**: las anteriores ya no se pueden repetir.
+- **Distinto de `main`, a propósito:** si mata una danta, el aviso la nombra; allá decía «La Tormenta».
+- **Igual que en `main`, por si no era la idea:** un golpe a puños o con machete suena como un disparo para la fauna.
+- **Arreglado de `main`:** la ventana de Novedades se le abría a quien entraba por primera vez (la entrada automática guarda el apodo antes de que lleguen las novedades), y `datos/` en `.gitignore` también escondía `rust/*/datos`: ahora es `/datos/`.
+- **e2e:** guarda sus cuentas en una carpeta temporal, no en `datos/`, y comprueba el botón «Cuenta» y el código de recuperación.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.
 - **Servidor → cliente:** `MALECON_PROP_DESTROYED`, `MALECON_TREE_HIT`, `MALECON_TREE_FELLED`, `ATTRACTION_STATE`, `CONTAINERS_DESTROYED`, `FRUIT_STATE`, `TIME_OF_DAY_CHANGED`, `BULLET_IMPACT`.
 - **Canal UDP:** `CHANNEL_READY`, `CHANNEL_OFFER` y `CHANNEL_ANSWER`.
 - **Otros:** botón `COVER` y modos `vault_climb`, `vault_hood` y `vault_window` (`shared/config.js`).
+- **Cambiados (22 de diciembre de 2026):** `DRONE_INPUT` del Halcón lleva la mira en el suelo (`ax`, `az`) y si está fijada (`lock`); `DRONE_FIRE` lleva el arma y, en la ráfaga, `salvo`, `dx`, `dz` (`rust/cocora-server/src/limpieza.rs`). Desde el 23, `DRONE_INPUT` lleva además `trigger` (torreta), `SHOT_FIRED` puede traer `droneId` y `BULLET_IMPACT`, `fromDrone`.
 
 Servidor y clientes deben tener la misma versión.
 
 ## Pendientes
+
+- Cuentas: quien no generó su código de recuperación antes de borrar los datos del navegador no tiene cómo volver a su cuenta. Dos navegadores en la misma cuenta no se sincronizan en vivo: el equipamiento que cambia uno, el otro lo pisa al entrar con el suyo; las estadísticas sí son las del servidor.
+- Cuentas: la cuenta vacía que tenía un navegador antes de recuperar otra queda en la base sin uso.
+- Cuentas: cada servidor tiene su base. Quien juega en dos servidores ve en el menú las estadísticas del último al que entró.
+- Cuentas: el nivel que se ve en la sala lo sigue mandando el cliente (`SET_LOADOUT`); el servidor podría calcularlo de la cuenta.
 
 Por decidir:
 
@@ -1357,7 +1733,7 @@ Por decidir:
 
 Por hacer:
 
-- Sesión en la LAN ([docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md)) para cerrar las fases 1 a 4 de la migración a Rust (secciones 46, 47, 56, 63 y 64, y con ella empieza a llenarse [docs/CORTE_RUST.md](docs/CORTE_RUST.md); las grabaciones ya son versión 5). Antes de ella solo se probó con clientes automáticos: faltan personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas.
+- Sesión en la LAN ([docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md)) para cerrar las fases 1 a 4 de la migración a Rust (secciones 46, 47, 56, 63 y 64, y con ella empieza a llenarse [docs/CORTE_RUST.md](docs/CORTE_RUST.md); las grabaciones ya son versión 6). Antes de ella solo se probó con clientes automáticos: faltan personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas.
 - La zona no empieza si el juego de alguien se congela en el aire y deja de mandar mensajes: espera a que todos aterricen (`rust/cocora-sala/src/tormenta.rs`).
 - Con `?simwasm`, un paso de cada subida a un vehículo lo da JavaScript: la copia del vehículo que usa la re-simulación (`_vehSnapRow` en `client/js/net/prediction.js`) empieza vacía, sin `wheelSpin`, y ese giro queda en NaN. No se nota en el juego.
 - Un carro que pega contra el borde de la orilla del río del Malecón sale lanzado hasta 17 m hacia arriba (física del vehículo en `shared/`, con puerto en Rust).
@@ -1371,11 +1747,12 @@ Por hacer:
 - Dos rarezas al leer el `.env`, copiadas de Node: si el archivo empieza con BOM (Bloc de notas, «UTF-8 con BOM»), la primera línea no cuenta; y una variable con solo espacios (`X=   `) toma como valor la línea siguiente. Se evitan empezando el archivo con un comentario y dejando `X=` sin espacios.
 - Los demás edificios del modelo (restaurantes, comercios y bodegas del Norte y el Central) chocan con cuadrados sin girar: se choca con el aire en sus esquinas y en las terrazas. El recorte de la sección 49 solo quita el lado que tocaba el pabellón.
 - Huecos en la piel: ya no queda ningún personaje que deje ver el fondo (sección «Personajes sin huecos en la piel»). Falta mirarlo jugando. Queda por decidir la tela de dentro que se ve en los de dos caras: en la falda de maga y el vestido de la novia sale como manchas oscuras. Para un cuerpo nuevo: probar primero `node tools/close_skin_seams.mjs <id>` y mirar `skinStretch`; si estira demasiado, añadirlo a `OPEN_SEAMS` y correr `node tools/ajustes_skins_p2.mjs <id>`.
-- El pibe tiene 27 225 triángulos, por encima del tope de 25 000 de `tools/ajustes_skins_p2.mjs`: si se corre sin ids, lo simplifica. Por eso falla la prueba «GLB: neblina y pibe ≤ 25 000 triángulos» de `rigRegistry`, también en `main`.
 - Confirmar en una partida con lanzacohetes que la pantalla ya no se congela (sección 17): está corregido y con prueba, falta jugarlo.
 - Empalmar las ciclorrutas del Sur y del Norte (unos 8 m de diferencia).
 - Mejorar el modelo de la cabina de la Luna del Río (medidas en `docs/ATRACCIONES_MALECON.md`, sección 2.5).
-- Botón táctil para cubrirse, y grabar la cobertura en la repetición de la muerte.
+- Grabar la cobertura en la repetición de la muerte. (El botón táctil para cubrirse ya no aplica: ninguna tecla pide cubrirse, ver `core/input.js`.)
+- Probar en un teléfono el botón Fijar del Halcón y la vista cenital, que en el móvil no tiene botón (en el teclado es Mayús).
+- El misil del Halcón vuela en curva y desde algunos ángulos de la órbita roza la copa de un árbol que el láser no toca (medido en un punto del Cocora: 3 de 180 ángulos, estalla a 13 m del blanco).
 - Conectar dos animaciones que aún no se usan: patada a la puerta (en el Carguero ya se abren corriendo, sin la animación) y asomarse en pared alta.
 
 Por probar en el juego a FPS normales:
@@ -1385,6 +1762,9 @@ Por probar en el juego a FPS normales:
 - Dos jugadores en una cabina de la Luna del Río; la rueda en el celular.
 - El Carrusel Veneciano.
 - Una partida completa en el Carguero y en el Pueblo, y los abatidos de Equipos en el Malecón.
+- El Halcón MQ-X con la mira fija en el suelo (sección 32): sensación del ratón, el fijado, la ráfaga con el clic y la vista cenital, y sus misiles en el Pueblo y el Carguero.
+- La torreta .50 del Halcón (sección 32): daño y dispersión en una partida con gente, sonido a 10 balas por segundo y el clic sostenido con ratón de verdad y en el celular.
+- Los regalos con drones en el Gran Malecón y en una partida de Resurgimiento (sección 32): con prueba en el Pueblo y el Carguero, sin jugar.
 
 ## Qué incluir en el commit
 
@@ -1398,3 +1778,15 @@ Agrega las carpetas por nombre. Con `git add .` entraría también lo de la list
 - Al terminar un cambio, corrige la sección que le toca o agrega una. Escribe qué cambia para el jugador y en qué archivos.
 - Quita de Pendientes lo que quede resuelto.
 - Después de un commit, cambia el commit de referencia de arriba y deja solo lo que siga sin llegar a `main`.
+
+## Choques invisibles del Gran Malecón (23 de diciembre de 2026)
+
+Corregidos los cuatro de la auditoría. Hay que reiniciar el servidor para que valgan.
+
+- Avión estrellado del extremo norte: el choque sigue su huella dibujada (`PLANE_FOOTPRINT` en `maleconUnified.js`, medida sobre `ac130_transport.glb`; si se cambia el tamaño o giro del avión hay que volver a medirla).
+- Montañas rusas: dibujo y choque salen de las mismas columnas (`southCoasterSupports`).
+- Puente levadizo: los choques de los estribos van donde los muros dibujados, girados con el puente (`maleconMap.js`).
+- Árbol del borde (cx 838): el dibujo usa el mismo margen que las colisiones, así que ya se ve.
+- Restaurantes, locales, bodegas, quioscos y esculturas del caimán: chocaban con dos cuadrados sin girar que sobresalían hasta 9 m y cerraban el paso. Ahora usan su huella medida (`DESTRUCTIBLE_FOOTPRINTS` en `maleconMap.js`), con pared en el contorno y techo pisable.
+- `botsMalecon` («40 s de paseo») falla a ratos con bots quietos, también sin este cambio (2 de 6 corridas sin las huellas, 3 de 6 con ellas).
+- **Esquinas del mapa (24 de diciembre):** el cuadrado del mundo (±700) recortaba las dos esquinas del lado ciudad y se frenaba sin ver nada. `UNIFIED_WORLD_HALF` pasó a 880 y las paredes de los extremos empiezan en cz −560 (con el mundo más grande se podían rodear por el río). El minimapa se ve un 20 % más pequeño y su rejilla de alturas, que también usa Rapier, pasa de 4,4 a 5,5 m por celda.

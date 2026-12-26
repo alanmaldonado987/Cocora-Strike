@@ -8,6 +8,7 @@
 //! - Los avisos de la sala van solo a quien entró, no a cualquier conexión abierta.
 
 use crate::canal::{Canal, Suceso};
+use crate::con_cuenta::{ConCuenta, Respuesta};
 use crate::consola::CONSOLA;
 use crate::entregas::{Agregado, Entregas};
 use crate::envio::Sobre;
@@ -19,7 +20,7 @@ use crate::paquete::{self, Eco};
 use crate::red::{Compuerta, SinCanal, Turno};
 use bytes::Bytes;
 use cocora_sala::grabacion::Grabador;
-use cocora_sala::jugador::Jugador;
+use cocora_sala::jugador::{mapa_json, Jugador};
 use cocora_sala::sala::Fase;
 use cocora_sala::{Aviso, Para, Sala};
 use serde_json::{json, Value};
@@ -264,6 +265,10 @@ pub struct Reglas {
     pub anotar: Arc<AtomicBool>,
     /// El canal UDP, si este servidor lo ofrece.
     pub canal: Option<Canal>,
+    /// `shared/` cambió en el disco (`vigia`): se le dice a quien se conecta.
+    pub viejo: Arc<AtomicBool>,
+    /// Las cuentas de los jugadores, si hay.
+    pub cuentas: Option<ConCuenta>,
 }
 
 pub struct Conexiones {
@@ -355,7 +360,9 @@ impl Conexiones {
 
     /// `io.on('connection')`
     fn llegar(&mut self, c: Conexion) {
-        c.mandar("network_info", &Sobre::suelto(self.reglas.red.clone()));
+        let mut red = self.reglas.red.clone();
+        red["staleCode"] = json!(self.reglas.viejo.load(Ordering::Relaxed));
+        c.mandar("network_info", &Sobre::suelto(red));
         // Solo a quien se conecta: los demás ya lo tienen
         c.mandar("lobby_state", &Sobre::suelto(self.sala.estado_de_sala()));
         if self.reglas.canal.is_some() {
@@ -385,7 +392,54 @@ impl Conexiones {
         }
         match que.destino {
             Destino::Conexion => self.expulsar(&id, datos["targetId"].as_str().unwrap_or("")),
-            Destino::Juego | Destino::Anfitrion => self.aplicar(que.ev, &id, datos),
+            Destino::Cuenta => {
+                let ip = self.ip(de);
+                let cuentas = self.reglas.cuentas.as_mut();
+                let respuesta =
+                    cuentas.and_then(|c| c.mensaje(que.ev, &id, datos, ip, Instant::now()));
+                self.contestar(&id, respuesta);
+            }
+            Destino::Juego | Destino::Anfitrion => {
+                self.aplicar(que.ev, &id, datos);
+                self.guardar_eleccion(que.ev, &id, datos);
+            }
+        }
+    }
+
+    /// Lo que se elige en la sala queda en la cuenta.
+    fn guardar_eleccion(&self, ev: &str, id: &str, datos: &Value) {
+        let Some(cuentas) = &self.reglas.cuentas else {
+            return;
+        };
+        match ev {
+            // En la Práctica se cambian modelos para probarlos: eso no cambia lo elegido, y es lo que se guarda
+            "set_weapon_skins" => {
+                let jugador = self.sala.jugadores.get(id);
+                if let Some(skins) = jugador.and_then(|p| p.skins_elegidas.as_ref()) {
+                    cuentas.guardar(id, &json!({ "skins": mapa_json(skins) }));
+                }
+            }
+            "set_loadout" => cuentas.guardar(id, &json!({ "loadout": datos["loadout"] })),
+            _ => {}
+        }
+    }
+
+    /// Un aviso de su cuenta, solo para él.
+    fn contestar(&self, id: &str, respuesta: Respuesta) {
+        let conexion = self.de_jugador.get(id).and_then(|c| self.abiertas.get(c));
+        if let (Some(c), Some((nombre, datos))) = (conexion, respuesta) {
+            c.mandar(nombre, &Sobre::suelto(datos));
+        }
+    }
+
+    /// `openAccount(socket, playerId, token, name)`, si trae su código y aún no la abrió.
+    fn abrir_cuenta(&mut self, de: Sid, id: &str, datos: &Value) {
+        let ip = self.ip(de);
+        let nombre = self.sala.jugadores.get(id).map_or("", |p| &p.nombre);
+        let cuentas = { self.reglas.cuentas.as_mut() }.filter(|c| !c.tiene(id));
+        if let (Some(cuentas), Some(codigo)) = (cuentas, datos["account"].as_str()) {
+            let respuesta = cuentas.abrir(id, codigo, nombre, ip);
+            self.contestar(id, respuesta);
         }
     }
 
@@ -433,11 +487,20 @@ impl Conexiones {
         if let Some(id) = c.jugador.clone() {
             if self.sala.jugadores.contains_key(&id) {
                 self.aplicar("op:join", &id, &con_nombre); // apodo nuevo: el mismo jugador
+                if let Some(c) = &self.reglas.cuentas {
+                    let nombre = self.sala.jugadores.get(&id).map(|p| &p.nombre);
+                    c.guardar(&id, &json!({ "nombre": nombre }));
+                }
+                self.abrir_cuenta(de, &id, datos);
                 return;
             }
         }
         if let Some(ficha) = datos["resume"].as_str() {
             if self.volver(de, ficha) {
+                // Es el mismo jugador: su cuenta sigue siendo la suya
+                if let Some(id) = self.abiertas.get(&de).and_then(|c| c.jugador.clone()) {
+                    self.abrir_cuenta(de, &id, datos);
+                }
                 return;
             }
         }
@@ -452,6 +515,7 @@ impl Conexiones {
         self.ficha_nueva = Some(self.fichas.emitir(&id, None, Instant::now()));
         self.aplicar("op:join", &id, &con_nombre);
         self.anotar("entra", &id, self.ip(de));
+        self.abrir_cuenta(de, &id, datos);
     }
 
     /// `resume(socket, token)`: vuelve a su jugador con la ficha.
@@ -520,6 +584,9 @@ impl Conexiones {
         self.ausentes.remove(id);
         self.de_jugador.remove(id);
         self.fichas.revocar(id);
+        if let Some(c) = &mut self.reglas.cuentas {
+            c.soltar(id);
+        }
         self.aplicar("op:remove", id, &Value::Null);
     }
 
@@ -642,7 +709,15 @@ impl Conexiones {
                     aviso.datos["resumeToken"] = json!(ficha);
                 }
             }
+            // A todos: el mismo aviso también va, solo, a quien vuelve cuando ya se acabó
+            let final_ = (aviso.nombre == "game_over" && matches!(aviso.para, Para::Todos))
+                .then(|| aviso.datos.clone());
             self.mandar(aviso);
+            if let (Some(final_), Some(c)) = (final_, &self.reglas.cuentas) {
+                for (id, datos) in c.sumar_partida(&final_) {
+                    self.contestar(&id, Some(("account", datos)));
+                }
+            }
         }
     }
 

@@ -143,15 +143,13 @@ impl Sala {
             return;
         };
         p.privado = None; // lo privado, otra vez
+        p.cerca = None;
         p.pasos.cola.clear();
         p.pasos.ultimo = 0.0;
         p.pasos.callado = Some(0.0);
         p.pasos.resincronia = 0.0;
-        let juega = p.en_juego();
         self.pedir_clave(id);
-        if juega {
-            self.mandar_lo_privado(false);
-        }
+        self.mandar_lo_privado(false);
         self.contar_a_quien_vuelve(id);
         if let Some(i) = self.jugadores.get_index_of(id) {
             self.contar_drones(i, None);

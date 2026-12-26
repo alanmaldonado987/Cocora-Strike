@@ -118,7 +118,7 @@ const NO_CHANNEL_PORT = 'canal UDP: no se pudo abrir';
 
 function launchServer(args, env, port = 0) {
   const child = spawn(serverBinary(), ['--puerto', String(port), ...args], {
-    cwd: ROOT, env: { ...process.env, HOST: '127.0.0.1', ERROR_LOG_DIR: TEST_LOG_DIR, ...env }, stdio: ['ignore', 'pipe', 'inherit']
+    cwd: ROOT, env: { ...process.env, HOST: '127.0.0.1', ACCOUNTS: '0', ERROR_LOG_DIR: TEST_LOG_DIR, ...env }, stdio: ['ignore', 'pipe', 'inherit']
   });
   return new Promise((resolve, reject) => {
     child.once('error', reject);

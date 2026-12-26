@@ -106,7 +106,8 @@ for (const c of chars) {
     a.setDowned?.(Boolean(o.down));
     const sum = {};
     const skin = { n: 0, far: 0, by: {}, mesh: null };
-    const pose = hitboxPoseOf({ state: st, moveMode: mm, isCrouching: o.crouch, isSliding: o.slide, isProne: mm === M.PRONE_IDLE || mm === M.PRONE_CRAWL, isSwimming: mm === M.SWIM || mm === M.SWIM_IDLE, reviving: mm === M.REVIVING, downed: o.down ? 60 : 0 });
+    // (avanzando de frente: la postura de impacto de caminar depende de la dirección, shared/hitbox.js moveDirKey)
+    const pose = hitboxPoseOf({ vx: 0, vz: spd, yaw: 0, state: st, moveMode: mm, isCrouching: o.crouch, isSliding: o.slide, isProne: mm === M.PRONE_IDLE || mm === M.PRONE_CRAWL, isSwimming: mm === M.SWIM || mm === M.SWIM_IDLE, reviving: mm === M.REVIVING, downed: o.down ? 60 : 0 });
     // (el deslizamiento dura un instante: sus primeros fotogramas)
     const F = o.slide ? 18 : 150;
     if (o.slide) for (let f = 0; f < 40; f++) a.animate(f * 0.8, G, gun, 0, M.SPRINT, 1 / 30, false, false, false, 8.2, -1, { vy: 0, moveFwd: 1, moveSide: 0 });

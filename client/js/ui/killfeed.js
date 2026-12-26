@@ -13,6 +13,7 @@ export function createKillfeed(killfeedEl) {
     if (reason === 'storm') return ['zap', `La Tormenta consumió a ${victim}`];
     if (reason === 'bear') return ['paw-print', `Un Oso de Anteojos abatió a ${victim}`];
     if (reason === 'jaguar') return ['paw-print', `Un Jaguar Colombiano cazó a ${victim}`];
+    if (reason === 'tapir') return ['paw-print', `Una Danta de Páramo embistió a ${victim}`];
     if (reason === 'fall') return ['mountain', `${victim} cayó desde gran altura`];
     if (reason === 'drown') return ['waves', `${victim} se ahogó en el río Quindío`];
     if (reason === 'explosion') return ['bomb', killer === 'Una explosión' ? `${victim} murió en una explosión` : `${killer} voló a ${victim}`];

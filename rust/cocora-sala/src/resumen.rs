@@ -7,6 +7,7 @@ use crate::drones::Dron;
 use crate::equipos::Tipo;
 use crate::explosivos::{Area, Proyectil};
 use crate::fauna::Animal;
+use crate::melee::Cuchilla;
 use crate::paquetes::Paquete;
 use crate::sala::Sala;
 use crate::vehiculos::Vehiculo;
@@ -122,7 +123,11 @@ pub fn filas(s: &Sala) -> Value {
             json!([
                 p.id,
                 suyas,
-                por_id(p.lleva.throwables.iter().map(|&(k, n)| (k, n)))
+                por_id(p.lleva.throwables.iter().map(|&(k, n)| (k, n))),
+                p.lleva.weapon_skins.get("fists"),
+                p.guardada,
+                p.cadena.paso.map(bits),
+                p.cadena.en.map(bits),
             ])
         })
         .collect();
@@ -146,6 +151,7 @@ pub fn filas(s: &Sala) -> Value {
         "vehicles": vehiculos(s),
         "wildlife": fauna(s),
         "drones": drones(s),
+        "melee": filos(s),
         "airdrops": paquetes(s),
         "world": {
             "houses": rotos(s.casas_rotas()),
@@ -372,9 +378,24 @@ fn drones(s: &Sala) -> Value {
             bits(d.hp),
             o.map(|o| o.municion.map(bits)),
             bits(o.map_or(0.0, |o| o.se_va)),
+            o.map(|o| o.para_el_resumen().map(bits)),
+            o.and_then(|o| o.fijado.as_ref()?.sigue.as_ref()),
         ])
     };
     s.drones.values().map(fila).collect()
+}
+
+/// Las armas blancas en el aire y los bots que desliza un remate.
+fn filos(s: &Sala) -> Value {
+    let fila = |b: &Cuchilla| {
+        let ([x, y, z], [vx, vy, vz]) = (b.desde.map(bits), b.vel.map(bits));
+        json!([b.id, b.dueno, b.variante, x, y, z, vx, vy, vz, bits(b.t)])
+    };
+    let empujados = s.empujados.iter();
+    json!({
+        "blades": s.filos.values().map(fila).collect::<Value>(),
+        "knocked": empujados.map(|(id, v)| json!([id, v.map(bits)])).collect::<Value>(),
+    })
 }
 
 /// `numbers` de `worldRow`
@@ -429,7 +450,10 @@ fn fauna(s: &Sala) -> Value {
             bits(c.yaw),
             bits(a.hp),
             a.animo.id(),
-            a.blanco
+            a.blanco,
+            a.pose,
+            bits(a.alerta_desde),
+            bits(a.alerta_hasta),
         ])
     };
     s.fauna.iter().map(fila).collect()

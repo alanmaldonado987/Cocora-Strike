@@ -4,14 +4,16 @@
 //! `archivos` (con `pagina` y `comprimidos`) y `web` son lo que se pide por HTTP, `red` recibe y limpia los mensajes, `canal` es el estado del mundo por UDP, `ritmo` es el hilo de la sala (`cocora-sala`), `conexiones` sabe quién es quién y
 //! `mallas` arma el mapa y la navegación de los bots en otro hilo. `registro` guarda los errores en `logs/` y `red_local` da las
 //! direcciones de este equipo. `entorno` lee el archivo `.env` y `estado` le cuenta al programa de escritorio cómo va. `admin` es el panel `/admin` y `consola` guarda lo último que se escribió, para él. Con `--eco` abre en su lugar la sala de prueba de la
-//! conexión, la de `test/rustSocket.test.js`. Las opciones están en `opciones`.
+//! conexión, la de `test/rustSocket.test.js`. `cuentas` guarda las de los jugadores y `con_cuenta` sabe cuál es de quién en la sala. `vigia` avisa si `shared/` cambia en el disco. Las opciones están en `opciones`.
 
 mod admin;
 mod archivos;
 mod canal;
 mod comprimidos;
+mod con_cuenta;
 mod conexiones;
 mod consola;
+mod cuentas;
 mod entorno;
 mod entregas;
 mod envio;
@@ -28,6 +30,7 @@ mod red_local;
 mod registro;
 mod ritmo;
 mod sala_prueba;
+mod vigia;
 mod web;
 
 use archivos::Archivos;
@@ -36,8 +39,10 @@ use axum::{Json, Router};
 use canal::{Canal, Tarea};
 use cocora_sala::grabacion::Grabador;
 use cocora_sala::Sala;
+use con_cuenta::ConCuenta;
 use conexiones::{Conexiones, Orden, Reglas};
 use consola::CONSOLA;
+use cuentas::Cuentas;
 use opciones::Opciones;
 use red_local::Direccion;
 use registro::Registro;
@@ -58,12 +63,31 @@ fn direcciones_lan(direccion: IpAddr) -> Vec<Direccion> {
     red_local::direcciones()
 }
 
+/// Las cuentas de los jugadores. Que no se puedan abrir no es motivo para no jugar.
+fn abrir_cuentas(o: &Opciones) -> Option<ConCuenta> {
+    let archivo = o.raiz.join(o.cuentas_en.as_ref()?).join("cuentas.db");
+    let abiertas = Cuentas::abrir(&archivo, conexiones::reloj).and_then(|c| Ok((c.cuantas()?, c)));
+    match abiertas {
+        Ok((n, cuentas)) => {
+            CONSOLA.decir(&format!("[cuentas] {n} cuentas guardadas"));
+            Some(ConCuenta::nueva(cuentas))
+        }
+        Err(e) => {
+            CONSOLA.avisar(&format!(
+                "[cuentas] no se pudo abrir la base de datos, se juega sin cuentas: {e}"
+            ));
+            None
+        }
+    }
+}
+
 /// Abre el hilo de la sala. Devuelve por dónde hablarle.
 fn abrir_sala(
     o: &Opciones,
     red: Value,
     anotar: Arc<AtomicBool>,
     canal: Option<Canal>,
+    viejo: Arc<AtomicBool>,
 ) -> Result<Sender<Orden>, String> {
     let mut azar = [0; 4];
     getrandom::fill(&mut azar).map_err(|e| format!("sin números al azar: {e}"))?;
@@ -88,6 +112,8 @@ fn abrir_sala(
         red,
         anotar,
         canal,
+        viejo,
+        cuentas: abrir_cuentas(o),
     };
     let (ordenes, llegan) = channel();
     let entregar = ordenes.clone();
@@ -179,7 +205,15 @@ async fn arrancar(o: Opciones) -> Result<(), String> {
     let anotar = Arc::new(AtomicBool::new(o.anotar));
     let (canal, tarea) = canal.unzip();
     let hay_canal = canal.is_some();
-    let sala = abrir_sala(&o, red.clone(), anotar.clone(), canal.clone())?;
+    let viejo = Arc::new(AtomicBool::new(false));
+    vigia::vigilar(o.raiz.clone(), viejo.clone());
+    let sala = abrir_sala(
+        &o,
+        red.clone(),
+        anotar.clone(),
+        canal.clone(),
+        viejo.clone(),
+    )?;
     if let Some(tarea) = tarea {
         let sala = sala.clone();
         tokio::spawn(tarea.correr(move |suceso| {
@@ -193,7 +227,7 @@ async fn arrancar(o: Opciones) -> Result<(), String> {
     let rutas = web::rutas(
         Archivos::abrir(o.raiz.into()),
         sala.clone(),
-        red,
+        web::Codigo { red, viejo },
         registro,
         o.proxy,
         panel,

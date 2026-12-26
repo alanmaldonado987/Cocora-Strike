@@ -1,29 +1,27 @@
 // client/js/player/parachuteModel.js
-// Carga local 100 % offline-first e instanciación de los 3 modelos GLB de paracaídas ("Elementos 3D/Paracaidas/"):
-// - parachute_military.glb
-// - parachute_tactical.glb
-// - parachute_airdrop.glb
-// Reemplaza por completo el antiguo paracaídas procedural de cajas tricolor, anclando la convergencia inferior de
-// bandas/elevadores (Y = 0 del GLB) directamente a los hombros y manos del personaje (y = 1.66 m) sin fugas en dispose().
+// Paracaídas del personaje y de los paquetes aéreos. Los modelos están hechos por código (parachuteBuilders.js): los
+// tres de tela (militar, táctico y de carga) y los cómicos (bolsas de basura, sombrilla, globos y bicicleta). Aquí se
+// guarda una plantilla por estilo, se clona para cada avatar colgada del arnés (las manos, a y = 1,66 m sobre los
+// pies) y se libera sin tocar lo compartido.
 
 import * as THREE from 'three';
-import { PARACHUTE_GLB_STYLES } from '/shared/map/openingStyles.js';
-import {
-  loadCocoraGltf,
-  markSharedCocoraResource,
-  isSharedCocoraResource
-} from '../world/cocoraAssets.js';
+import { PARACHUTE_CLOTH_STYLES } from '/shared/map/openingStyles.js';
+import { markSharedCocoraResource, isSharedCocoraResource } from '../world/cocoraAssets.js';
+import { isFunParachute, isParachuteStyle, buildParachuteTemplate } from './parachuteBuilders.js';
 
 /** Altura en metros sobre los pies del soldado donde convergen las bandas del paracaídas y sujetan las manos. */
 export const PARACHUTE_HARNESS_MOUNT_Y = 1.66;
 export const PARACHUTE_HARNESS_MOUNT_Z = 0.06;
 
-const _templates = new Map(); // styleId -> THREE.Group normalizado con base de cuerdas en (0, 0, 0)
-let _preloaded = false;
+const _templates = new Map(); // estilo -> plantilla (se arma la primera vez que se pide)
 let _sharedRiserGeo = null;
 let _sharedRiserMat = null;
-let _sharedFallbackDomeGeo = null;
-let _sharedFallbackMat = null;
+
+/** Plantilla de un estilo (parachuteBuilders.js), o null si el id no tiene modelo. */
+function templateOf(styleId) {
+  if (!_templates.has(styleId)) _templates.set(styleId, buildParachuteTemplate(styleId));
+  return _templates.get(styleId) || null;
+}
 
 function ensureSharedRisers() {
   if (!_sharedRiserGeo) {
@@ -58,81 +56,24 @@ function buildHarnessRisersSubgroup() {
 }
 
 /**
- * Normaliza una escena GLB de paracaídas para asegurar pivote inferior exacto en (0, 0, 0) y doble cara en la campana.
+ * Deja armados los tres paracaídas de tela (los que reparte «Automático» y llevan los paquetes aéreos) durante la carga,
+ * para que el primero que se abre no cueste un tirón. Los cómicos se arman cuando alguien lleva uno.
  */
-export function prepareParachuteTemplateScene(scene) {
-  scene.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(scene);
-  const size = box.getSize(new THREE.Vector3());
-  const center = box.getCenter(new THREE.Vector3());
-  const horiz = Math.max(size.x, size.z, 1e-4);
-  const targetSpan = 3.42;
-  const s = targetSpan / horiz;
-
-  const holder = new THREE.Group();
-  scene.scale.setScalar(s);
-  scene.position.set(-center.x * s, -box.min.y * s, -center.z * s);
-  scene.traverse((o) => {
-    if (!o.isMesh) return;
-    o.castShadow = true;
-    o.receiveShadow = true;
-    if (o.material) {
-      o.material.side = THREE.DoubleSide;
-      markSharedCocoraResource(o.material);
-      if (o.material.map) markSharedCocoraResource(o.material.map);
-    }
-    if (o.geometry) {
-      if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
-      markSharedCocoraResource(o.geometry);
-    }
-  });
-  holder.add(scene);
-  holder.updateMatrixWorld(true);
-  return holder;
-}
-
-/** Precarga en paralelo los 3 modelos GLB de paracaídas desde /assets/models/parachutes/ (100 % local en LAN). */
 export async function preloadParachuteModels() {
-  if (_preloaded) return;
-  _preloaded = true;
-  await Promise.all(
-    PARACHUTE_GLB_STYLES.map(async (id) => {
-      if (_templates.has(id)) return;
-      try {
-        const gltf = await loadCocoraGltf(`parachutes/${id}.glb`);
-        _templates.set(id, prepareParachuteTemplateScene(gltf.scene));
-      } catch (err) {
-        console.warn(`[parachuteModel] no se pudo cargar ${id}.glb:`, err?.message || err);
-      }
-    })
-  );
-}
-
-/** Registra plantillas de paracaídas ya cargadas (útil en pruebas automatizadas con NodeIO). */
-export function registerParachuteTemplatesForTest(mapObj) {
-  for (const [id, scene] of Object.entries(mapObj)) {
-    _templates.set(id, prepareParachuteTemplateScene(scene));
-  }
-  _preloaded = true;
-}
-
-export function getLoadedParachuteCount() {
-  return _templates.size;
+  for (const id of PARACHUTE_CLOTH_STYLES) templateOf(id);
 }
 
 /**
- * Resuelve el id de modelo GLB de paracaídas a partir de la elección del jugador en el lobby ('auto' o id concreto)
- * o de un índice numérico determinista (`colorIdx` / `seatIndex`).
+ * Resuelve el estilo a partir de la elección del jugador en la sala (un id concreto, de tela o cómico) o, con 'auto'
+ * o un número (`colorIdx`, la semilla de un paquete aéreo), uno de los tres de tela de forma determinista.
  * @param {string | number} [choiceOrSeed]
  * @param {number} [fallbackColorIdx]
  */
 export function resolveParachuteStyle(choiceOrSeed = 0, fallbackColorIdx = 0) {
-  if (typeof choiceOrSeed === 'string' && PARACHUTE_GLB_STYLES.includes(choiceOrSeed)) {
-    return choiceOrSeed;
-  }
+  if (isParachuteStyle(choiceOrSeed)) return /** @type {string} */ (choiceOrSeed);
   const seedNum = typeof choiceOrSeed === 'number' && Number.isFinite(choiceOrSeed) ? choiceOrSeed : fallbackColorIdx;
-  const idx = ((Math.trunc(seedNum) % PARACHUTE_GLB_STYLES.length) + PARACHUTE_GLB_STYLES.length) % PARACHUTE_GLB_STYLES.length;
-  return PARACHUTE_GLB_STYLES[idx];
+  const n = PARACHUTE_CLOTH_STYLES.length;
+  return PARACHUTE_CLOTH_STYLES[((Math.trunc(seedNum) % n) + n) % n];
 }
 
 /**
@@ -141,7 +82,7 @@ export function resolveParachuteStyle(choiceOrSeed = 0, fallbackColorIdx = 0) {
  * @returns {THREE.Group | null}
  */
 export function createParachutePortraitModel(styleId) {
-  const tpl = _templates.get(styleId);
+  const tpl = templateOf(styleId);
   if (!tpl) return null;
   const clone = tpl.clone(true);
   const holder = new THREE.Group();
@@ -153,8 +94,8 @@ export function createParachutePortraitModel(styleId) {
 }
 
 /**
- * Crea una instancia de paracaídas conectada al punto de arnés/manos del jugador, usando el modelo elegido en
- * el lobby (`parachute_military`, `parachute_tactical`, `parachute_airdrop`) o determinista por `colorIdx` si es `'auto'`.
+ * Crea un paracaídas colgado del punto de arnés/manos del jugador, con el modelo elegido en la sala o, con 'auto' o un
+ * número, uno de los de tela según `colorIdx`.
  * @param {string | number} [choiceOrSeed]
  * @param {number} [fallbackColorIdx]
  */
@@ -166,35 +107,16 @@ export function createParachuteRig(choiceOrSeed = 0, fallbackColorIdx = 0) {
   parachute.position.set(0, PARACHUTE_HARNESS_MOUNT_Y, PARACHUTE_HARNESS_MOUNT_Z);
   parachute.visible = false;
   parachute.userData.parachuteStyle = styleId;
+  parachute.userData.isFunParachute = isFunParachute(styleId);
 
-  const tpl = _templates.get(styleId) || [..._templates.values()][0] || null;
+  const tpl = templateOf(styleId);
   if (tpl) {
-    const canopyClone = tpl.clone(true);
-    canopyClone.name = 'parachuteGlbCanopy';
-    parachute.add(canopyClone);
-    parachute.userData.isGlbParachute = true;
-  } else {
-    // Respaldo mínimo de domo semiesférico exclusivamente para entornos de test Node sin carga HTTP de GLB
-    if (!_sharedFallbackDomeGeo) {
-      _sharedFallbackDomeGeo = new THREE.SphereGeometry(1.65, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.52);
-      _sharedFallbackDomeGeo.translate(0, 1.55, 0);
-      markSharedCocoraResource(_sharedFallbackDomeGeo);
-    }
-    if (!_sharedFallbackMat) {
-      _sharedFallbackMat = new THREE.MeshStandardMaterial({
-        color: 0x4b5563,
-        roughness: 0.78,
-        side: THREE.DoubleSide
-      });
-      markSharedCocoraResource(_sharedFallbackMat);
-    }
-    const dome = new THREE.Mesh(_sharedFallbackDomeGeo, _sharedFallbackMat);
-    dome.name = 'parachuteFallbackDome';
-    parachute.add(dome);
-    parachute.userData.isGlbParachute = false;
+    const model = tpl.clone(true);
+    model.name = 'parachuteModel';
+    parachute.add(model);
+    // Las bandas del arnés: los de tela y el de bolsas (la sombrilla, los globos y la bicicleta no llevan)
+    if (tpl.userData.harnessRisers) parachute.add(buildHarnessRisersSubgroup());
   }
-
-  parachute.add(buildHarnessRisersSubgroup());
   return parachute;
 }
 

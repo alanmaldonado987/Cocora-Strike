@@ -33,11 +33,23 @@ const ALERTA_POR_GOLPE_MS: f64 = 6000.0;
 /// `MAX_PREDICT_STEPS`: ticks que se mira hacia delante para la trazadora.
 const MAX_PREDICT_STEPS: usize = 40;
 
+/// De dónde sale una bala.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Sale {
+    /// De un arma: `rewindTime`, el momento que veía quien disparó.
+    DeArma(Option<f64>),
+    /// De la torreta de un dron.
+    DeDron,
+}
+
 /// Lo de una bala que no son números de su vuelo (`pool.refs[i]`).
 #[derive(Clone, Debug)]
 pub struct Tiro {
     pub quien: Atacante,
     pub arma: &'static Arma,
+    /// `droneId` de quien la disparó o `throughBounds`: sale de la torreta de un Halcón y pasa el techo invisible de los
+    /// escenarios.
+    de_dron: bool,
     /// `damageMult`: por cuánto se multiplica su daño (los bots, según su nivel).
     fuerza: f64,
     /// `evalOffsetMs`: cuánto atrás se miran los blancos (el ping del tirador).
@@ -111,7 +123,10 @@ pub fn balas_nuevas() -> Balas<Tiro> {
 impl Trazador<Tiro> for Tramo<'_> {
     fn lanzar(&mut self, bala: &Bala<Tiro>, o: V3, d: V3, len: f64) -> f64 {
         let campo = self.sala.campo.as_ref().expect("sin mapa");
-        let rayos = campo.vista();
+        let mut rayos = campo.vista();
+        if bala.dato.de_dron {
+            rayos = rayos.sin_limites();
+        }
         let mundo = raycast_voxels(&rayos, o, d, len);
         let mut mejor = if mundo.hit { mundo.dist } else { len };
         self.toque = if mundo.hit {
@@ -285,11 +300,16 @@ impl Sala {
         fuerza: f64,
         desde: V3,
         dir: V3,
-        vista: Option<f64>,
+        sale: Sale,
     ) -> Llegada {
+        let (vista, de_dron) = match sale {
+            Sale::DeArma(vista) => (vista, false),
+            Sale::DeDron => (None, true),
+        };
         let tiro = Tiro {
             quien: quien.clone(),
             arma,
+            de_dron,
             fuerza,
             atraso: vista.map_or(0.0, |t| {
                 js::min(MAX_REWIND_MS, js::max(0.0, self.ahora - t))
@@ -332,6 +352,7 @@ impl Sala {
             let Tiro {
                 quien,
                 arma,
+                de_dron,
                 desde,
                 prevista,
                 ..
@@ -342,13 +363,16 @@ impl Sala {
                 fin.en[2] - prevista.en[2],
             ]);
             if fin.en_alguien != prevista.en_alguien || lejos > IMPACT_CORRECTION_M {
-                let datos = json!({
+                let mut datos = json!({
                     "shooterId": quien.id,
                     "weapon": arma.id,
                     "origin": v3_json(desde),
                     "point": v3_json(fin.en),
                     "hitPlayer": fin.en_alguien,
                 });
+                if de_dron {
+                    datos["fromDrone"] = json!(true);
+                }
                 self.emitir("bullet_impact", datos);
             }
         }
@@ -452,15 +476,25 @@ impl Sala {
             t.alertado_hasta = self.ahora + ALERTA_POR_GOLPE_MS;
         }
         let [x, y, z] = g.en;
+        let de = self.como_esta(g.quien);
         let d = Dano {
-            atacante: Some(self.como_esta(g.quien)),
+            atacante: Some(de.clone()),
             causa: g.arma.id,
             a_la_cabeza: g.zona == Zona::Cabeza,
             punto: Some(Punto { x, y, z }),
             desde: None,
             zona: Some(g.zona),
         };
+        // Remate cuerpo a cuerpo: si el golpe llegó (no entre rondas ni a un aliado), además lo empuja
+        let remate = self.remate.clone();
+        let remate = remate.filter(|(quien, _)| g.arma.id == "fists" && quien.el_mismo(&de));
+        let antes = self.jugadores[i].golpes;
         self.danar(i, js::max(1.0, js::round(g.dano)), d);
+        if let Some((quien, rapidez)) = remate {
+            if self.jugadores[i].golpes != antes {
+                self.empujar(i, &quien, rapidez);
+            }
+        }
     }
 
     /// `flushBulletHits(now)`

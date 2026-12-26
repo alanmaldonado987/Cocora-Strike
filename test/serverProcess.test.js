@@ -39,7 +39,7 @@ async function launch({ root = ROOT, exe = serverBinary(), env = {} } = {}) {
   const port = await freePort();
   const seen = { lines: [], status: [], exits: [] };
   const server = startServerProcess({
-    exe, root, env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', ERROR_LOG_DIR: LOG_DIR, ...env },
+    exe, root, env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', ACCOUNTS: '0', ERROR_LOG_DIR: LOG_DIR, ...env },
     onLine: (l) => seen.lines.push(l), onStatus: (s) => seen.status.push(s), onExit: (code) => seen.exits.push(code)
   });
   return { ...seen, server, port, url: `http://127.0.0.1:${port}` };
@@ -127,7 +127,7 @@ describe('servidor de Rust para el programa de escritorio', { skip: serverBinary
     const code = `import { startServerProcess } from ${JSON.stringify(new URL('../desktop/server/serverProcess.js', import.meta.url).href)};
       startServerProcess({ exe: ${JSON.stringify(serverBinary())}, root: ${JSON.stringify(ROOT)}, env: process.env, onLine() {}, onStatus() {}, onExit() {} });`;
     const parent = spawn(process.execPath, ['--input-type=module', '-e', code], {
-      env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', ERROR_LOG_DIR: LOG_DIR }, stdio: 'ignore'
+      env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', ACCOUNTS: '0', ERROR_LOG_DIR: LOG_DIR }, stdio: 'ignore'
     });
     await until('abrir el puerto', () => portOpen(port));
     parent.kill('SIGKILL');

@@ -112,7 +112,29 @@ html.tc-replay .tc-root { z-index: 61; } /* Saltar, sobre la pantalla de elimina
   clip-path: polygon(24% 0, 100% 0, 100% 76%, 76% 100%, 0 100%, 0 24%);
   background: rgba(255, 255, 255, 0.42);
 }
-.tc-btn::after { inset: 1.5px; background: rgba(12, 14, 20, 0.82); }
+.tc-btn::after { inset: 1.5px; background: rgba(12, 14, 20, 0.5); } /* translúcido: el juego se ve a través del botón */
+.tc-btn { transition: opacity 0.15s; }
+/* La forma dice qué clase de botón es. Combate: círculo (Apuntar, con aro) */
+.tc-fire::before, .tc-fire::after,
+.tc-btn:is([data-btn='ads'], [data-btn='vAim'], [data-btn='dLock'])::before,
+.tc-btn:is([data-btn='ads'], [data-btn='vAim'], [data-btn='dLock'])::after { clip-path: circle(50%); }
+.tc-btn:is([data-btn='ads'], [data-btn='vAim'], [data-btn='dLock'])::before { background: rgba(255, 255, 255, 0.8); }
+.tc-btn:is([data-btn='ads'], [data-btn='vAim'], [data-btn='dLock'])::after { inset: 2.5px; }
+/* Movimiento: flecha hacia donde va */
+.tc-btn:is([data-btn='jump'], [data-btn='hUp'], [data-btn='dUp'], [data-btn='specUp'])::before,
+.tc-btn:is([data-btn='jump'], [data-btn='hUp'], [data-btn='dUp'], [data-btn='specUp'])::after { clip-path: polygon(50% 0, 100% 28%, 100% 100%, 0 100%, 0 28%); }
+.tc-btn:is([data-btn='crouch'], [data-btn='hDown'], [data-btn='dDown'], [data-btn='specDown'])::before,
+.tc-btn:is([data-btn='crouch'], [data-btn='hDown'], [data-btn='dDown'], [data-btn='specDown'])::after { clip-path: polygon(0 0, 100% 0, 100% 72%, 50% 100%, 0 72%); }
+.tc-btn:is([data-btn='jump'], [data-btn='hUp'], [data-btn='dUp'], [data-btn='specUp']) .tc-ico { margin-top: 12%; }
+.tc-btn:is([data-btn='crouch'], [data-btn='hDown'], [data-btn='dDown'], [data-btn='specDown']) .tc-ico { margin-bottom: 12%; }
+/* Menús (fila de arriba): placa baja e inclinada */
+/* (la zona de toque mide 40 de alto, el mínimo; el dibujo, tres cuartos) */
+.tc-plate::before, .tc-plate::after { clip-path: var(--slant); }
+.tc-plate::before { inset: 12% 0; }
+.tc-plate::after { inset: calc(12% + 1.5px) 1.5px; }
+.tc-plate .tc-ico { width: 1.25em; height: 1.25em; }
+/* Disparando, lo que no es disparar, apuntar, saltar o agacharse se atenúa (sigue funcionando) */
+.tc-root.tc-combat .tc-btn:not(.tc-fire, .tc-down, [data-btn='ads'], [data-btn='jump'], [data-btn='crouch']) { opacity: 0.22 !important; }
 .tc-btn.tc-off { display: none; }
 .tc-btn .tc-ico { width: 1.4em; height: 1.4em; pointer-events: none; }
 .tc-btn .tc-lbl { display: none; pointer-events: none; }
@@ -123,7 +145,7 @@ html.tc-replay .tc-root { z-index: 61; } /* Saltar, sobre la pantalla de elimina
 .tc-btn.tc-on.tc-down { color: #0b0b10; }
 .tc-btn.tc-long::before, .tc-btn.tc-long::after { background: #7dd3fc; }
 .tc-fire::before { background: rgba(255, 150, 150, 0.85); }
-.tc-fire::after { background: rgba(150, 22, 26, 0.85); }
+.tc-fire::after { background: rgba(150, 22, 26, 0.62); }
 .tc-fire .tc-ico { width: 1.7em; height: 1.7em; transition: transform 0.06s; }
 .tc-fire.tc-down { color: #fff; }
 .tc-fire.tc-down .tc-ico { transform: scale(0.9); }
@@ -237,6 +259,52 @@ html.tc-replay .tc-root { z-index: 61; } /* Saltar, sobre la pantalla de elimina
 }
 .tc-joy.tc-locked .tc-joy-locked { display: block; }
 .tc-joy.tc-locked .tc-joy-base { opacity: 1; border-color: var(--hud-accent); }
+
+/* Nombre bajo cada botón: en la guía de la primera partida (tc-guide-on) o siempre (Ajustes → Táctil, tc-labels).
+   Los que ya llevan su rótulo dentro (Usar y los grandes de su modo) se quedan como están */
+.tc-root:is(.tc-guide-on, .tc-labels) .tc-btn:not(.tc-pill, [data-btn='skip'], [data-btn='jumpPlane'], [data-btn='parachute'], [data-btn='vBrake']) .tc-lbl {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  display: block;
+  transform: translateX(-50%);
+  font-size: max(9px, calc(9 * var(--u)));
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.05;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #fff;
+  text-shadow: 0 0 3px #000, 0 1px 2px #000;
+}
+/* Guía de la primera partida: qué hace cada mitad de la pantalla. Cada aviso se va al hacer lo que dice */
+.tc-guide { display: none; }
+.tc-root.tc-guide-on[data-mode='foot'] .tc-guide { display: block; }
+.tc-guide > div {
+  position: absolute;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  align-items: center;
+  max-width: calc(190 * var(--u));
+  padding: 6px 14px 7px 10px;
+  background: rgba(13, 15, 21, 0.86);
+  box-shadow: inset 3px 0 0 var(--hud-accent);
+  color: #fff;
+  pointer-events: none;
+  animation: tc-guide-in 0.25s ease-out;
+}
+.tc-guide .ico { grid-row: span 2; font-size: calc(22 * var(--u)); color: var(--hud-accent); }
+.tc-guide strong { font-size: var(--t-m); font-style: italic; letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.1; }
+.tc-guide span { font-size: var(--t-s); line-height: 1.2; color: #cbd5e1; }
+/* Sobre el joystick y, el de mirar, bajo la fila de arriba y a la izquierda de Apuntar: ninguno tapa un botón */
+.tc-guide-l { top: 38%; left: calc(40 * var(--u)); }
+.tc-guide-r { top: calc(62 * var(--u)); left: 46%; transform: translateX(-50%); }
+.tc-guide.tc-guide-moved .tc-guide-l, .tc-guide.tc-guide-looked .tc-guide-r { display: none; }
+@keyframes tc-guide-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
 
 /* Chat rápido: frases de un toque, bajo la fila de arriba */
 .tc-qchat {
@@ -1041,6 +1109,21 @@ html.is-mobile .armory-list,
 html.is-mobile .go-main,
 html.is-mobile .go-ranking,
 html.is-mobile .lobby-v2 .lb-chat-list { overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.25) transparent; }
+html.is-mobile .lobby-v2 .lb-news-list { overscroll-behavior: contain; touch-action: pan-y; }
+html.is-mobile .lobby-v2 .lb-news-entry { padding: 9px 0; }
+html.is-mobile .lobby-v2 .lb-news-entry h3 { font-size: 17px; }
+html.is-mobile .lobby-v2 .lb-news-entry ul { gap: 3px; font-size: 14px; line-height: 1.3; }
+html.is-mobile .lobby-v2 .lb-news-foot { margin-top: 8px; }
+/* Cuenta: el código y recuperar, lado a lado. Cabe sin desplazar y el campo queda arriba, a la vista con el teclado */
+html.is-mobile .lobby-v2 .lb-account-screen .lb-drawer-box { display: grid; grid-template-columns: 1fr 1fr; column-gap: clamp(14px, 3vw, 28px); align-content: start; }
+html.is-mobile .lobby-v2 .lb-account-screen .lb-drawer-head { grid-column: 1 / -1; }
+html.is-mobile .lobby-v2 .lb-account-block { min-width: 0; padding: 0; border-top: 0; }
+html.is-mobile .lobby-v2 .lb-account-block h3 { font-size: 16px; }
+html.is-mobile .lobby-v2 .lb-account-block p { margin-bottom: 8px; font-size: 13px; line-height: 1.3; }
+html.is-mobile .lobby-v2 .lb-account-block .lb-drawer-note { margin-top: 8px; font-size: 12px; }
+html.is-mobile .lobby-v2 .lb-account-code,
+html.is-mobile .lobby-v2 #lb-account-input { flex: 1 1 100%; min-width: 0; padding: 10px; font-size: 16px; letter-spacing: 0.06em; }
+html.is-mobile .lobby-v2 .lb-account-row .btn { flex: 1; }
 html.is-mobile .set-tabs { touch-action: none; } /* caben siempre: no se desplazan */
 html.is-mobile .armory-tabs { position: relative; overscroll-behavior: contain; touch-action: pan-x; }
 /* Siempre con 1 px que desplazar: si la fila cabe entera, Chrome no la trata como desplazable y el dedo hacia la derecha
@@ -1063,6 +1146,11 @@ html.is-mobile .armory-tabs::after { content: ''; position: absolute; top: 0; le
 /* Con la marca de «algo que cambiar», el nombre del arma no llega a Recargar */
 @media (max-width: 720px) {
   html.is-mobile .ammo-box { min-width: 0; padding: 0 8px; gap: 6px; }
+}
+/* Novedades, Cuenta y Sala junto al perfil: en un teléfono angosto le quitaban sitio al botón de cambiar el nombre */
+@media (max-width: 680px) {
+  html.is-mobile .lobby-v2 .lb-chip { padding: 0 8px; font-size: var(--t-s); letter-spacing: 0; }
+  html.is-mobile .lobby-v2 .lb-xp { display: none; }
 }
 @media (max-width: 620px) {
   html.is-mobile .weapon-title { max-width: calc(54 * var(--u)); letter-spacing: 0; }

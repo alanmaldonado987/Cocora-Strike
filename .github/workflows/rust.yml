@@ -14,6 +14,7 @@ on:
             'shared/suppressor.js', 'shared/physics/**', 'shared/shield.js', 'shared/armor.js', 'shared/downed.js',
             'shared/weaponGroups.js', 'shared/vehicles.js', 'shared/weapons.js', 'shared/weaponVariants.js', 'shared/fireModes.js',
             'shared/spread.js', 'shared/ballistics.js', 'shared/bulletSim.js', 'shared/hitbox.js', 'shared/grenade.js',
+            'shared/melee.js', 'shared/hitboxLoco8.data.js', 'shared/map/openingStyles.js', 'test/cuentas.test.js',
             'shared/heavyFlight.js', 'shared/placedExplosives.js', 'shared/crate.js', 'shared/reloadPlan.js',
             'shared/teamMode.js', 'shared/resurgenceMode.js', 'shared/revive.js',
             'shared/map/scenarios/**', 'shared/map/containers.js',
@@ -47,6 +48,7 @@ on:
             'shared/suppressor.js', 'shared/physics/**', 'shared/shield.js', 'shared/armor.js', 'shared/downed.js',
             'shared/weaponGroups.js', 'shared/vehicles.js', 'shared/weapons.js', 'shared/weaponVariants.js', 'shared/fireModes.js',
             'shared/spread.js', 'shared/ballistics.js', 'shared/bulletSim.js', 'shared/hitbox.js', 'shared/grenade.js',
+            'shared/melee.js', 'shared/hitboxLoco8.data.js', 'shared/map/openingStyles.js', 'test/cuentas.test.js',
             'shared/heavyFlight.js', 'shared/placedExplosives.js', 'shared/crate.js', 'shared/reloadPlan.js',
             'shared/teamMode.js', 'shared/resurgenceMode.js', 'shared/revive.js',
             'shared/map/scenarios/**', 'shared/map/containers.js',
@@ -154,7 +156,7 @@ jobs:
       - run: node --test ../test/rustServidor.test.js ../test/rustServidorHttp.test.js ../test/rustServidorRegistro.test.js ../test/rustServidorAdmin.test.js ../test/rustServidorEntorno.test.js
       # El servidor manejado por el programa de escritorio y por npm start
       - run: node --test ../test/serverProcess.test.js ../test/desktopServer.test.js ../test/arrancarRust.test.js
-      - run: node --test ../test/rustServidorPartidas.test.js
+      - run: node --test ../test/rustServidorPartidas.test.js ../test/cuentas.test.js
       # El canal UDP: los paquetes y el lado del navegador, y partidas por WebRTC con el Chrome de la máquina, que se maneja con
       # Playwright (dependencia de desarrollo)
       - run: npm ci --ignore-scripts
@@ -182,4 +184,4 @@ jobs:
       - run: cargo test --locked -p cocora-server -p cocora-sala --manifest-path rust/Cargo.toml
       - run: node --test test/rustServidor.test.js test/rustServidorHttp.test.js test/rustServidorRegistro.test.js test/rustServidorAdmin.test.js test/rustServidorEntorno.test.js
       - run: node --test test/serverProcess.test.js test/desktopServer.test.js test/arrancarRust.test.js test/vigilarFuentes.test.js test/puertoCanal.test.js
-      - run: node --test test/rustServidorPartidas.test.js
+      - run: node --test test/rustServidorPartidas.test.js test/cuentas.test.js

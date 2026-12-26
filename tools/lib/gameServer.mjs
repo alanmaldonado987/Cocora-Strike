@@ -1,6 +1,6 @@
 // tools/lib/gameServer.mjs
 // Arranca el servidor del juego (rust/cocora-server) para las herramientas que abren un navegador: capturas y medidas.
-// Solo escucha en este equipo, y sus errores no van con los de las partidas de verdad (logs/).
+// Solo escucha en este equipo, sus errores no van con los de las partidas de verdad (logs/) y no guarda cuentas.
 
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -22,5 +22,5 @@ export function startGameServer({ port, root = ROOT, seed, host = '127.0.0.1', s
   const exe = findServerExe(root);
   if (!exe) throw new Error(`Falta el servidor compilado en ${root}: npm run compilar:servidor`);
   const args = ['--raiz', root, '--puerto', String(port), ...(seed ? ['--semilla', String(seed)] : [])];
-  return spawn(exe, args, { env: { ...process.env, HOST: host, ERROR_LOG_DIR: path.join(tmpdir(), 'cocora-registro-herramientas') }, stdio });
+  return spawn(exe, args, { env: { ...process.env, HOST: host, ACCOUNTS: '0', ERROR_LOG_DIR: path.join(tmpdir(), 'cocora-registro-herramientas') }, stdio });
 }

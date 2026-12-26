@@ -42,6 +42,20 @@ const POSES = {
   apuntar_pistola: { weapon: 'pistol', mode: 'idle', ads: true, shot: 0.8 },
   caminar: { weapon: 'assault_rifle', mode: 'walk', speed: 4.2, shot: 1.1 },
   sprint: { weapon: 'assault_rifle', mode: 'sprint', speed: 6.4, shot: 1.0 },
+  // Locomoción en 8 direcciones: move = hacia dónde avanza respecto de su vista [izquierda, frente]
+  paso_izquierda: { weapon: 'assault_rifle', mode: 'walk', speed: 5.5, move: [1, 0], shot: 1.1 },
+  paso_derecha: { weapon: 'assault_rifle', mode: 'walk', speed: 5.5, move: [-1, 0], shot: 1.1 },
+  retroceder: { weapon: 'assault_rifle', mode: 'walk', speed: 5.5, move: [0, -1], shot: 1.1 },
+  diagonal_atras: { weapon: 'assault_rifle', mode: 'walk', speed: 5.5, move: [0.707, -0.707], shot: 1.1 },
+  agachado_izquierda: { weapon: 'assault_rifle', mode: 'crouch_walk', speed: 3.4, crouch: true, move: [1, 0], shot: 1.1 },
+  agachado_atras: { weapon: 'assault_rifle', mode: 'crouch_walk', speed: 3.4, crouch: true, move: [0, -1], shot: 1.1 },
+  // Muertes según el tiro: death = de dónde viene el golpe respecto de su vista [izquierda, frente]; head: a la cabeza
+  muerte_frente: { weapon: 'assault_rifle', mode: 'idle', state: 'dead', death: [0, 1], shot: 3.6 },
+  muerte_espalda: { weapon: 'assault_rifle', mode: 'idle', state: 'dead', death: [0, -1], shot: 3.2 },
+  muerte_derecha: { weapon: 'assault_rifle', mode: 'idle', state: 'dead', death: [-1, 0], shot: 3.5 },
+  muerte_izquierda: { weapon: 'assault_rifle', mode: 'idle', state: 'dead', death: [1, 0], shot: 3.5 },
+  muerte_cabeza: { weapon: 'assault_rifle', mode: 'idle', state: 'dead', death: [0, 1], head: true, shot: 3.0 },
+  muerte_cayendo: { weapon: 'assault_rifle', mode: 'idle', state: 'dead', death: [0, 1], shot: 1.2 },
   agachado: { weapon: 'assault_rifle', mode: 'crouch_walk', speed: 3, crouch: true, shot: 1.1 },
   cuerpo_a_tierra: { weapon: 'assault_rifle', mode: 'prone_crawl', speed: 1.1, shot: 1.3 },
   saltar: { weapon: 'assault_rifle', mode: 'jump', shot: 0.35 },
@@ -129,9 +143,23 @@ window.pose = (name, yawDeg = 0) => {
       const weapon = p.weapon || 'assault_rifle';
       const total = p.total || p.shot;
       const warm = Math.min(0.6, p.shot * 0.5);
+      // (move: el avatar saca su dirección de avance de cómo cambia su posición; al final vuelve a su sitio)
+      const home = a.root.position.clone();
+      const yaw = a.root.rotation.y;
+      if (p.death) {
+        // De pie un momento, el golpe y a morir
+        for (let i = 0; i < 12; i++) idle(dt);
+        const [dl, df] = p.death;
+        a.setDeathHit?.(home.x + (df * Math.sin(yaw) + dl * Math.cos(yaw)) * 10, home.z + (df * Math.cos(yaw) - dl * Math.sin(yaw)) * 10, Boolean(p.head));
+      }
+      const [side, fwd] = p.move || [0, 0];
+      const vx = (fwd * Math.sin(yaw) + side * Math.cos(yaw)) * (p.speed || 0);
+      const vz = (fwd * Math.cos(yaw) - side * Math.sin(yaw)) * (p.speed || 0);
       for (let i = 0, t = 0; t < p.shot; i++, t += dt) {
+        if (p.move) a.root.position.set(a.root.position.x + vx * dt, home.y, a.root.position.z + vz * dt);
         a.animate(i * 0.2, p.state || G, weapon, p.pitch ?? -0.05, p.mode, dt, Boolean(p.slide), Boolean(p.crouch), Boolean(p.heal), p.speed || 0, p.reload ? Math.min(1, t / total) : -1, null);
       }
+      a.root.position.copy(home);
     }
   }
   scene.updateMatrixWorld(true);

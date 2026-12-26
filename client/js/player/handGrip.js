@@ -12,6 +12,8 @@ export const GRIP_POSES = Object.freeze({
   relaxed: Object.freeze({ f1: 0.3, f2: 0.4, thumb: 0.15 }),
   // Puño cerrado sobre un mango (cuchillo, machete)
   fist: Object.freeze({ f1: 1.45, f2: 1.55, thumb: 0.95 }),
+  // Puño de pelea, sin nada dentro: cierra del todo
+  punch: Object.freeze({ f1: 1.6, f2: 1.7, thumb: 1.05 }),
   // Empuñadura de pistola o de fusil, con el índice algo más suelto (index: cuánto cierra el índice, sobre el gatillo)
   handle: Object.freeze({ f1: 1.2, f2: 1.3, thumb: 1.0, index: 0.8 }),
   // Mano de apoyo bajo el guardamanos

@@ -241,7 +241,18 @@ pub fn borde_urbano(u: &Urbanizacion) -> BordeUrbano {
     out
 }
 
-/// Una pieza de los choques (`{ model, cx, cz, yaw, roll, len, wid, top }`; el avión también `pitch` y `span`), en el
+/// `PLANE_FOOTPRINT` (no se exporta): huella del avión estrellado a la altura del cuerpo, `[dcz, dcx0, dcx1]` desde su
+/// centro.
+#[rustfmt::skip]
+const HUELLA_AVION: [[f64; 3]; 25] = [
+    [-15.0, 2.0, 3.0], [-14.0, 2.0, 4.0], [-13.0, 2.0, 4.0], [-12.0, 1.0, 4.0], [-11.0, 1.0, 4.0], [-10.0, 1.0, 4.0],
+    [-9.0, 1.0, 3.0], [-8.0, 1.0, 3.0], [-7.0, 0.0, 3.0], [-6.0, 0.0, 3.0], [-5.0, 0.0, 3.0], [-4.0, 0.0, 2.0],
+    [-3.0, 1.0, 2.0], [-2.0, -9.0, -3.0], [-1.0, -9.0, 1.0], [0.0, -7.0, 5.0], [1.0, -2.0, 8.0], [2.0, 2.0, 8.0],
+    [3.0, -2.0, -2.0], [4.0, -2.0, 0.0], [5.0, -2.0, 1.0], [6.0, -3.0, 0.0], [7.0, -3.0, -2.0], [8.0, -3.0, 0.0],
+    [9.0, -2.0, 0.0],
+];
+
+/// Una pieza de los choques (`{ model, cx, cz, yaw, roll, len, wid, top }`; el avión también `pitch` y `footprint`), en el
 /// corredor unido.
 #[derive(Debug, Clone, Copy)]
 pub struct PiezaChoque {
@@ -254,7 +265,7 @@ pub struct PiezaChoque {
     pub len: f64,
     pub wid: f64,
     pub top: f64,
-    pub span: Option<f64>,
+    pub footprint: Option<&'static [[f64; 3]]>,
 }
 
 impl AHuella for PiezaChoque {
@@ -272,8 +283,11 @@ impl AHuella for PiezaChoque {
         if let Some(v) = self.pitch {
             p.push(("pitch".to_string(), Valor::Num(v)));
         }
-        if let Some(v) = self.span {
-            p.push(("span".to_string(), Valor::Num(v)));
+        if let Some(v) = self.footprint {
+            let filas = v
+                .iter()
+                .map(|f| Valor::Arreglo(f.iter().map(|n| Valor::Num(*n)).collect()));
+            p.push(("footprint".to_string(), Valor::Arreglo(filas.collect())));
         }
         Valor::Objeto(p)
     }
@@ -304,7 +318,7 @@ pub fn choques() -> Vec<PiezaChoque> {
                 len: 30.0,
                 wid: 4.0,
                 top: 6.0,
-                span: Some(38.0),
+                footprint: Some(&HUELLA_AVION),
             });
             for (dz, dx) in [(-6.0, 9.0), (5.0, 8.0)] {
                 out.push(PiezaChoque {
@@ -317,7 +331,7 @@ pub fn choques() -> Vec<PiezaChoque> {
                     len: 4.4,
                     wid: 1.9,
                     top: 1.6,
-                    span: None,
+                    footprint: None,
                 });
             }
             continue;
@@ -345,7 +359,7 @@ pub fn choques() -> Vec<PiezaChoque> {
                 len: 4.4,
                 wid: 1.9,
                 top: if side { 2.0 } else { 1.6 },
-                span: None,
+                footprint: None,
             });
         }
     }

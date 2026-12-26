@@ -57,7 +57,6 @@ const REQUIRED = Object.freeze(['Hips', 'Spine01', 'neck', 'Head', 'LeftArm', 'L
  * esas copias y sus pistas en memoria).
  */
 export const UNUSED_CLIPS = Object.freeze(new Set([
-  'Boxing_Guard_Prep_Straight_Punch',
   'Kung_Fu_Punch',
   'Boxing_Guard_Right_Straight_Kick',
   'Simple_Kick',

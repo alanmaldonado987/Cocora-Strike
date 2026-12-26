@@ -124,6 +124,12 @@ impl Rejilla {
     }
 }
 
+/// `dhBaseTopCollision`: altura (local) hasta donde llega la base de la casa en la colisión. El proxy sube el piso al nivel
+/// siguiente de su rejilla vertical.
+fn base_colision(floor_y: f64, y_step: f64) -> f64 {
+    (js::floor(floor_y / y_step) + 1.0) * y_step
+}
+
 /// Un fragmento de una casa (`{ c, hp, destroyed, colliders, min, max }`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fragmento {
@@ -454,6 +460,11 @@ pub(super) fn colocar(ctx: &mut Contexto, e: &mut Estructuras) {
             }
         });
         let mut metas: Vec<(usize, usize)> = Vec::new();
+        // Lo que queda por debajo del piso es la base: su colisión no pertenece al fragmento y nunca se apaga
+        let top = h.y + base_colision(tipo.piso(), d.y_step);
+        let meta_base = ctx
+            .colisiones
+            .nuevo_meta(Meta::CasaBase { house: h.id as f64 });
         for (c, sub) in locales {
             let w = h.caja_a_mundo(&sub);
             let pos = match h.cells.iter().position(|f| f.c == c) {
@@ -476,21 +487,27 @@ pub(super) fn colocar(ctx: &mut Contexto, e: &mut Estructuras) {
                 }
             };
             let meta = metas.iter().find(|(k, _)| *k == c).map(|&(_, m)| m);
-            let walk = w[3] - w[2] <= 0.6;
-            let id = ctx.caja(
-                w[0],
-                w[1],
-                w[2],
-                w[3],
-                w[4],
-                w[5],
-                walk,
-                "house_chunk",
-                meta,
-                true,
-            );
+            let mut trozo = |y0: f64, y1: f64, meta: Option<usize>| {
+                let walk = y1 - y0 <= 0.6;
+                ctx.caja(
+                    w[0],
+                    w[1],
+                    y0,
+                    y1,
+                    w[4],
+                    w[5],
+                    walk,
+                    "house_chunk",
+                    meta,
+                    true,
+                )
+            };
+            if w[2] < top - 1e-4 {
+                trozo(w[2], js::min(w[3], top), Some(meta_base));
+            }
+            let id = (w[3] > top + 1e-4).then(|| trozo(js::max(w[2], top), w[3], meta));
             let f = &mut h.cells[pos];
-            f.colliders.push(id);
+            f.colliders.extend(id);
             f.min[0] = js::min(f.min[0], w[0]);
             f.max[0] = js::max(f.max[0], w[1]);
             f.min[1] = js::min(f.min[1], w[2]);
@@ -706,16 +723,12 @@ pub(super) fn colocar(ctx: &mut Contexto, e: &mut Estructuras) {
 
 /// `findLootSpots`: hasta tres puntos de la planta baja con piso y techo de la casa, sin nada encima y separados.
 fn puntos_de_botin(ctx: &mut Contexto, h: &Casa, tipo: &Casa3d) -> Vec<(f64, f64, f64)> {
-    let floor_y = tipo
-        .doors
-        .iter()
-        .fold(f64::INFINITY, |a, d| js::min(a, d[1]));
-    let base = h.y + if tipo.doors.is_empty() { 0.0 } else { floor_y };
+    let base = h.y + tipo.piso();
     let (w, d) = (tipo.dims[0], tipo.dims[2]);
     let es_de_la_casa = |ctx: &Contexto, id: usize| {
         let c = ctx.colisiones.colisionador(id);
         c.meta.is_some_and(
-            |m| matches!(ctx.colisiones.meta(m), Meta::Casa { house, .. } if *house == h.id as f64),
+            |m| matches!(ctx.colisiones.meta(m), Meta::Casa { house, .. } | Meta::CasaBase { house } if *house == h.id as f64),
         )
     };
     let mut cands: Vec<(f64, f64, f64, f64)> = Vec::new();

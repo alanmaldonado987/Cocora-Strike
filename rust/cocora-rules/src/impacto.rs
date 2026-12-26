@@ -43,6 +43,46 @@ fn capsulas(postura: &str) -> Capsulas {
     buscar(&POSTURAS, postura).copied().unwrap_or(POSTURAS[0].1)
 }
 
+/// Las posturas de caminar y de caminar agachado en las 8 direcciones (`LOCO8_KEYS`): f, fl, l, bl, b, br, r y fr.
+const CAMINAR: [&str; 8] = [
+    "walk_f", "walk_fl", "walk_l", "walk_bl", "walk_b", "walk_br", "walk_r", "walk_fr",
+];
+const CAMINAR_AGACHADO: [&str; 8] = [
+    "crouchWalk_f",
+    "crouchWalk_fl",
+    "crouchWalk_l",
+    "crouchWalk_bl",
+    "crouchWalk_b",
+    "crouchWalk_br",
+    "crouchWalk_r",
+    "crouchWalk_fr",
+];
+
+/// `moveDirKey(p)`: hacia dónde avanza respecto de su vista (la más cercana de las 8); nada a menos de 1 m/s.
+fn direccion_de_avance(p: &EstadoJugador) -> Option<usize> {
+    let (vx, vz) = (o(p.vx, 0.0), o(p.vz, 0.0));
+    if vx * vx + vz * vz < 1.0 {
+        return None;
+    }
+    let yaw = o(p.yaw, 0.0);
+    let (s, c) = (js::sin(yaw), js::cos(yaw));
+    let az = js::atan2(vx * c - vz * s, vx * s + vz * c);
+    let k = js::round(az / (std::f64::consts::PI / 4.0));
+    Some((((k % 8.0) + 8.0) % 8.0) as usize)
+}
+
+/// `dirPose(base, p)`: la variante de la postura hacia donde avanza, si está medida.
+fn postura_al_avanzar(
+    base: &'static str,
+    variantes: &[&'static str; 8],
+    p: &EstadoJugador,
+) -> &'static str {
+    direccion_de_avance(p)
+        .map(|k| variantes[k])
+        .filter(|v| buscar(&POSTURAS, v).is_some())
+        .unwrap_or(base)
+}
+
 /// `hitboxPoseOf(p)`; `reviviendo` es `p.reviving`, que lo lleva la sala.
 pub fn postura(p: &EstadoJugador, reviviendo: bool) -> &'static str {
     match p.state {
@@ -81,14 +121,14 @@ pub fn postura(p: &EstadoJugador, reviviendo: bool) -> &'static str {
     }
     if p.is_crouching {
         return if m == mm::CROUCH_WALK {
-            "crouchWalk"
+            postura_al_avanzar("crouchWalk", &CAMINAR_AGACHADO, p)
         } else {
             "crouch"
         };
     }
     match m {
         mm::JUMP | mm::FALL => "air",
-        mm::WALK | mm::SPRINT => "walk",
+        mm::WALK | mm::SPRINT => postura_al_avanzar("walk", &CAMINAR, p),
         _ => "stand",
     }
 }
@@ -110,8 +150,12 @@ pub fn bajada_cobertura(p: &EstadoJugador, reviviendo: bool) -> f64 {
 /// Al mirar arriba o abajo el tronco se inclina: metros hacia delante por metro sobre la cintura y radián.
 const LEAN: f64 = 0.3;
 const WAIST_Y: f64 = 1.0;
-/// `LEANS`: las posturas en las que se inclina.
-const SE_INCLINAN: [&str; 5] = ["stand", "walk", "air", "crouch", "crouchWalk"];
+/// `LEANS`: las posturas en las que se inclina (`walk` y `crouchWalk`, también en cada dirección).
+fn se_inclina(postura: &str) -> bool {
+    ["stand", "air", "crouch"].contains(&postura)
+        || postura.starts_with("walk")
+        || postura.starts_with("crouchWalk")
+}
 
 fn punto(a: V3, b: V3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -230,7 +274,7 @@ pub fn rayo_a_cuerpo(
     let (s, c) = (js::sin(yaw), js::cos(yaw));
     let lo = [r[0] * c - r[2] * s, r[1], r[0] * s + r[2] * c];
     let ld = [d[0] * c - d[2] * s, d[1], d[0] * s + d[2] * c];
-    let inclina = if o(cuerpo.pitch, 0.0) != 0.0 && SE_INCLINAN.contains(&cuerpo.postura) {
+    let inclina = if o(cuerpo.pitch, 0.0) != 0.0 && se_inclina(cuerpo.postura) {
         -js::max(-1.0, js::min(1.0, cuerpo.pitch)) * LEAN
     } else {
         0.0

@@ -16,6 +16,7 @@
 import { assetUrl } from '../core/assetUrl.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { sharpenTexture } from '../core/textureSharpness.js';
 import { fitImageToLimit, shrinkGltfTextures, textureLimitFor, usesCheapMaterials } from '../core/textureBudget.js';
@@ -100,13 +101,12 @@ export const COCORA_MODELS = Object.freeze({
   c4: { url: 'weapons/c4.glb', size: 0.22 },
   claymore: { url: 'weapons/claymore.glb', size: 0.24 },
   // Fauna (lado mayor en metros: largo del oso y del chigüiro, envergadura del cóndor)
-  fauna_bear: { url: 'wildlife/bear.glb', size: 1.9 },
-  fauna_capybara: { url: 'wildlife/capybara.glb', size: 1.25 },
+  // Los de cuatro patas vienen de Meshy con esqueleto y clips (tools/meshy_fauna.mjs + tools/build_fauna.mjs): frente a +Z
+  fauna_bear: { url: 'wildlife/bear_rig.glb', size: 1.9 },
+  fauna_capybara: { url: 'wildlife/capybara_rig.glb', size: 1.25 },
   fauna_condor: { url: 'wildlife/condor.glb', size: 2.6 },
-  // Jaguar y danta de páramo (Meshy, 2026-12): frente hacia +Z, de punta a punta con la cola. (wildlife/jaguar.glb
-  // del repo es una silueta plana, sin volumen: no se usa)
-  fauna_jaguar: { url: 'wildlife/jaguar_meshy.glb', size: 2.1 },
-  fauna_tapir: { url: 'wildlife/tapir.glb', size: 1.9 },
+  fauna_jaguar: { url: 'wildlife/jaguar_rig.glb', size: 2.1 },
+  fauna_tapir: { url: 'wildlife/tapir_rig.glb', size: 1.9 },
   // Edificaciones de época: mismo lado mayor (size) que usa shared/map/eraStructures.js para su colisión
   ...Object.fromEntries(
     Object.entries(ERA_STRUCTURE_MODELS).map(([key, m]) => [`era_${key}`, { url: `structures/${key}.glb`, size: m.size }])
@@ -271,6 +271,17 @@ function toArchitecturalStructureMaterial(src) {
   return mat;
 }
 
+/**
+ * Contenedores HD de prueba (containersHd.js): Lambert con relieve y una sola cara (los abiertos, dos: el GLB lo dice). Medido en una Intel UHD 620: el PBR a dos
+ * caras casi duplicaba el fotograma. La sombra sí usa las dos caras: con una queda una línea de luz al pie.
+ */
+function toContainerHdMaterial(src) {
+  if (src.map) src.map.anisotropy = 4;
+  const mat = new THREE.MeshLambertMaterial({ map: src.map, normalMap: src.normalMap, side: src.side, shadowSide: THREE.DoubleSide });
+  mat.name = src.name;
+  return mat;
+}
+
 /** Material PBR pictórico para astros y nubes 3D (`environment/`): conserva relieve de pincelada, brillo propio y opacidad. */
 function toEnvironmentSkyMaterial(src) {
   const map = src.map || null;
@@ -340,6 +351,7 @@ export async function loadCocoraGltf(url) {
   const data = await fetchCocoraModelBytes(url);
   const gltf = await loader().parseAsync(data, BASE + url.slice(0, url.lastIndexOf('/') + 1));
   const isStructure = url.startsWith('structures/') || url.startsWith('destructible/') || url.endsWith('/barco.glb');
+  const isContainerHd = url.endsWith('/carguero_hd.glb');
   const isEnvironment = url.startsWith('environment/');
   const isWeapon = url.startsWith('weapons/');
   const keepPbr = isWeapon && !hasFirstPersonPack(url);
@@ -360,7 +372,9 @@ export async function loadCocoraGltf(url) {
       ? toEnvironmentSkyMaterial(src)
       : isStructure
         ? toArchitecturalStructureMaterial(src)
-        : toToonMaterial(src);
+        : isContainerHd
+          ? toContainerHdMaterial(src)
+          : toToonMaterial(src);
     converted.set(src, o.material);
     // Las armas sin pack guardan el original con sus mapas (no se suben a la GPU hasta que el arma en mano los usa). Su
     // color lo comparten con el arma en mano: filtrado anisótropo de primera persona desde ya (three lo aplica al subirla)
@@ -469,7 +483,10 @@ export async function preloadCocoraModels(keys = Object.keys(COCORA_MODELS)) {
       const spec = COCORA_MODELS[key];
       try {
         const gltf = await loadCocoraGltf(spec.url);
-        _templates.set(key, normalizeTemplate(gltf.scene, spec));
+        // Con esqueleto (fauna): la copia se hace con sus huesos y lleva los clips (createCocoraModel)
+        let skinned = false;
+        gltf.scene.traverse((o) => { skinned ||= Boolean(o.isSkinnedMesh); });
+        _templates.set(key, { ...normalizeTemplate(gltf.scene, spec), skinned, animations: gltf.animations || [] });
       } catch (err) {
         console.warn(`[cocoraAssets] no se pudo cargar ${spec.url}:`, err?.message || err);
       }
@@ -514,8 +531,9 @@ function normalizeTemplate(scene, spec) {
 export function createCocoraModel(key) {
   const tpl = _templates.get(key);
   if (!tpl) return null;
-  const root = tpl.pivot.clone(true);
+  const root = tpl.skinned ? cloneSkinned(tpl.pivot) : tpl.pivot.clone(true);
   root.name = `cocora_${key}`;
+  if (tpl.skinned) root.userData.clips = tpl.animations;
   if (COCORA_MODELS[key].grip !== undefined) {
     const tip = new THREE.Object3D();
     tip.position.set(0, (tpl.box.min.y + tpl.box.max.y) * 0.5 + 0.02, tpl.box.max.z);

@@ -13,7 +13,7 @@ Reserven unas dos horas para las cinco primeras, otra hora y media para las de l
 - Un PC hace de servidor. Necesita Node y Rust instalados, y haber corrido `npm install` en la carpeta del juego.
 - Todos juegan **desde el navegador** (Chrome o Edge), no con la aplicación instalada.
 - No actualices el código (`git pull` ni ediciones) desde el paso 1 hasta terminar el paso 6: una grabación solo se repite bien con el mismo código, y los FPS se miden con el mismo que se jugó.
-- La sesión se juega con el código del 24-12-2026 o uno más nuevo (la unión con `main` y las grabaciones versión 5). Las grabaciones de antes no valen: guardaban menos datos y las armas eran otras. Al repetirlas sale `grabación de una versión anterior (v1): no se puede comparar`.
+- La sesión se juega con el código del 26-12-2026 o uno más nuevo (la segunda unión con `main` y las grabaciones versión 6). Las grabaciones de antes no valen: guardaban menos datos y las armas eran otras. Al repetirlas sale `grabación de una versión anterior (v1): no se puede comparar`.
 - Los comandos son de PowerShell y se corren en la carpeta del juego.
 
 ## 1. Compilar

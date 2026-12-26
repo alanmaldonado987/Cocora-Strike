@@ -20,7 +20,8 @@ const SOURCE_LABELS = {
   fall: 'Caída',
   drown: 'Ahogamiento',
   bear: 'Oso de Anteojos',
-  jaguar: 'Jaguar'
+  jaguar: 'Jaguar',
+  tapir: 'Danta de Páramo'
 };
 
 /** Nombre visible del arma o de la causa del daño. */

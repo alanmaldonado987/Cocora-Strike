@@ -6,12 +6,14 @@ use crate::balas::{balas_nuevas, Golpes, GolpesAAnimales, GolpesAMaquinas, Tiro}
 use crate::botin::Objeto;
 use crate::bots::NAV_PATHS_PER_TICK;
 use crate::codificador::Codificador;
+use crate::combate::Atacante;
 use crate::drones::Dron;
 use crate::equipos::{Partida, Tipo};
 use crate::explosivos::{Area, Proyectil};
 use crate::fauna::Animal;
 use crate::jugador::Jugador;
 use crate::malecon::EstadoMalecon;
+use crate::melee::Cuchilla;
 use crate::paquetes::Paquetes;
 use crate::plano::{Plano, Zona};
 use crate::puertas::EstadoPuerta;
@@ -187,6 +189,13 @@ pub struct Sala {
     /// `_bulletHits.animals`
     pub(crate) golpes_a_animales: GolpesAAnimales,
     pub(crate) golpes_a_vehiculos: GolpesAMaquinas,
+    /// `_meleeKnock`: quién da el remate en curso y con qué velocidad (m/s) empuja.
+    pub(crate) remate: Option<(Atacante, f64)>,
+    /// `thrownBlades` y `_nextBladeId`: las armas blancas en el aire.
+    pub filos: IndexMap<String, Cuchilla>,
+    pub(crate) siguiente_filo: u64,
+    /// `knocked`: los bots y muñecos que empujó un remate, y a qué velocidad van (x, z).
+    pub(crate) empujados: IndexMap<String, [f64; 2]>,
     pub vehiculos: IndexMap<String, Vehiculo>,
     /// `nextVehicleId`
     pub(crate) siguiente_vehiculo: u32,
@@ -298,6 +307,10 @@ impl Sala {
             golpes_a_drones: IndexMap::new(),
             golpes_a_animales: IndexMap::new(),
             golpes_a_vehiculos: IndexMap::new(),
+            remate: None,
+            filos: IndexMap::new(),
+            siguiente_filo: 0,
+            empujados: IndexMap::new(),
             vehiculos: IndexMap::new(),
             siguiente_vehiculo: 1,
             paquetes: Paquetes::default(),
@@ -366,6 +379,8 @@ impl Sala {
             "player_emote" => self.bailar(id, texto("id"), datos["seq"].as_f64()),
             "player_switch_weapon" => self.cambiar_arma(id, texto("weapon").unwrap_or("")),
             "player_shoot" => self.disparar(id, datos),
+            "player_melee_hands" => self.ir_a_punos(id, datos["hands"] == true),
+            "player_throw_melee" => self.lanzar_el_filo(id, datos),
             "player_select_throwable" => self.elegir_lanzable(id, texto("type").unwrap_or("")),
             "player_detonate" => self.apretar_detonador(id),
             "player_reload" => self.recargar(id),
@@ -419,6 +434,7 @@ impl Sala {
             "dev_spawn_vehicle" => {
                 self.pedir_carro(id, texto("type").unwrap_or(""), datos["ride"] == true);
             }
+            "dev_grant_drone" => self.pedir_dron(id, texto("type").unwrap_or("")),
             "dev_teleport" => self.teletransportar(id, datos["x"].as_f64(), datos["z"].as_f64()),
             _ => return Err(NoEntra(format!("el mensaje «{ev}»"))),
         }
@@ -479,6 +495,8 @@ impl Sala {
         self.avanzar_paquetes();
         self.avanzar_vehiculos();
         self.avanzar_explosivos();
+        self.avanzar_filos();
+        self.avanzar_empujados();
         self.avanzar_drones();
         self.avanzar_balas();
         // `tickTimeMs(now)`: la hora del programador de ticks, si no va muy corrida

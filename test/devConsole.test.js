@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseDevCommand } from '../client/js/ui/devConsole.js';
+import { parseDroneCommand } from '../client/js/ui/devVehicleWords.js';
 import { VEHICLE_TYPES } from '../shared/vehicles.js';
 
 test('consola: entiende helicóptero, carro y moto (con su tipo) y rechaza lo desconocido', () => {
@@ -29,4 +30,12 @@ test('consola: «subir» monta de una vez e «ir» lleva a un lugar del Gran Mal
   assert.ok(Math.abs((-x2 + z2) * Math.SQRT1_2 - -20) < 1e-6);
   assert.equal(parseTeleport('ir a ningun lado'), null);
   assert.equal(parseTeleport('helicoptero'), null);
+});
+
+test('consola: «dron», «dron halcon» y «dron atlas» piden el dron; otra cosa no', () => {
+  assert.equal(parseDroneCommand('dron'), 'halcon');
+  assert.equal(parseDroneCommand(' Dron Halcón '), 'halcon');
+  assert.equal(parseDroneCommand('dron atlas'), 'atlas');
+  assert.equal(parseDroneCommand('dron avion'), null);
+  assert.equal(parseDroneCommand('carro'), null);
 });

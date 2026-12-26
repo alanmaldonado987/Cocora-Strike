@@ -10,6 +10,8 @@
 
 import { test, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serverBinary } from '../../tools/rust/pruebaSocket.mjs';
@@ -36,7 +38,9 @@ function startServer() {
   const port = 3300 + Math.floor(Math.random() * 600);
   // Playwright fija FORCE_COLOR; si el entorno trae NO_COLOR, Node avisa por stderr y la prueba lo tomaría por
   // un error del servidor. Se quita solo NO_COLOR del proceso hijo.
-  const env = { ...process.env, PORT: String(port), HOST: '127.0.0.1' };
+  // Las cuentas de la prueba van a una carpeta temporal: datos/ es de los jugadores
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'cocora-e2e-'));
+  const env = { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, ACCOUNTS: '1' };
   delete env.NO_COLOR;
   const proc = spawn(serverBinary(), [], {
     cwd: ROOT,
@@ -47,7 +51,7 @@ function startServer() {
   proc.stdout.on('data', (d) => { log.stdout += d; });
   proc.stderr.on('data', (d) => { log.stderr += d; });
   proc.on('exit', (code) => { log.exitCode = code; });
-  return { proc, port, log };
+  return { proc, port, log, dataDir };
 }
 
 async function waitForHealth(port) {
@@ -213,7 +217,14 @@ test('LAN: 2 clientes + bots, 30 s de juego sin errores, sincronizados y dentro 
     await waitForHealth(server.port);
     clients.push(await openClient(browser, server.port, 'HostE2E'));
     clients.push(await openClient(browser, server.port, 'InvitadoE2E'));
+
+    // Cuentas: el servidor confirmó la de cada uno (sale el botón) y da un código de recuperación
+    for (const c of clients) await expect(c.page.locator('#lb-account-chip'), `${c.name}: sin cuenta`).toBeVisible();
     const [host] = clients;
+    await host.page.click('#lb-account-chip');
+    await host.page.click('#lb-account-new');
+    await expect(host.page.locator('#lb-account-code')).toHaveText(/^[A-Z0-9]{4}(-[A-Z0-9]{4}){3}$/);
+    await host.page.click('#lb-drawer-account .lb-drawer-close');
 
     // El anfitrión pone 2 bots en el panel de la sala y arranca con JUGAR en Battle Royale (ui/mainMenu.js). Con la
     // cantidad elegida el servidor pone esos bots justos (rust/cocora-sala/src/vestibulo.rs startGame), sin rellenar más
@@ -348,6 +359,12 @@ test('LAN: 2 clientes + bots, 30 s de juego sin errores, sincronizados y dentro 
     expect(stderr, 'stderr del servidor').toBe('');
   } finally {
     for (const c of clients) await c.context.close().catch(() => {});
-    server.proc.kill();
+    const { proc } = server;
+    if (proc.exitCode === null && proc.signalCode === null) {
+      const closed = new Promise((r) => { proc.once('exit', r); });
+      proc.kill();
+      await closed; // con la base abierta, Windows no deja borrar la carpeta
+    }
+    rmSync(server.dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });

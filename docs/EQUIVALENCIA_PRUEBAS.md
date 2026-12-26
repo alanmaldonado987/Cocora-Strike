@@ -1455,3 +1455,16 @@ Unas 190 ramas de `cocora-sala` no las recorre ninguna partida ni prueba de Rust
 | zona cerrándose: línea al borde de donde va a quedar, no de donde está ahora | sigue |
 | zona en espera: solo si está fuera de ella; sin zona, nada | sigue |
 | el servidor manda el centro final mientras se cierra, y la línea acaba justo en el borde definitivo | partidas |
+
+## Unión con `main` del 26-12-2026
+
+`main` trajo pruebas que corrían su servidor de Node. Quedaron así:
+
+| Prueba de `main` | Hoy |
+| --- | --- |
+| `melee` (las de la sala) | `rust/cocora-sala/src/pruebas/melee.rs`; las de `shared/` siguen en `test/melee.test.js` |
+| `vidaCercana` (las de la sala) | `pruebas/cerca.rs`; las del códec siguen en `test/vidaCercana.test.js` |
+| `faunaReacciones` | `pruebas/fauna.rs` |
+| `drones`, `resurgence` | `pruebas/drones.rs` y las partidas congeladas |
+| `cuentas` | `rust/cocora-server/src/{cuentas,con_cuenta,limpieza}.rs`, y con conexiones de verdad en `test/cuentas.test.js` |
+| `codigoViejo` | `rust/cocora-server/src/vigia.rs` |

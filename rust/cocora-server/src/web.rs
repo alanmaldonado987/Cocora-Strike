@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 use socketioxide::layer::SocketIoLayer;
 use std::collections::HashMap;
 use std::net::IpAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -30,11 +31,17 @@ const MINUTO: Duration = Duration::from_secs(60);
 
 type Recientes = Arc<Mutex<HashMap<IpAddr, (Instant, u32)>>>;
 
+/// Lo mismo que recibe cada cliente en `network_info`.
+pub struct Codigo {
+    pub red: Value,
+    /// `shared/` cambió en el disco (`vigia`).
+    pub viejo: Arc<AtomicBool>,
+}
+
 #[derive(Clone)]
 struct Estado {
     sala: Sender<Orden>,
-    /// Lo mismo que recibe cada cliente en `network_info`.
-    red: Arc<Value>,
+    codigo: Arc<Codigo>,
     recientes: Recientes,
     registro: Arc<Registro>,
     proxy: Proxy,
@@ -44,7 +51,7 @@ struct Estado {
 pub fn rutas(
     archivos: Archivos,
     sala: Sender<Orden>,
-    red: Value,
+    codigo: Codigo,
     registro: Arc<Registro>,
     proxy: Proxy,
     admin: Router,
@@ -53,7 +60,7 @@ pub fn rutas(
     let archivos = any(archivos::servir).with_state(Arc::new(archivos));
     let estado = Estado {
         sala,
-        red: Arc::new(red),
+        codigo: Arc::new(codigo),
         recientes: Recientes::default(),
         registro,
         proxy,
@@ -90,9 +97,11 @@ async fn salud(
     RawQuery(consulta): RawQuery,
 ) -> Result<Json<Value>, StatusCode> {
     let s = preguntar(&e.sala).await?;
+    let Codigo { red, viejo } = &*e.codigo;
     let mut cuerpo = json!({
         "status": "ok", "phase": s["phase"], "players": s["players"], "botDifficulty": s["botDifficulty"],
-        "lanUrls": e.red["lanUrls"], "publicUrl": e.red["publicUrl"], "buildId": e.red["buildId"],
+        "lanUrls": red["lanUrls"], "publicUrl": red["publicUrl"], "buildId": red["buildId"],
+        "staleCode": viejo.load(Ordering::Relaxed),
     });
     if consulta.is_some_and(|c| c.starts_with("perf")) {
         cuerpo["perf"] = json!({ "tick": s["tick"] });

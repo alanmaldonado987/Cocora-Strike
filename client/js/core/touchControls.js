@@ -42,7 +42,10 @@ import {
   QUICK_CHAT,
   sprintLockState,
   scopeBand,
-  resetSensitivity
+  resetSensitivity,
+  guideFinished,
+  buttonSize,
+  healChoice
 } from './touchLogic.js';
 import { SIGHTS } from '/shared/sights.js';
 import { haptic, canVibrate } from './mobile.js';
@@ -78,6 +81,9 @@ const NO_AUTOFIRE = new Set(['throwable', 'rocket_launcher', 'javelin']);
 const NO_AIM_FIRE = new Set(['throwable', 'javelin']);
 const AIM_FIRE_MODES = new Set(['foot', 'passengerArmed']);
 
+/** La guía de la primera partida ya se vio en este navegador. */
+const GUIDE_KEY = 'cocora.touchGuia.v1';
+
 const KEY_CODES = Object.freeze({ [KEY_BIT.W]: 'forward', [KEY_BIT.S]: 'back', [KEY_BIT.A]: 'left', [KEY_BIT.D]: 'right' });
 
 /**
@@ -112,7 +118,7 @@ export function createTouchControls(deps) {
 
   const buttons = TOUCH_BUTTONS.map((def) => {
     const el = document.createElement('div');
-    el.className = `tc-btn tc-off${def.pill ? ' tc-pill' : ''}${FIRE_IDS.has(def.id) ? ' tc-fire' : ''}`;
+    el.className = `tc-btn tc-off${def.pill ? ' tc-pill' : ''}${def.plate ? ' tc-plate' : ''}${FIRE_IDS.has(def.id) ? ' tc-fire' : ''}`;
     el.dataset.btn = def.id;
     el.innerHTML = `${iconSvg(def.icon, 'tc-ico')}<span class="tc-lbl">${def.label}</span><span class="tc-badge"></span>`;
     root.appendChild(el);
@@ -151,6 +157,14 @@ export function createTouchControls(deps) {
   const fireBtn = byId.get('fire');
   const fireLBtn = byId.get('fireL');
   const vAimBtn = byId.get('vAim');
+  const dLockBtn = byId.get('dLock');
+  // Guía de la primera partida: qué hace cada mitad de la pantalla (y, con tc-guide-on, el nombre bajo cada botón).
+  // No recibe toques: se juega a través de ella
+  const guideEl = document.createElement('div');
+  guideEl.className = 'tc-guide';
+  guideEl.innerHTML = `<div class="tc-guide-l">${iconSvg('move')}<strong>Muévete</strong><span>Apoya aquí el pulgar · hasta el borde, corres</span></div>
+    <div class="tc-guide-r">${iconSvg('hand')}<strong>Mira</strong><span>Desliza aquí o sobre el botón rojo</span></div>`;
+  root.appendChild(guideEl);
   /** Botones que además miran al arrastrarlos (disparo a pie y del conductor o piloto) y los de disparo. */
   const lookBtns = buttons.filter((b) => b.def.look);
   document.body.append(zone, root);
@@ -181,6 +195,7 @@ export function createTouchControls(deps) {
   let autoFiring = false;
   let editor = null;
   let layoutDirty = true;
+  const guide = { on: false, checked: false, since: 0, moved: false, looked: false };
   const slot = { id: -1, x: 0, y: 0, timer: 0, held: false, target: /** @type {Element | null} */ (null) };
 
   // ---------------------------------------------------------------- teclas simuladas
@@ -426,6 +441,11 @@ export function createTouchControls(deps) {
     if (id === 'pause') deps.openPause();
     else if (id === 'chat') qchat.classList.toggle('hidden');
     else if (id === 'emote') deps.openEmotes();
+    else if (id === 'heal') {
+      // Lo mismo que las teclas de venda y botiquín: la que toque según la vida que falta
+      const kind = healChoice({ hp: player.hp, maxHp: player.maxHp || 100, medkits: player.medkits, bandages: player.bandages });
+      if (kind) keyTap(codeOf(kind));
+    }
     else if (id === 'droneExit') keyTap(codeOf(dc?.controlType === 'halcon' ? 'droneHalcon' : 'droneAtlas'));
     else if (id === 'droneWeapon' && dc) {
       const i = HALCON_WEAPON_IDS.indexOf(dc.weapon);
@@ -697,6 +717,7 @@ export function createTouchControls(deps) {
   // ---------------------------------------------------------------- disposición
   const _b = { h: 'r', v: 'b', x: 0, y: 0, d: 0, s: 1, o: 1, hidden: false };
   const _p = { cx: 0, cy: 0, d: 0 };
+  const _size = { w: 0, h: 0 };
   function relayout() {
     const r = root.getBoundingClientRect();
     rootLeft = r.left;
@@ -710,8 +731,7 @@ export function createTouchControls(deps) {
       placeButton(_b, width, height, layout.scale, _p);
       b.userHidden = _b.hidden;
       const d = _p.d;
-      const w = b.def.pill ? d * 2.5 : d;
-      const h = b.def.pill ? d * 0.82 : d;
+      const { w, h } = buttonSize(b.def, d, _size);
       const st = b.el.style;
       st.width = `${Math.round(w)}px`;
       st.height = `${Math.round(h)}px`;
@@ -730,6 +750,7 @@ export function createTouchControls(deps) {
     joyLock.style.left = `${Math.round(joyRadius - lockD / 2)}px`;
     joy.style.opacity = String(Math.min(1, layout.opacity + 0.1));
     if (joyState.id === -1 && !joyState.locked) placeJoy(joyRestX, joyRestY);
+    root.classList.toggle('tc-labels', Boolean(layout.labels));
     layoutDirty = false;
     lastMode = '';
   }
@@ -741,6 +762,8 @@ export function createTouchControls(deps) {
   let lastMode = '';
   let lastNeed = -1;
   let lastAim = false;
+  let lastDLock = false;
+  let lastCombat = false;
   let lastInteract = '';
   let gyroOn = false;
 
@@ -777,6 +800,11 @@ export function createTouchControls(deps) {
     if (vt && vt.seats?.length > 1) n |= NEED.seats;
     if (sit.state === PLAYER_STATE.GROUND && player.canEmote?.(false)) n |= NEED.emote;
     if (sit.state === PLAYER_STATE.GROUND && player.viewMode === 'third') n |= NEED.thirdPerson;
+    // Recargar: solo cuando al cargador le faltan balas (sin el dato del arma, a la vista)
+    const spec = WEAPONS[player.equipped];
+    const inHand = player.weapons?.[player.equipped];
+    if (spec && spec.magSize > 0 && !(inHand && inHand.mag >= spec.magSize)) n |= NEED.reload;
+    if ((player.medkits > 0 || player.bandages > 0) && player.hp < (player.maxHp || 100)) n |= NEED.heal;
     return n;
   }
 
@@ -800,6 +828,7 @@ export function createTouchControls(deps) {
   function updateBadges() {
     setBadge('medkit', player.medkits || 0);
     setBadge('bandage', player.bandages || 0);
+    setBadge('heal', (player.medkits || 0) + (player.bandages || 0));
     setBadge('grenade', player.throwableCount?.() ?? 0);
     const it = need & NEED.interact ? hud.getInteractable?.() : null;
     const text = it?.promptText ? String(it.promptText).replace(/^\s*\[[^\]]*\]\s*/, '') : need & NEED.interact ? 'Revivir' : 'Usar';
@@ -858,8 +887,20 @@ export function createTouchControls(deps) {
     if (player.aimingZoom !== lastAim) {
       lastAim = player.aimingZoom;
       adsBtn.el.classList.toggle('tc-on', lastAim);
-      vAimBtn.el.classList.toggle('tc-on', lastAim);
+      vAimBtn?.el.classList.toggle('tc-on', lastAim); // (el botón se fue con los vehículos armados: sin él, esto lanzaba un error al apuntar)
     }
+    const dLock = mode === 'droneHalcon' && Boolean(deps.droneControl?.locked);
+    if (dLock !== lastDLock) {
+      lastDLock = dLock;
+      dLockBtn.el.classList.toggle('tc-on', dLock);
+    }
+    // Disparando: lo que no es disparar, apuntar, saltar o agacharse se atenúa para ver el juego (mobile.css)
+    const combat = fireBtn.pointerId !== -1 || fireLBtn.pointerId !== -1 || autoFiring;
+    if (combat !== lastCombat) {
+      lastCombat = combat;
+      root.classList.toggle('tc-combat', combat);
+    }
+    updateGuide();
     updateBadges();
     updateSlots();
     updateWeaponHint();
@@ -871,6 +912,57 @@ export function createTouchControls(deps) {
     updateAutoFire();
     aimFire.update(performance.now());
     updateGyro();
+  }
+
+  // ---------------------------------------------------------------- guía de la primera partida
+  function guideSeen() {
+    try {
+      return !storage || Boolean(storage.getItem(GUIDE_KEY));
+    } catch {
+      return true;
+    }
+  }
+  function setGuide(on) {
+    guide.on = on;
+    guide.since = performance.now();
+    guide.moved = false;
+    guide.looked = false;
+    root.classList.toggle('tc-guide-on', on);
+    guideEl.classList.remove('tc-guide-moved', 'tc-guide-looked');
+  }
+  /** Sale la primera vez que se está a pie y se va sola (guideFinished); no vuelve hasta pedirla en Ajustes → Táctil. */
+  function updateGuide() {
+    if (!guide.on) {
+      if (guide.checked || mode !== 'foot') return;
+      guide.checked = true;
+      if (!guideSeen()) setGuide(true);
+      return;
+    }
+    if (!guide.moved && joyState.mag > 0) {
+      guide.moved = true;
+      guideEl.classList.add('tc-guide-moved');
+    }
+    if (!guide.looked && (look.id !== -1 || fireBtn.pointerId !== -1)) {
+      guide.looked = true;
+      guideEl.classList.add('tc-guide-looked');
+    }
+    if (!guideFinished({ elapsedMs: performance.now() - guide.since, moved: guide.moved, looked: guide.looked })) return;
+    setGuide(false);
+    try {
+      storage?.setItem(GUIDE_KEY, '1');
+    } catch {
+      /* sin almacenamiento: saldrá otra vez */
+    }
+  }
+  /** Ajustes → Táctil: la guía vuelve a salir en cuanto se esté a pie. */
+  function replayGuide() {
+    setGuide(false);
+    guide.checked = false;
+    try {
+      storage?.removeItem(GUIDE_KEY);
+    } catch {
+      /* sin almacenamiento */
+    }
   }
 
   // ---------------------------------------------------------------- disparo automático (opcional)
@@ -964,6 +1056,9 @@ export function createTouchControls(deps) {
     const sub = ' set-sub';
     pane.innerHTML = `
       <button type="button" class="spec-btn spec-btn-primary tc-open-editor">${iconSvg('move')} Editar disposición de los botones</button>
+      <label class="set-row"><span>Mostrar el nombre de cada botón</span>
+        <input type="checkbox" data-t="labels"></label>
+      <button type="button" class="spec-btn tc-show-guide">${iconSvg('hand')} Ver otra vez la guía de controles</button>
       <h3 class="tc-set-h">Cámara (aparte del ratón)</h3>
       ${sensRow('lookSens', 'Sensibilidad de la cámara')}
       <label class="set-row${sub}"><span>Aceleración de la cámara (deslizar rápido gira más; 0 = no)</span>
@@ -1097,6 +1192,10 @@ export function createTouchControls(deps) {
       sync();
     });
     pane.querySelector('.tc-open-editor').addEventListener('click', () => openEditor());
+    pane.querySelector('.tc-show-guide').addEventListener('click', (e) => {
+      replayGuide();
+      /** @type {HTMLElement} */ (e.currentTarget).lastChild.textContent = ' La guía saldrá al volver a la partida';
+    });
     sync();
     tab?.addEventListener('click', sync);
   }

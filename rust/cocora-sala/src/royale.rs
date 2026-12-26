@@ -295,6 +295,7 @@ impl Jugador {
         if let Some(skins) = self.skins_elegidas.as_ref().filter(|_| !self.es_bot) {
             l.weapon_skins = skins.clone();
         }
+        self.recuperar_el_filo();
         if practica {
             self.dar_arsenal();
         }

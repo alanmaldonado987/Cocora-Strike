@@ -86,6 +86,13 @@ impl Partida {
         }
     }
 
+    /// `bases.center`
+    pub(crate) fn centro(&self) -> [f64; 2] {
+        let [a, b] = self.bases;
+        let medio = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+        self.rondas().map_or(medio, |r| r.centro)
+    }
+
     pub(crate) fn bases_json(&self) -> Value {
         let base = |b: Bando| {
             let [x, z] = self.bases[b as usize];
@@ -305,6 +312,7 @@ impl Sala {
         if let Some(skins) = &p.skins_elegidas {
             p.lleva.weapon_skins = skins.clone();
         }
+        p.recuperar_el_filo();
         self.repartir_armas(i);
     }
 

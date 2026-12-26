@@ -15,12 +15,13 @@ use cocora_proto::columnas_datos::{CAMPOS_CALIENTES, CAMPOS_FRIOS, CAMPOS_PRIVAD
 use cocora_proto::escribir::Celda;
 use cocora_rules::colocados::{empacar_colocado, Colocado, Dato};
 use cocora_rules::datos::RANURAS_ARMAS;
-use cocora_rules::equipos::Bando;
+use cocora_rules::equipos::{son_aliados, Bando};
+use cocora_rules::proteccion::SHIELD_MAX;
 use cocora_sim::cobertura::empacar_cobertura;
 use serde_json::{json, Map, Value};
 
 /// Los campos de `serializePlayers`, en su orden. A los muñecos de la Práctica, `entero` les suma `isDummy`.
-const CAMPOS_JUGADOR: [&str; 48] = [
+const CAMPOS_JUGADOR: [&str; 45] = [
     "id",
     "name",
     "isBot",
@@ -29,9 +30,7 @@ const CAMPOS_JUGADOR: [&str; 48] = [
     "seatIndex",
     "cabinProgress",
     "alive",
-    "hp",
     "maxHp",
-    "armor",
     "shield",
     "kills",
     "state",
@@ -51,7 +50,6 @@ const CAMPOS_JUGADOR: [&str; 48] = [
     "isCrouching",
     "jumpAltitude",
     "equipped",
-    "mag",
     "isSwimming",
     "breath",
     "isHealing",
@@ -70,6 +68,9 @@ const CAMPOS_JUGADOR: [&str; 48] = [
     "ads",
     "cover",
 ];
+
+/// `NEAR_STATE_RADIUS`: hasta dónde (m) se conoce la vida y el cargador de un rival.
+const DE_CERCA_M: f64 = 40.0;
 
 /// `packFields`: un sí o no viaja como 1 o 0.
 fn como_numero(v: Value) -> Value {
@@ -119,10 +120,9 @@ impl Jugador {
             "emote" => json!(self.baile()),
             "colorIdx" => json!(self.color),
             "alive" => json!(self.vivo),
-            "hp" => json!(self.hp),
             "maxHp" => json!(self.hp_max),
-            "armor" => json!(self.blindaje),
-            "shield" => json!(l.shield),
+            // A toda la sala, solo si lleva: lo que le queda va en `near_state`
+            "shield" => json!(if l.shield > 0.0 { SHIELD_MAX } else { 0.0 }),
             "kills" => json!(self.bajas),
             "state" => json!(c.state),
             "x" => q(c.x, 3),
@@ -142,7 +142,6 @@ impl Jugador {
             "isSwimming" => json!(c.is_swimming),
             "jumpAltitude" => q(self.altura_de_salto, 1),
             "equipped" => json!(l.equipped),
-            "mag" => json!(l.armas.get(l.equipped).map_or(0.0, |r| r.mag)),
             "breath" => json!(js::round(self.aliento)),
             "isHealing" => json!(self.cura_hasta > ahora),
             "healingItem" => json!(self.cura.filter(|_| self.cura_hasta > ahora)),
@@ -234,24 +233,91 @@ impl Jugador {
 }
 
 impl Sala {
-    /// `sendSelfStates({ force })`: a cada persona, lo que solo le importa a ella, si cambió.
+    /// `sendSelfStates({ force })`: a cada persona, lo que solo le importa a ella y la vida de quien ve de cerca, si
+    /// cambió.
     pub(crate) fn mandar_lo_privado(&mut self, a_todos: bool) {
         self.sincronizar_principales();
-        let mut salen = Vec::new();
-        for p in self.jugadores.values_mut() {
-            if p.es_bot || p.mirando {
+        for i in 0..self.jugadores.len() {
+            if self.jugadores[i].es_bot {
                 continue;
             }
-            let ahora = p.lo_privado();
-            let igual = p.privado.as_ref().is_some_and(|v| mismo_json(v, &ahora));
-            if a_todos || !igual {
-                p.privado = Some(ahora.clone());
-                salen.push((p.id.clone(), ahora));
+            let cerca = self.a_quien_ve_de_cerca(i);
+            let p = &mut self.jugadores[i];
+            let id = p.id.clone();
+            let cambio = |antes: &mut Option<Value>, ahora: Value| {
+                let igual = antes.as_ref().is_some_and(|v| mismo_json(v, &ahora));
+                (a_todos || !igual).then(|| antes.insert(ahora).clone())
+            };
+            let suyo = (!p.mirando).then(|| p.lo_privado());
+            let suyo = suyo.and_then(|v| cambio(&mut p.privado, v));
+            let cerca = cambio(&mut p.cerca, cerca);
+            if let Some(datos) = suyo {
+                self.emitir_a(&id, "self_state", datos);
+            }
+            if let Some(datos) = cerca {
+                self.emitir_a(&id, "near_state", datos);
             }
         }
-        for (id, datos) in salen {
-            self.emitir_a(&id, "self_state", datos);
+    }
+
+    /// `seesVitals(viewer, target)`: ¿conoce la vida y el cargador de `otro`? De sí mismo, de su bando y de quien tiene
+    /// cerca (de su cuerpo o del dron que maneja); muerto u observando, de todos.
+    fn conoce_la_vida(&self, quien: &Jugador, otro: &Jugador) -> bool {
+        if quien.id == otro.id || !quien.en_juego() || son_aliados(quien.ficha(), otro.ficha()) {
+            return true;
         }
+        let c = &otro.cuerpo;
+        let cerca = |[x, y, z]: [f64; 3]| {
+            let (dx, dy, dz) = (x - c.x, y - c.y, z - c.z);
+            dx * dx + dy * dy + dz * dz <= DE_CERCA_M * DE_CERCA_M
+        };
+        let dron = { quien.dron.as_ref() }.and_then(|d| self.drones.get(d));
+        cerca([quien.cuerpo.x, quien.cuerpo.y, quien.cuerpo.z])
+            || dron.is_some_and(|d| cerca(d.vuelo.pos))
+    }
+
+    /// `nearStateOf(viewer)`: `{ id: [hp, mag, armor, shield] }`
+    fn a_quien_ve_de_cerca(&self, i: usize) -> Value {
+        let quien = &self.jugadores[i];
+        let se_cuenta = |p: &&Jugador| {
+            !p.mirando && (p.vivo || p.id == quien.id) && self.conoce_la_vida(quien, p)
+        };
+        let fila = |p: &Jugador| {
+            let l = &p.lleva;
+            let mag = l.armas.get(l.equipped).map_or(0.0, |r| r.mag);
+            (p.id.clone(), json!([p.hp, mag, p.blindaje, l.shield]))
+        };
+        let gente = self.jugadores.values().filter(se_cuenta);
+        Value::Object(gente.map(fila).collect())
+    }
+
+    /// `emitHidingVitals(event, payload, target, fields, also)`: a quien no conoce la vida de `de` le llega sin ella.
+    /// `tambien`: quien le pegó sí la recibe.
+    pub(crate) fn emitir_sin_la_vida(
+        &mut self,
+        nombre: &'static str,
+        datos: Value,
+        de: usize,
+        tambien: Option<&str>,
+    ) {
+        let otro = &self.jugadores[de];
+        let gente = self.jugadores.values();
+        let ciegos = gente.filter(|p| {
+            !p.es_bot && Some(p.id.as_str()) != tambien && !self.conoce_la_vida(p, otro)
+        });
+        let ciegos: Vec<String> = ciegos.map(|p| p.id.clone()).collect();
+        if ciegos.is_empty() {
+            self.emitir(nombre, datos);
+            return;
+        }
+        let mut sin = datos.clone();
+        if let Value::Object(m) = &mut sin {
+            for k in ["hp", "hpBefore", "armor", "shield"] {
+                m.remove(k);
+            }
+        }
+        self.emitir_para(Para::Menos(ciegos.clone()), nombre, datos);
+        self.emitir_para(Para::Estos(ciegos), nombre, sin);
     }
 
     /// `serializePlayers()`

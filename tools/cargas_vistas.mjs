@@ -10,8 +10,8 @@ const malecon = (p, t, fov) => v(p, t, fov, { rotated: true, base: 0 });
 export const VISTAS = {
   cocora: {
     filtro: 'brightness(1.12) saturate(1.08)',
-    columna: v([21, 9, -42], [4, -1, -90], 62),
-    columnaMovil: v([56, 8, 80], [56, 20, 6], 70),
+    columna: v([-40, 9, -48], [-62, 5, -66], 66),
+    columnaMovil: v([-40, 9, -48], [-62, 5, -66], 66),
     fotos: [
       v([14, 7, -60], [2, 6, -92], 45), // letrero COCORA
       v([20, 14, -40], [56, 12, 6], 60), // árbol de Navidad
@@ -26,8 +26,8 @@ export const VISTAS = {
     ]
   },
   malecon_rio: {
-    columna: malecon([-215, 6, -8], [-236, 20, -46], 75),
-    columnaMovil: malecon([-216, 12, 36], [-235, 22, -45], 70),
+    columna: malecon([690, 14, 6], [736, 16, -22], 70),
+    columnaMovil: malecon([690, 14, 6], [736, 16, -22], 70),
     fotos: [
       malecon([-200, 14, 0], [-240, 18, -50], 60), // Luna del Río
       malecon([-300, 30, -90], [-220, 10, -45], 60), // la Luna desde el río
@@ -43,8 +43,8 @@ export const VISTAS = {
   },
   pueblo_atomico: {
     filtro: 'brightness(1.06)',
-    columna: v([0, 4, 28], [0, 5, -10], 70),
-    columnaMovil: v([0, 4, 30], [0, 6, -10], 70),
+    columna: v([62, 3, 0], [0, 6, -6], 70),
+    columnaMovil: v([62, 3, 0], [0, 6, -6], 70),
     fotos: [
       v([0, 14, -62], [0, 2, 0], 60),
       v([-42, 9, -34], [0, 2, -8], 60),
@@ -60,8 +60,8 @@ export const VISTAS = {
   },
   carguero: {
     filtro: 'brightness(1.14) saturate(1.06)',
-    columna: barco([24, 12, -40], [0, 8, 0], 65),
-    columnaMovil: barco([1, 8, -55], [0, 8, 0], 65),
+    columna: barco([-42, 12, 20], [0, 6, 6], 70),
+    columnaMovil: barco([-42, 12, 20], [0, 6, 6], 70),
     fotos: [
       barco([46, 14, -52], [0, 4, 0], 50),
       barco([10, 9, -56], [-6, 3, -10], 60),

@@ -27,6 +27,8 @@ if-addrs = "0.16"
 memory-stats = "1"
 percent-encoding = "2.3"
 regex = "1"
+# Las cuentas de los jugadores. bundled: SQLite se compila aquí, no hace falta tenerlo instalado
+rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 # float_roundtrip: sin él, algunos decimales del navegador se leen con el último bit cambiado y el movimiento ya no da igual.
 # Vale también para el lector de mensajes de socketioxide, que usa este mismo serde_json. preserve_order: los datos de un aviso

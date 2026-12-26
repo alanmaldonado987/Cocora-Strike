@@ -356,6 +356,11 @@ pub fn ruta_montana(c: &Montana, n: usize) -> Vec<[f64; 3]> {
         .collect()
 }
 
+/// `southCoasterSupports(c)`: las columnas de una montaña rusa, las mismas del dibujo y del choque.
+pub fn columnas_montana(c: &Montana) -> Vec<[f64; 3]> {
+    ruta_montana(c, 30)
+}
+
 /// Un poste del lado ciudad `{ x, z, half, top }` con `walkable` y `tag` solo si los lleva.
 #[derive(Debug, Clone, Copy)]
 pub struct PosteCiudad {
@@ -581,7 +586,7 @@ pub fn colisiones_ciudad(perfil: &[[f64; 2]]) -> PiezasCiudad {
         linea(perfil, ps, a, b, 0.1, 1.8, 0.6, None, fence);
     }
     for m in montanas() {
-        for [cx, off, y] in ruta_montana(&m, 48) {
+        for [cx, off, y] in columnas_montana(&m) {
             let (x, z) = p(cx, off);
             out.cylinders.push(Cilindro {
                 x,

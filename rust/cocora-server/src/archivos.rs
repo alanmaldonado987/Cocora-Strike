@@ -287,8 +287,13 @@ fn codigo_de(carpeta: &Path, salen: &mut Vec<PathBuf>) {
 /// `computeBuildId(rootDir)`: un resumen del código que reciben los navegadores. Si cambia, la página abierta se recarga al
 /// reconectarse; tiene que ser el mismo que da Node, para que pasar de un servidor al otro no recargue a nadie.
 pub fn version_del_codigo(raiz: &Path) -> io::Result<String> {
+    resumen_de(raiz, &["client", "shared"])
+}
+
+/// El resumen del código de esas carpetas de `raiz`.
+pub fn resumen_de(raiz: &Path, carpetas: &[&str]) -> io::Result<String> {
     let mut archivos = Vec::new();
-    for carpeta in ["client", "shared"] {
+    for carpeta in carpetas {
         codigo_de(&raiz.join(carpeta), &mut archivos);
     }
     // Como texto y no como rutas (que se comparan carpeta a carpeta): el orden de `files.sort()`

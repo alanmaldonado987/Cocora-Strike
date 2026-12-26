@@ -147,6 +147,8 @@ Se leen al arrancar, del sistema o de un archivo `.env` en la raíz (las del sis
 | `COCORA_CANAL` | `0` | `1` manda el estado del mundo por UDP, en el mismo número de puerto. Si el cortafuegos no lo deja pasar, o con `TRUST_PROXY=1`, se juega por WebSocket |
 | `COCORA_GRABAR` | `0` | `1` graba las partidas en `recordings/` (o en `COCORA_GRABAR_DIR`) |
 | `ERROR_LOG_DIR` | `logs` | Carpeta del registro de errores |
+| `ACCOUNTS` | `1` | `0` apaga las cuentas: las estadísticas quedan solo en cada navegador |
+| `DATA_DIR` | `datos` | Carpeta de `cuentas.db`, el progreso de los jugadores. No va a git; haz copia de ella |
 
 #### Administración web (`/admin/`)
 

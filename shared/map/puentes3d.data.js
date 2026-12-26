@@ -12,17 +12,14 @@ export const PUENTES_3D = Object.freeze({
     "dims": [
       20.063,
       7,
-      2.5
+      4.8
     ],
     "deck": {
-      "half": 9.969,
-      "endY": 2.9,
-      "width": 2.2,
+      "half": 8.469,
+      "endY": 3.6,
+      "width": 4.5,
       "step": 0.5,
       "profile": [
-        2.8,
-        3,
-        3.2,
         3.6,
         3.6,
         3.6,
@@ -56,10 +53,7 @@ export const PUENTES_3D = Object.freeze({
         3.6,
         3.6,
         3.6,
-        3.6,
-        3.6,
-        3.4,
-        3
+        3.6
       ]
     }
   },
@@ -68,12 +62,12 @@ export const PUENTES_3D = Object.freeze({
     "dims": [
       17.156,
       4.73,
-      6.856
+      9.436
     ],
     "deck": {
       "half": 6.328,
       "endY": 0.349,
-      "width": 1.7,
+      "width": 4.28,
       "step": 0.5,
       "profile": [
         0.349,

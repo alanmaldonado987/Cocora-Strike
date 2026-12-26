@@ -22,6 +22,7 @@ use crate::mapa::MapaFisico;
 use crate::rueda::paso_pasajero_rueda;
 use crate::salto::obstaculo_saltable;
 use crate::vehiculo::{paso_vehiculo, tipo_vehiculo, EstadoVehiculo, EventosVehiculo};
+use cocora_map::deslizar::sube_como_escalon;
 use cocora_map::espacial::Forma;
 use cocora_map::huella::Valor;
 use cocora_math::js;
@@ -1089,6 +1090,42 @@ fn paso_nucleo(
     }
 }
 
+/// `queryLandingStepY(map, wx, wy, wz, radius)`: apoyo para aterrizar del paracaídas. La cima más alta que toca la huella
+/// de los pies entre lo que el choque horizontal deja pasar como escalón (`sube_como_escalon`); −∞ si no hay nada.
+fn escalon_al_aterrizar(m: &mut dyn MapaFisico, wx: f64, wy: f64, wz: f64, radius: f64) -> f64 {
+    let mut mejor = f64::NEG_INFINITY;
+    let idx = m.colisiones();
+    for id in idx.cerca(wx, wz, radius + 0.35, radius + 0.35) {
+        let c = idx.colisionador(id);
+        if !c.enabled || c.max_y() <= mejor || !sube_como_escalon(c, wy) {
+            continue;
+        }
+        let toca = match c.forma {
+            Forma::Caja {
+                min_x,
+                max_x,
+                min_z,
+                max_z,
+                ..
+            } => {
+                let dx = wx - js::max(min_x, js::min(max_x, wx));
+                let dz = wz - js::max(min_z, js::min(max_z, wz));
+                dx * dx + dz * dz < radius * radius
+            }
+            Forma::Cilindro { x, z, r, .. } => {
+                let dx = wx - x;
+                let dz = wz - z;
+                let suma = r + radius;
+                dx * dx + dz * dz < suma * suma
+            }
+        };
+        if toca {
+            mejor = c.max_y();
+        }
+    }
+    mejor
+}
+
 /// La caída libre y el paracaídas (la rama 1 de `stepPlayerCore`).
 #[allow(clippy::too_many_arguments)]
 fn paso_aire(
@@ -1227,7 +1264,8 @@ fn paso_aire(
         e.y
     };
 
-    let updated_floor_y = m.piso_bajo(e.x, e.y + 0.7, e.z);
+    let piso = m.piso_bajo(e.x, e.y + 0.7, e.z);
+    let updated_floor_y = js::max(piso, escalon_al_aterrizar(m, e.x, e.y, e.z, PLAYER_RADIUS));
     let splash_water_depth = profundidad_agua(m, e.x, e.z);
     if splash_water_depth > swim_config::SWIM_DEPTH && e.y <= nivel_agua(m) + 0.2 {
         let float_y = altura_flote(m, e.x, e.z);

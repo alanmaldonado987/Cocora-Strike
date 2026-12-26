@@ -47,7 +47,7 @@ test('servidor: guardar y leer el archivo', () => {
 
 test('servidor: variables de entorno para cocora-server', () => {
   const data = path.join('datos', 'del programa');
-  const folders = { ERROR_LOG_DIR: path.join(data, 'logs'), COCORA_GRABAR_DIR: path.join(data, 'recordings') };
+  const folders = { ERROR_LOG_DIR: path.join(data, 'logs'), COCORA_GRABAR_DIR: path.join(data, 'recordings'), DATA_DIR: data };
   assert.deepEqual(serverEnv(sanitizeServerSettings({}), data), {
     PORT: '3000',
     HOST: '0.0.0.0',

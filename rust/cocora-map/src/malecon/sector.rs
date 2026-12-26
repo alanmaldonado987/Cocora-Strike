@@ -81,35 +81,71 @@ const LOSA_PABELLON_BASE: f64 = 0.1;
 const LOSA_PABELLON_TOPE: f64 = 0.5;
 /// `CORRIDOR_ROT_Y`.
 const GIRO_CORREDOR: f64 = -std::f64::consts::PI / 4.0;
-/// `DESTRUCTIBLE_MIN_CX`: el único destructible con las cajas recortadas y su cx mínimo.
-const DESTRUCTIBLE_CX_MINIMO: (&str, f64) = ("north:destructible_restaurant_01", 59.2);
-/// `TRIM_STRIP`.
-const FRANJA_RECORTE: f64 = 0.3;
+/// `DESTRUCTIBLE_FOOTPRINTS` (no se exporta): huella real de las estructuras giradas 45° en el marco del sector,
+/// `[cx0, cx1, cz0, cz1]`, alto y, si va en alto, desde dónde.
+#[rustfmt::skip]
+const HUELLAS: [(&str, [f64; 4], f64, Option<f64>); 22] = [
+    ("central:destructible_commercial_03", [-55.0, -37.0, 60.96, 70.96], 4.4, None),
+    ("central:destructible_commercial_04", [-33.0, -19.0, 60.96, 70.96], 4.4, None),
+    ("central:destructible_commercial_05", [9.0, 31.0, 60.46, 71.46], 4.4, None),
+    ("central:destructible_warehouse_01", [67.0, 93.0, 70.96, 86.96], 6.49, None),
+    ("central:destructible_warehouse_02", [98.0, 122.0, 72.46, 87.46], 6.49, None),
+    ("central:destructible_warehouse_03", [147.0, 169.0, 74.46, 89.46], 6.49, None),
+    ("central:destructible_warehouse_04", [174.0, 194.0, 74.96, 88.96], 6.49, None),
+    ("north:destructible_restaurant_01", [59.8, 72.2, -7.33, 0.27], 4.05, None),
+    ("north:destructible_restaurant_02", [77.8, 90.2, -7.33, 0.27], 4.05, None),
+    ("north:destructible_restaurant_03", [95.8, 108.2, -7.33, 0.27], 4.05, None),
+    ("north:destructible_restaurant_04", [113.8, 126.2, -7.33, 0.27], 4.05, None),
+    ("north:destructible_restaurant_05", [131.8, 144.2, -7.33, 0.27], 4.05, None),
+    ("north:destructible_kiosk_01", [-45.1, -38.9, -11.73, -8.03], 3.1, None),
+    ("north:destructible_kiosk_02", [-57.2, -50.8, -16.83, -12.83], 3.1, None),
+    ("north:destructible_kiosk_03", [-69.2, -62.8, -8.83, -4.83], 3.1, None),
+    ("north:destructible_kiosk_04", [-81.2, -74.8, -13.43, -9.63], 3.1, None),
+    ("north:destructible_kiosk_05", [-141.2, -134.8, -13.93, -9.73], 3.1, None),
+    ("north:destructible_kiosk_06", [-151.2, -144.8, -21.33, -17.43], 3.1, None),
+    ("north:destructible_caiman_sculpture_01", [-88.0, -85.2, -22.43, -20.13], 4.5, None),
+    ("north:destructible_caiman_sculpture_01", [-99.4, -82.4, -22.63, -18.03], 8.3, Some(3.6)),
+    ("north:destructible_caiman_sculpture_02", [-132.0, -129.2, -22.23, -19.73], 4.5, None),
+    ("north:destructible_caiman_sculpture_02", [-134.6, -117.4, -21.83, -18.53], 8.3, Some(3.6)),
+];
 
-/// `trimBoxAtCx(b, cxMin)`: la parte de la caja con cx ≥ `cx_min`, en franjas a lo largo de z y el resto entero.
-fn recortar_en_cx(b: [f64; 6], cx_min: f64) -> Vec<[f64; 6]> {
-    let suma = cx_min * std::f64::consts::SQRT_2;
-    let z_entera = suma - b[0];
-    if z_entera <= b[4] {
-        return vec![b];
-    }
-    let mut out = Vec::new();
-    let fin = js::min(z_entera, b[5]);
-    let n = js::ceil((fin - b[4]) / FRANJA_RECORTE);
-    let paso = (fin - b[4]) / n;
-    let mut i = 0.0;
-    while i < n {
-        let z = b[4] + i * paso;
-        let x = suma - (z + paso * 0.5);
-        if x < b[1] {
-            out.push([x, b[1], b[2], b[3], z, z + paso]);
+/// `footprintPosts([cx0, cx1, cz0, cz1, top, from])`: las cajas de una huella y si se pisan. En tierra, el contorno y un
+/// techo pisable; en alto, rellena.
+fn postes_de_huella(
+    [cx0, cx1, cz0, cz1]: [f64; 4],
+    top: f64,
+    desde: Option<f64>,
+    out: &mut Vec<([f64; 6], bool)>,
+) {
+    let (half, inset) = (0.3, 0.3);
+    let paso = if desde.is_none() { 0.6 } else { 0.75 };
+    let nx = js::max(1.0, js::ceil((cx1 - cx0 - 2.0 * inset) / paso));
+    let nz = js::max(1.0, js::ceil((cz1 - cz0 - 2.0 * inset) / paso));
+    for i in 0..=nx as usize {
+        for j in 0..=nz as usize {
+            let (i, j) = (i as f64, j as f64);
+            if desde.is_none() && i > 0.0 && i < nx && j > 0.0 && j < nz {
+                continue;
+            }
+            let cx = cx0 + inset + ((cx1 - cx0 - 2.0 * inset) * i) / nx;
+            let cz = cz0 + inset + ((cz1 - cz0 - 2.0 * inset) * j) / nz;
+            let (x, z) = ((cx - cz) * S, (cx + cz) * S);
+            let y0 = desde.unwrap_or(0.08);
+            out.push(([x - half, x + half, y0, top, z - half, z + half], false));
         }
-        i += 1.0;
     }
-    if z_entera < b[5] {
-        out.push([b[0], b[1], b[2], b[3], z_entera, b[5]]);
+    if desde.is_none() {
+        let rx = js::max(1.0, js::ceil((cx1 - cx0 - 1.2) / 0.75));
+        let rz = js::max(1.0, js::ceil((cz1 - cz0 - 1.2) / 0.75));
+        for i in 0..=rx as usize {
+            for j in 0..=rz as usize {
+                let cx = cx0 + 0.6 + ((cx1 - cx0 - 1.2) * i as f64) / rx;
+                let cz = cz0 + 0.6 + ((cz1 - cz0 - 1.2) * j as f64) / rz;
+                let (x, z) = ((cx - cz) * S, (cx + cz) * S);
+                out.push(([x - 0.6, x + 0.6, top - 0.3, top, z - 0.6, z + 0.6], true));
+            }
+        }
     }
-    out
 }
 /// `EXTRA_STATIC_BOXES.north` y `EXTRA_STATIC_CYLINDERS.north`.
 const CAJAS_NORTE: [[f64; 6]; 2] = [
@@ -513,17 +549,16 @@ impl Sector {
                 "destructibleId",
                 Valor::Texto(item.id.clone()),
             )])));
-            let cajas = if item.id == DESTRUCTIBLE_CX_MINIMO.0 {
-                item.boxes
-                    .iter()
-                    .flat_map(|b| recortar_en_cx(*b, DESTRUCTIBLE_CX_MINIMO.1))
-                    .collect()
-            } else {
-                item.boxes.clone()
-            };
+            let mut cajas = Vec::new();
+            for (_, h, top, desde) in HUELLAS.iter().filter(|h| h.0 == item.id) {
+                postes_de_huella(*h, *top, *desde, &mut cajas);
+            }
+            if cajas.is_empty() {
+                cajas = item.boxes.iter().map(|b| (*b, false)).collect();
+            }
             let mut cols: Vec<usize> = cajas
                 .iter()
-                .map(|b| caja(&mut col, *b, false, "malecon_destructible", Some(m)))
+                .map(|(b, pisa)| caja(&mut col, *b, *pisa, "malecon_destructible", Some(m)))
                 .collect();
             let es_pabellon = item.name == "destructible_pabellon_cristal";
             let paredes: &[[f64; 6]] = if es_pabellon { &PAREDES_PABELLON } else { &[] };

@@ -14,7 +14,7 @@ import { TP_TURN, TP_LEAN, needsTurnStep, tpRecoilFor, bodyLeanTarget } from './
 import { loadCocoraGltf, releaseCocoraScene, isSharedCocoraResource, markSharedCocoraResource, toToonMaterial } from '../world/cocoraAssets.js';
 import { prepareAvatarMaterialsForFade, applyAvatarOpacity, applyActiveWeaponVisibility, readMuzzleWorldPosition, useAvatarCullSphere } from './avatarPerf.js';
 import { attachAvatarMatrices } from './avatarMatrices.js';
-import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_LOOK_DURATION_S, gaitStride } from './soldierClips.js';
+import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_LOOK_DURATION_S, gaitStrideOf, deathNodeFor, DEATH_HIT_MAX_AGE_MS } from './soldierClips.js';
 import { createSoldierAnimGraph } from './soldierAnimGraph.js';
 import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
 import { landingImpact, landingClipSeconds, landingDipAt, LAND_DIP_SPAN_S, LAND_DIP_LEAN } from './jumpPhases.js';
@@ -33,6 +33,7 @@ import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation.js';
 import { readRestPose, retargetClipsToBody, neutralPoseFor } from './clipRetarget.js';
 import { normalizeBodyForAnim, UNUSED_CLIPS } from './rigProfile.js';
+import { MELEE_HANDS } from '/shared/melee.js';
 import { HEAD_END_GAME_M } from './rigRegistry.js';
 import { palmCenter } from './palmMeasure.js';
 import { createSpringBones } from './secondaryBones.js';
@@ -222,6 +223,38 @@ const SKYDIVE_HAND = { x: 0.40, y: 0.18, z: 0.22 };
 const SKYDIVE_DIVE_HAND = { x: 0.20, y: -0.44, z: -0.06 };
 const RAMP_DIVE_HAND = { x: 0.42, y: 0.20, z: 0.24 };
 const CHUTE_HAND = { x: 0.21, y: 0.21, z: 0.14 };
+/** Sombrilla y globos (una mano): dónde queda la mano libre, la izquierda, respecto al cuello (m). */
+const ONE_HAND_FREE = { x: 0.3, y: -0.5, z: 0.08 };
+/**
+ * Giro (rad) de la dirección de la bicicleta sobre su eje (casi +Y) para un viraje `steer` (-1 izquierda .. 1 derecha).
+ * Negativo a la derecha: girar sobre +Y lleva el frente (+Z) hacia +X, que es la izquierda del personaje.
+ * @param {number} steer
+ */
+export function bikeSteerAngle(steer) {
+  return -Math.max(-1, Math.min(1, steer || 0)) * BIKE_STEER_RAD;
+}
+/**
+ * Balanceo de un grupo de globos sobre el nudo: dos vaivenes lentos a destiempo por grupo, más lo que se queda atrás al
+ * avanzar (`fwd` 0..1) y al virar (`steer` -1 izquierda .. 1 derecha). Deja en `out` los giros x y z (rad).
+ * El racimo está sobre el nudo (+Y): girar sobre +Z lo lleva hacia -X (la derecha del personaje) y sobre +X, hacia +Z.
+ * @param {number} t s
+ * @param {number} i grupo
+ * @param {number} steer
+ * @param {number} fwd
+ * @param {{ x: number, z: number }} out
+ */
+export function swayAngles(t, i, steer, fwd, out) {
+  const s = Math.max(-1, Math.min(1, steer || 0));
+  const f = Math.max(-1, Math.min(1, fwd || 0));
+  out.z = Math.sin(t * 1.7 + i * 2.1) * 0.06 + Math.sin(t * 0.83 + i * 1.3) * 0.035 - s * 0.2;
+  out.x = Math.cos(t * 1.31 + i * 1.7) * 0.05 + Math.sin(t * 0.61 + i * 2.6) * 0.03 - f * 0.14;
+  return out;
+}
+
+/** Bicicleta voladora: giro de los pedales a fondo y de las ruedas en punto muerto (rad/s), y giro máximo del manillar (rad). */
+const BIKE_PEDAL_RAD_S = 8;
+const BIKE_COAST_RAD_S = 5;
+const BIKE_STEER_RAD = 0.55;
 /** Seguimiento firme del rumbo de cámara en el aire (1/s), sin giros rezagados que provoquen volteretas. */
 const AIR_YAW_FOLLOW = 11.0;
 /** Huesos que toma la pose de apuntado (sin columna ni cabeza: el clip original gira el torso). */
@@ -282,8 +315,11 @@ function buildBodyTemplate(scene, sourceClips, baseRest, emotes = null, ual = nu
   if (emotes) for (const [name, clip] of retargetClipsToBody(emotes.clips, scene, emotes.rest)) clips.set(name, clip);
   // Universal Animation Library (brazada y reacciones a impactos): otro rig, con su propio reposo, como los gestos.
   // Las reacciones se guardan además en versión de torso y suma (hitReaction.js), que es la que se reproduce
+  // (ual.more: otros archivos de la misma librería con su propio reposo: la locomoción de soldier_loco.anim.glb)
   if (ual) {
-    for (const [name, clip] of retargetClipsToBody(ual.clips, scene, ual.rest)) clips.set(name, clip);
+    for (const set of [ual, ...(ual.more || [])]) {
+      for (const [name, clip] of retargetClipsToBody(set.clips, scene, set.rest)) clips.set(name, clip);
+    }
     for (const name of [SOLDIER_CLIPS.hitChest, SOLDIER_CLIPS.hitHead]) {
       if (clips.has(name)) clips.set(`${name}_torso_add`, torsoAdditiveClip(clips.get(name)));
     }
@@ -418,7 +454,7 @@ export function releaseSoldierCharacter(character) {
 export function preloadSoldierModel(characters = []) {
   _loading ??= (async () => {
     try {
-      const [base, moves, combat, weaponAnims, emoteAnims, ualAnims, parkourAnims] = await Promise.all([
+      const [base, moves, combat, weaponAnims, emoteAnims, ualAnims, parkourAnims, locoAnims, loco8Anims] = await Promise.all([
         loadCocoraGltf(BASE_CHARACTER_FILE),
         loadCocoraGltf('characters/soldier_moves.anim.glb'),
         loadCocoraGltf('characters/soldier_combat.anim.glb'),
@@ -442,6 +478,18 @@ export function preloadSoldierModel(characters = []) {
         loadCocoraGltf('characters/soldier_parkour.anim.glb').catch((err) => {
           console.warn('[soldierAvatar] paquete de parkour no disponible:', err?.message || err);
           return null;
+        }),
+        // Caminar, trotar y esprintar de la Universal Animation Library (tools/build_ual_anims.mjs --loco). Opcional: sin
+        // él la locomoción usa los clips de siempre
+        loadCocoraGltf('characters/soldier_loco.anim.glb').catch((err) => {
+          console.warn('[soldierAvatar] locomoción de la Universal Animation Library no disponible:', err?.message || err);
+          return null;
+        }),
+        // Caminar, correr y esprintar en 8 direcciones (paquete de Mixamo, tools/build_mixamo_loco.mjs). Opcional: sin él
+        // la locomoción va solo de frente y las piernas se giran hacia el avance
+        loadCocoraGltf('characters/soldier_loco8.anim.glb').catch((err) => {
+          console.warn('[soldierAvatar] locomoción en 8 direcciones no disponible:', err?.message || err);
+          return null;
         })
       ]);
       const baseRest = readRestPose(base.scene);
@@ -454,9 +502,21 @@ export function preloadSoldierModel(characters = []) {
       const emotes = emoteAnims?.animations.length
         ? { clips: new Map(emoteAnims.animations.map((c) => [c.name, c])), rest: readRestPose(emoteAnims.scene, (o) => baseRest.quats.has(o.name)) }
         : null;
-      const ual = ualAnims?.animations.length
-        ? { clips: new Map(ualAnims.animations.map((c) => [c.name, c])), rest: readRestPose(ualAnims.scene, (o) => baseRest.quats.has(o.name)) }
-        : null;
+      const ualSet = (g) =>
+        g?.animations.length ? { clips: new Map(g.animations.map((c) => [c.name, c])), rest: readRestPose(g.scene, (o) => baseRest.quats.has(o.name)), more: [] } : null;
+      const locoSet = ualSet(locoAnims);
+      const loco8Set = ualSet(loco8Anims);
+      const ual = ualSet(ualAnims) ?? locoSet ?? loco8Set;
+      for (const set of [locoSet, loco8Set]) if (ual && set && ual !== set) ual.more.push(set);
+      // Muerte por un golpe desde la izquierda: el paquete solo trae la de la derecha; en espejo, una vez
+      const deathRight = loco8Set?.clips.get(SOLDIER_CLIPS.deathRight);
+      if (deathRight) {
+        try {
+          loco8Set.clips.set(SOLDIER_CLIPS.deathLeft, mirrorClip(deathRight, loco8Anims.scene, SOLDIER_CLIPS.deathLeft));
+        } catch (err) {
+          console.warn('[soldierAvatar] sin la muerte hacia la derecha en espejo:', err?.message || err);
+        }
+      }
       let parkour = null;
       if (parkourAnims?.animations.length) {
         const rest = readRestPose(parkourAnims.scene, (o) => baseRest.quats.has(o.name));
@@ -649,6 +709,8 @@ const _upVec = new THREE.Vector3();
 /** Cubierto con el clip de Meshy: parte de la inclinación procedural hacia el obstáculo que se conserva. */
 const COVER_CLIP_LEAN = 0.35;
 const _vaultAxes = { lateral: _lateral, forward: _forward, up: _upVec };
+/** Velocidad del avatar en sus ejes para la mezcla de locomoción (se reutiliza: sin memoria por fotograma). */
+const _locoMove = { fwd: 0, side: 0 };
 const _handPose = { x: 0, y: 0, z: 0 };
 const _target = new THREE.Vector3();
 const _neckLocal = new THREE.Vector3();
@@ -1053,7 +1115,63 @@ export function createSoldierAvatar(
   }
 
   const parachute = deps.createParachute(parachutePref, colorIdx);
+  // Cómo se lleva (parachuteBuilders.js): con las dos manos en los elevadores (los de tela y el de bolsas), con una sola
+  // (`grip`: sombrilla, globos) o montado en él (`bike`: la bicicleta, con sus piezas móviles)
+  const chuteModel = parachute.getObjectByName('parachuteModel');
+  const chuteGrip = chuteModel?.userData.grip || null;
+  // Grupos que se mecen sobre su origen (los globos, sobre el nudo del puño)
+  const chuteSway = (chuteModel?.userData.sway || []).map((n) => chuteModel.getObjectByName(n)).filter(Boolean);
+  const chuteBike = chuteModel?.userData.bike
+    ? {
+        steer: chuteModel.getObjectByName('bikeSteer'),
+        crank: chuteModel.getObjectByName('bikeCrank'),
+        pedalL: chuteModel.getObjectByName('bikePedalL'),
+        pedalR: chuteModel.getObjectByName('bikePedalR'),
+        wheelF: chuteModel.getObjectByName('bikeWheelF'),
+        wheelR: chuteModel.getObjectByName('bikeWheelR'),
+        axis: new THREE.Vector3().fromArray(chuteModel.userData.bike.axis),
+        grips: chuteModel.userData.bike.grips,
+        crankAngle: 0,
+        wheelAngle: 0
+      }
+    : null;
+  // Todos cuelgan de la raíz, que se recorre en cada fotograma (avatarMatrices.js: lo que cuelga del cuerpo, de lejos,
+  // solo se actualiza con cada pose nueva y se vería a tirones). La bicicleta copia la inclinación del cuerpo en applyFlight
   root.add(parachute);
+  /** Dónde va el paracaídas respecto al punto sobre el que gira el cuerpo (`flight`, a FLIGHT_PIVOT_Y de los pies). */
+  const chuteFromPivot = new THREE.Vector3(parachute.position.x, parachute.position.y - FLIGHT_PIVOT_Y, parachute.position.z);
+
+  /**
+   * Montado en la bicicleta: pedalea al avanzar (si no, va en punto muerto con las ruedas girando), la dirección gira
+   * hacia donde se vira, los pies van a los pedales y las manos a los puños del manillar.
+   */
+  function applyBikePose(cb, dt) {
+    const b = chuteBike;
+    const fwd = st.chuteFwd || 0;
+    b.crankAngle = (b.crankAngle + dt * BIKE_PEDAL_RAD_S * (fwd > 0.1 ? fwd : 0)) % (Math.PI * 2);
+    b.wheelAngle = (b.wheelAngle + dt * (BIKE_COAST_RAD_S + BIKE_PEDAL_RAD_S * Math.max(0, fwd))) % (Math.PI * 2);
+    b.crank.rotation.x = b.crankAngle;
+    b.pedalL.rotation.x = b.pedalR.rotation.x = -b.crankAngle;
+    b.wheelF.rotation.x = b.wheelR.rotation.x = b.wheelAngle;
+    // asymArm > 0 es virar a la derecha (tecla D) y la derecha del personaje es -X: el giro sobre el eje, negativo
+    b.steer.quaternion.setFromAxisAngle(b.axis, bikeSteerAngle(st.aero.asymArm));
+    parachute.updateWorldMatrix(true, true);
+    // Tronco algo echado hacia el manillar, muslos al frente y rodillas dobladas: desde ahí la IK lleva cada pie a su pedal
+    rotateBoneWorld(bones.get('Spine01'), _lateral, 0.14 * cb);
+    for (let i = 0; i < LEG_SIDES.length; i++) {
+      const side = LEG_SIDES[i];
+      rotateBoneWorld(bones.get(side.upLeg), _lateral, -0.75 * cb);
+      rotateBoneWorld(bones.get(side.upLeg), _forward, -side.sign * 0.05 * cb);
+      rotateBoneWorld(bones.get(side.leg), _lateral, 0.95 * cb);
+      // El tobillo, un poco por encima y por detrás del centro del pedal
+      (side.sign > 0 ? b.pedalL : b.pedalR).getWorldPosition(_target);
+      _target.addScaledVector(_flightUp, 0.1).addScaledVector(_forward, -0.05);
+      solveTwoBoneIK(bones.get(side.upLeg), bones.get(side.leg), bones.get(side.foot), _target, cb);
+      b.steer.localToWorld(_target.fromArray(side.sign > 0 ? b.grips.left : b.grips.right));
+      _target.addScaledVector(_flightUp, 0.03);
+      solveTwoBoneIK(bones.get(side.arm), bones.get(side.fore), bones.get(side.hand), _target, cb);
+    }
+  }
   let overheadPlate = null;
   if (!isLocal) {
     overheadPlate = deps.createOverheadPlate(name, accentHex);
@@ -1183,6 +1301,9 @@ export function createSoldierAvatar(
     lagYaw: 0,
     moveMode: MOVE_MODE.IDLE,
     horizSpeed: 0,
+    // Último golpe recibido (setDeathHit: de dónde vino y si fue a la cabeza) y la muerte que le toca (deathNodeFor)
+    deathHit: { x: 0, z: 0, head: false, at: -1e9 },
+    deathNode: null,
     airT: 0, // s en el aire (salto o caída) y lo que queda del aterrizaje (pickSoldierClip landing)
     landLeft: 0,
     airVyLast: 0, // velocidad vertical del último fotograma en el aire (m/s)
@@ -1331,7 +1452,7 @@ export function createSoldierAvatar(
     st.lagYaw += (yawGoal - st.lagYaw) * lag;
     // Balanceo con el paso (al ritmo de los pies: ciclo de caminar a correr según la velocidad)
     const speed = st.state === PLAYER_STATE.GROUND ? st.horizSpeed : 0;
-    const cycle = gaitStride(speed); // (la zancada de la misma mezcla de clips que pisa: caminar, correr o esprintar)
+    const cycle = gaitStrideOf(graph.gait, speed); // (la zancada de la misma mezcla de clips que pisa: caminar, correr o esprintar)
     st.gaitPhase = (st.gaitPhase + (dt * speed * Math.PI * 2) / cycle) % (Math.PI * 2);
     carrySway(st.gaitPhase, st.carry.bob * carrySwayScale(weight) * Math.min(1, speed / 3), _sway);
     return target;
@@ -1532,14 +1653,29 @@ export function createSoldierAvatar(
     //     de rodilla lista para aterrizar y brazos levantados con naturalidad a los elevadores (sin estirar huesos).
     if (st.chuteBlend > 0.01) {
       const cb = st.state === PLAYER_STATE.PARACHUTING ? Math.max(0.75, st.chuteBlend) : st.chuteBlend;
-      for (let i = 0; i < LEG_SIDES.length; i++) {
-        const side = LEG_SIDES[i];
-        rotateBoneWorld(bones.get(side.upLeg), _lateral, -0.10 * cb);
-        rotateBoneWorld(bones.get(side.upLeg), _forward, -side.sign * 0.025 * cb);
-        rotateBoneWorld(bones.get(side.leg), _lateral, 0.24 * cb);
-        rotateBoneWorld(bones.get(side.foot), _lateral, 0.16 * cb);
+      if (chuteBike) applyBikePose(cb, dt);
+      else {
+        for (let i = 0; i < LEG_SIDES.length; i++) {
+          const side = LEG_SIDES[i];
+          rotateBoneWorld(bones.get(side.upLeg), _lateral, -0.10 * cb);
+          rotateBoneWorld(bones.get(side.upLeg), _forward, -side.sign * 0.025 * cb);
+          rotateBoneWorld(bones.get(side.leg), _lateral, 0.24 * cb);
+          rotateBoneWorld(bones.get(side.foot), _lateral, 0.16 * cb);
+        }
+        if (chuteGrip) {
+          // Sombrilla o globos: solo la derecha, en su mango; la izquierda queda suelta (como la deja el clip)
+          parachute.updateWorldMatrix(true, true);
+          chuteModel.localToWorld(_target.fromArray(chuteGrip.right));
+          solveTwoBoneIK(bones.get('RightArm'), bones.get('RightForeArm'), rightHand, _target, cb);
+          // La izquierda, suelta: baja junto a la cadera, algo separada (sin esto queda en cruz, como la trae el clip)
+          const neck = bones.get('neck');
+          if (neck) {
+            flight.worldToLocal(neck.getWorldPosition(_neckLocal));
+            _target.set(_neckLocal.x + ONE_HAND_FREE.x - aero.asymArm * 0.06, _neckLocal.y + ONE_HAND_FREE.y, _neckLocal.z + ONE_HAND_FREE.z);
+            solveTwoBoneIK(bones.get('LeftArm'), bones.get('LeftForeArm'), leftHand, flight.localToWorld(_target), cb);
+          }
+        } else placeHandsRelativeToNeck(CHUTE_HAND, cb, 0, aero.asymArm * 0.35);
       }
-      placeHandsRelativeToNeck(CHUTE_HAND, cb, 0, aero.asymArm * 0.35);
     }
     // 1d) Pies apoyados en escalones, rampas y laderas
     applyFootIK(dt);
@@ -2347,10 +2483,21 @@ export function createSoldierAvatar(
     // En paracaídas yaw=0 estricto; en caída libre acotado a ±8° para evitar acople Euler YXZ -> roll
     flight.rotation.y = st.state === PLAYER_STATE.SKYDIVING ? st.yawLag * aero.skydiveWeight : 0;
 
+    st.chuteFwd = ai.moveFwd; // (la bicicleta pedalea al avanzar: applyBikePose)
+    if (parachute.visible && chuteSway.length) {
+      // Globos: cada grupo se mece a su ritmo y todos se quedan atrás al avanzar y al virar
+      for (let i = 0; i < chuteSway.length; i++) swayAngles(st.clock, i, aero.asymArm, ai.moveFwd, chuteSway[i].rotation);
+    }
     if (parachute.visible) {
       parachute.scale.setScalar(aero.canopyInflate);
-      parachute.rotation.z = -aero.bankRoll * 0.8;
-      parachute.rotation.x = Math.max(-0.14, Math.min(0.14, aero.bodyPitch * 0.5));
+      if (chuteBike) {
+        // La bicicleta va con el cuerpo: mismo giro que `flight` y alrededor de su mismo punto
+        parachute.quaternion.copy(flight.quaternion);
+        parachute.position.copy(chuteFromPivot).applyQuaternion(flight.quaternion).add(flight.position);
+      } else {
+        parachute.rotation.z = -aero.bankRoll * 0.8;
+        parachute.rotation.x = Math.max(-0.14, Math.min(0.14, aero.bodyPitch * 0.5));
+      }
     }
 
     // En tierra: las piernas se orientan hacia el vector de avance (diagonales/lateral/atrás) y acompañan giros en sitio
@@ -2360,7 +2507,13 @@ export function createSoldierAvatar(
     if (airborne < 0.05 && st.sitBlend < 0.05 && !isSlidingOrDead && st.rampBlend < 0.05) {
       const hSpeed = Math.hypot(st.velFwd, st.velSide);
       let targetLowerYaw = 0;
-      if (hSpeed > 0.45) {
+      if (hSpeed > 0.45 && (st.choice.node === SOLDIER_NODES.crouch ? graph.crouch8 : graph.loco8)) {
+        // Locomoción en 8 direcciones: los clips ya traen la cadera hacia donde se avanza. Solo en las costuras del
+        // paquete (graph.residual) las piernas giran lo que falta, hasta 22°
+        st.turnTwist *= Math.exp(-10 * dt);
+        st.walkDir = 1;
+        targetLowerYaw = graph.residual;
+      } else if (hSpeed > 0.45) {
         st.turnTwist *= Math.exp(-10 * dt);
         if (st.velFwd < -0.35) {
           st.walkDir = -1;
@@ -2555,6 +2708,17 @@ export function createSoldierAvatar(
      * haciendo; muerto no (cae con su clip).
      * @param {boolean} [isHeadshot]
      */
+    /**
+     * Anota de dónde vino el último golpe (x, z del mundo) y si fue a la cabeza: si muere enseguida, cae según ese golpe
+     * (soldierClips.js deathNodeFor).
+     */
+    setDeathHit(x, z, isHeadshot = false) {
+      if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+      st.deathHit.x = x;
+      st.deathHit.z = z;
+      st.deathHit.head = Boolean(isHeadshot);
+      st.deathHit.at = performance.now();
+    },
     triggerHitReaction(isHeadshot = false) {
       if (st.state === PLAYER_STATE.DEAD) return;
       const action = actions.get(`${hitReactionClipName(isHeadshot)}_torso_add`);
@@ -2565,7 +2729,8 @@ export function createSoldierAvatar(
       action.setEffectiveWeight(1);
       action.play();
     },
-    triggerFireEffect(suppressed = false) {
+    /** @param {boolean} [suppressed] @param {number} [combo] cuerpo a cuerpo: paso de la cadena (0..2, shared/melee.js) */
+    triggerFireEffect(suppressed = false, combo) {
       st.stillTime = 0; // disparar interrumpe el reposo (no mira alrededor justo después)
       // Desde la guardia baja el arma sube a apuntar un rato (tpCarry.js)
       if (st.activeWeapon !== 'fists' && st.activeWeapon !== 'throwable') {
@@ -2599,9 +2764,17 @@ export function createSoldierAvatar(
       }
       if (st.activeWeapon === 'fists') {
         st.punchFlip = !st.punchFlip;
-        if (actions.has(SOLDIER_CLIPS.macheteSlash)) {
-          // Machete o cuchillo: tajo diagonal y hachazo de arriba abajo, alternados
-          playOneShot(st.punchFlip ? SOLDIER_CLIPS.macheteSlash : SOLDIER_CLIPS.macheteChop, st.punchFlip ? 0.6 : 0.62);
+        const step = Number.isInteger(combo) ? combo : -1;
+        if (currentSkins.fists === MELEE_HANDS) {
+          // A puños: izquierda, derecha y derechazo con preparación de remate (sin paso: izquierda y derecha alternadas)
+          if (step === 2 && playOneShot(SOLDIER_CLIPS.punchHeavy, 0.62, 2.2)) return;
+          const left = step >= 0 ? step === 0 : st.punchFlip;
+          playOneShot(left ? SOLDIER_CLIPS.punchLeft : SOLDIER_CLIPS.punchRight, 0.34, 2);
+        } else if (actions.has(SOLDIER_CLIPS.macheteSlash)) {
+          // Machete o cuchillo: tajo diagonal, hachazo de arriba abajo y estocada de remate (sin paso: los dos tajos alternados)
+          if (step === 2 && playOneShot(SOLDIER_CLIPS.punchRight, 0.5, 2.2)) return;
+          const slash = step >= 0 ? step === 0 : st.punchFlip;
+          playOneShot(slash ? SOLDIER_CLIPS.macheteSlash : SOLDIER_CLIPS.macheteChop, slash ? 0.6 : 0.62);
         } else {
           playOneShot(st.punchFlip ? SOLDIER_CLIPS.punchRight : SOLDIER_CLIPS.punchLeft, 0.42);
         }
@@ -2860,6 +3033,22 @@ export function createSoldierAvatar(
         st.flashMesh.visible = false;
         st.flashMesh = null;
       }
+      // Muerte según el tiro: quien cae de pie o agachado por un golpe reciente cae hacia donde le toca; tendido, abatido,
+      // nadando, en el aire o sin golpe reciente (caída, tormenta), con el clip de siempre
+      if (state !== PLAYER_STATE.DEAD) st.deathNode = null;
+      else if (st.state !== PLAYER_STATE.DEAD) {
+        st.deathNode = null;
+        const h = st.deathHit;
+        const standing = st.state === PLAYER_STATE.GROUND && !st.downedPose && (st.choice.node === SOLDIER_NODES.loco || st.choice.node === SOLDIER_NODES.crouch);
+        const dx = h.x - root.position.x;
+        const dz = h.z - root.position.z;
+        if (standing && performance.now() - h.at <= DEATH_HIT_MAX_AGE_MS && dx * dx + dz * dz > 0.01) {
+          // (el frente del avatar es (sen yaw, cos yaw) y su izquierda (cos yaw, -sen yaw))
+          const yaw = root.rotation.y;
+          const node = deathNodeFor(Math.atan2(dx * Math.cos(yaw) - dz * Math.sin(yaw), dx * Math.sin(yaw) + dz * Math.cos(yaw)), h.head, st.choice.node === SOLDIER_NODES.crouch);
+          if (graph.states[node]) st.deathNode = node;
+        }
+      }
       st.state = state;
       if (airControl) {
         st.hasAirControl = true;
@@ -2959,9 +3148,12 @@ export function createSoldierAvatar(
         landing: st.landLeft > 0,
         airT: st.airT,
         vy: vyNow,
-        landSeconds: st.landSeconds
+        landSeconds: st.landSeconds,
+        deathNode: st.deathNode
       });
-      graph.apply(st.choice, st.walkDir);
+      _locoMove.fwd = st.velFwd;
+      _locoMove.side = st.velSide;
+      graph.apply(st.choice, st.walkDir, _locoMove);
 
       st.animDt += dt;
       if (++st.animTick >= st.animStride) {

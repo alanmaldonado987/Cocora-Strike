@@ -1,6 +1,7 @@
 //! El combate (`server/room/combat.js`): el daño y las bajas.
 
-use crate::balas::v3_json;
+use crate::aviso::Para;
+use crate::balas::{v3_json, Sale};
 use crate::equipos::Tipo;
 use crate::explosivos::Blanco;
 use crate::jugador::{Jugador, Punto};
@@ -16,6 +17,7 @@ use cocora_rules::disparo::{
 };
 use cocora_rules::equipos::{son_aliados, Bando};
 use cocora_rules::impacto::{bajada_cobertura, postura, rayo_a_cuerpo, Cuerpo, GolpeCuerpo};
+use cocora_rules::melee::{golpe, Golpe};
 use cocora_rules::proteccion::{
     absorber_chaleco, absorber_escudo, escudo_cubre, escudo_para, escudo_tapa, gasto_escudo,
     postura_escudo, PosturaEscudo,
@@ -115,6 +117,7 @@ fn culpable(d: &Dano, en_malecon: bool) -> &str {
     match (d.causa, &d.atacante) {
         ("bear", _) => "Oso de Anteojos",
         ("jaguar", _) => "Jaguar Colombiano",
+        ("tapir", _) => "Danta de Páramo",
         ("fall", _) => "Caída de Altura",
         ("drown", _) if en_malecon => "El Río Magdalena",
         ("drown", _) => "El Río Quindío",
@@ -189,7 +192,9 @@ impl Sala {
             d.zona,
         );
         v.blindaje = chaleco.queda;
+        let hp_antes = v.hp;
         v.hp = js::max(0.0, v.hp - chaleco.damage);
+        v.golpes += 1; // llegó, aunque lo parara el escudo
 
         let punto = d.punto.unwrap_or(Punto {
             x: v.cuerpo.x,
@@ -207,6 +212,7 @@ impl Sala {
             "armor": v.blindaje,
             "shield": v.lleva.shield,
             "hp": v.hp,
+            "hpBefore": hp_antes,
             "maxHp": v.hp_max,
             "isHeadshot": a_la_cabeza,
             "source": d.causa,
@@ -226,7 +232,9 @@ impl Sala {
         if v.muneco {
             v.hp = v.hp_max; // el aviso dice con cuánta quedaba; nunca cae
         }
-        self.emitir("player_damaged", datos);
+        // La vida, solo a quien puede verla de cerca y a quien pegó
+        let quien = d.atacante.as_ref().filter(|a| !a.salio);
+        self.emitir_sin_la_vida("player_damaged", datos, victima, quien.map(|a| &*a.id));
         if cayo && !self.tumbar(victima, &d) {
             self.eliminar(victima, &d);
             self.revisar_ganador();
@@ -304,7 +312,22 @@ impl Sala {
         } else if let Some(a) = &d.atacante {
             datos["teamKill"] = json!(son_aliados(a.ficha(), ficha));
         }
-        self.emitir("player_eliminated", datos);
+        // La vida que le quedó a quien lo eliminó, solo al caído
+        let otro = d.atacante.as_ref().filter(|a| !a.salio && a.id != id);
+        let asesino = otro.and_then(|a| self.jugadores.get(&a.id));
+        let le_queda = asesino.filter(|a| a.vivo).map(|a| a.hp);
+        let Some(hp) = le_queda.filter(|_| !self.jugadores[victima].es_bot) else {
+            self.emitir("player_eliminated", datos);
+            return;
+        };
+        let al_caido = vec![id];
+        self.emitir_para(
+            Para::Menos(al_caido.clone()),
+            "player_eliminated",
+            datos.clone(),
+        );
+        datos["killerHp"] = json!(hp);
+        self.emitir_para(Para::Estos(al_caido), "player_eliminated", datos);
     }
 }
 
@@ -533,7 +556,7 @@ impl Sala {
 
     /// `executeAuthoritativeShot(shooter, rawOrigin, rawDir, weaponId, damageMult, viewTime, aimTarget, cookMs, alt)`
     pub(crate) fn tirar(&mut self, i: usize, s: Salida, blanco: Option<Blanco>, cocina: f64) {
-        let (w, alterno) = (s.arma, s.alterno);
+        let (mut w, alterno) = (s.arma, s.alterno);
         let ahora = self.ahora;
         let p = &self.jugadores[i];
         if p.es_bot && p.aturdido_hasta > ahora {
@@ -541,6 +564,13 @@ impl Sala {
         }
         if !p.lleva.armas.tiene(w.id) {
             return;
+        }
+        // Cuerpo a cuerpo: el golpe que toca de la cadena, con el daño y el alcance de la hoja o de los puños y, de
+        // cadencia, la espera que dejó el golpe anterior
+        let variante = p.lleva.weapon_skins.get("fists");
+        let golpe = (w.id == "fists").then(|| golpe(variante, &p.cadena, ahora));
+        if let Some(g) = &golpe {
+            w = g.arma;
         }
         // Escopeta cargando cartucho a cartucho: disparar la interrumpe si ya hay alguno dentro
         if p.recarga_hasta > ahora && !self.cortar_cartuchos(i, w.id) {
@@ -564,6 +594,9 @@ impl Sala {
             r.mag -= gasta.rounds;
         }
         anotar_tiro(w, &mut p.reloj, ahora, alterno);
+        if let Some(g) = &golpe {
+            p.cadena.anotar(g.paso, ahora);
+        }
         let desde = self.boca(i, s.desde);
         let dir = self.jugadores[i].hacia_el_frente(s.dir);
         // Los explosivos no son disparos instantáneos
@@ -588,8 +621,10 @@ impl Sala {
             return;
         }
         let salida = Salida {
+            arma: w,
             desde,
             dir,
+            fuerza: golpe.map_or(s.fuerza, |g| s.fuerza * g.mult),
             perdigones: gasta.pellets,
             ..s
         };
@@ -598,7 +633,7 @@ impl Sala {
             self.espantar_chiguiros([c.x, c.z]);
             self.alertar_bots_cerca(i);
         }
-        self.soltar_balas(i, &salida);
+        self.soltar_balas(i, &salida, golpe);
     }
 
     /// Los bots del otro bando oyen un disparo cercano y buscan a quien disparó.
@@ -645,7 +680,7 @@ impl Sala {
     }
 
     /// Las balas de un tiro, su `shot_fired` y el daño de las que dieron ya.
-    fn soltar_balas(&mut self, i: usize, s: &Salida) {
+    fn soltar_balas(&mut self, i: usize, s: &Salida, golpe: Option<Golpe>) {
         let w = s.arma;
         let p = &self.jugadores[i];
         let (c, quien) = (&p.cuerpo, Atacante::es(p));
@@ -694,7 +729,7 @@ impl Sala {
                 }
                 None => b,
             };
-            let fin = self.lanzar_bala(&quien, w, s.fuerza, s.desde, dir, s.vista);
+            let fin = self.lanzar_bala(&quien, w, s.fuerza, s.desde, dir, Sale::DeArma(s.vista));
             en_alguien |= fin.en_alguien;
             if k < 5 {
                 puntos.push(v3_json(fin.en));
@@ -709,7 +744,7 @@ impl Sala {
                 p.silenciador_puesto,
             );
         let mag = p.lleva.armas.get(w.id).map_or(0.0, |r| r.mag);
-        let datos = json!({
+        let mut datos = json!({
             "shooterId": p.id,
             "weapon": w.id,
             "origin": v3_json(s.desde),
@@ -720,8 +755,17 @@ impl Sala {
             "mag": mag,
             "reserveAmmo": p.lleva.reserve_ammo,
         });
+        if let Some(g) = golpe {
+            datos["combo"] = json!(g.paso);
+        }
+        if !silenciado {
+            self.oir_ruido([s.desde[0], s.desde[2]], Some(&quien), 1.0);
+        }
         self.emitir("shot_fired", datos);
+        // El remate empuja a quien dé, solo durante este golpe
+        self.remate = { golpe.filter(|g| g.knockback > 0.0) }.map(|g| (quien, g.knockback));
         self.aplicar_golpes();
+        self.remate = None;
         let p = &mut self.jugadores[i];
         if w.mag_size > 0.0 && mag == 0.0 && p.lleva.reserve_ammo > 0.0 {
             p.empezar_recarga(self.ahora);
@@ -730,7 +774,7 @@ impl Sala {
 }
 
 /// `x || 1`
-fn o_uno(x: f64) -> f64 {
+pub(crate) fn o_uno(x: f64) -> f64 {
     if x == 0.0 || x.is_nan() {
         1.0
     } else {
@@ -740,7 +784,7 @@ fn o_uno(x: f64) -> f64 {
 
 impl Jugador {
     /// La dirección del tiro, normalizada; el de una persona nunca sale a sus espaldas.
-    fn hacia_el_frente(&self, dir: V3) -> V3 {
+    pub(crate) fn hacia_el_frente(&self, dir: V3) -> V3 {
         let largo = o_uno(js::hypot(&dir));
         let mut d = dir.map(|x| x / largo);
         if self.es_bot {

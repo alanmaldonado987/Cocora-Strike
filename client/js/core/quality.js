@@ -113,10 +113,12 @@ export const QUALITY_PRESETS = Object.freeze({
   // vegetación; el reescalado con nitidez mantiene la imagen limpia.
   // shadowEvery: cada cuántos fotogramas se recalcula el mapa de sombras (el sol no se mueve; solo cambian los
   // personajes y el encuadre centrado en el jugador): 2-3 fotogramas casi no se notan y ahorran esa pasada
+  // media y alta: la escala interna subió (0.75 -> 0.85 y 0.85 -> 1.0, con mínimos 0.65 y 0.7): por debajo, lo lejano
+  // (hojas, barandas, bordes de techos) mide menos de un píxel y se veía pixelado
   minima: Object.freeze({ id: 'minima', lowDetail: true, shadowEvery: 3, maxPixelRatio: 0.85, minPixelRatio: 0.5, shadowMapSize: 0, antialias: false, renderScaleMax: 0.55, renderScaleMin: 0.42, msaaSamples: 0, foliageScale: 0.3, pointLights: 1, maxAnisotropy: 2 }),
   baja: Object.freeze({ id: 'baja', lowDetail: true, shadowEvery: 3, maxPixelRatio: 1.0, minPixelRatio: 0.6, shadowMapSize: 1024, antialias: false, renderScaleMax: 0.6, renderScaleMin: 0.5, msaaSamples: 0, foliageScale: 0.5, pointLights: 2, maxAnisotropy: 4 }),
-  media: Object.freeze({ id: 'media', shadowEvery: 2, maxPixelRatio: 1.25, minPixelRatio: 0.7, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.75, renderScaleMin: 0.55, msaaSamples: 4, foliageScale: 0.85, pointLights: 4, maxAnisotropy: 8 }),
-  alta: Object.freeze({ id: 'alta', outline: true, shadowEvery: 1, maxPixelRatio: MAX_PIXEL_RATIO, minPixelRatio: 0.75, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.85, renderScaleMin: 0.6, msaaSamples: 4, foliageScale: 1.0, pointLights: 6, maxAnisotropy: 16 }),
+  media: Object.freeze({ id: 'media', shadowEvery: 2, maxPixelRatio: 1.25, minPixelRatio: 0.7, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.85, renderScaleMin: 0.65, msaaSamples: 4, foliageScale: 0.85, pointLights: 4, maxAnisotropy: 8 }),
+  alta: Object.freeze({ id: 'alta', outline: true, shadowEvery: 1, maxPixelRatio: MAX_PIXEL_RATIO, minPixelRatio: 0.75, shadowMapSize: 2048, antialias: true, renderScaleMax: 1.0, renderScaleMin: 0.7, msaaSamples: 4, foliageScale: 1.0, pointLights: 6, maxAnisotropy: 16 }),
   // Teléfonos y tabletas (autoQuality.js detectMobile), tres niveles; el de cada equipo se mide al arrancar (readMobileTier,
   // main.js measureMobileTier) y, si en partida no llega, baja solo. En una GPU de teléfono manda la geometría y las llamadas
   // de dibujo más que los píxeles (medido: de 0,9 a 0,2 MP solo ahorra un tercio): lo que más cambia de un nivel a otro es

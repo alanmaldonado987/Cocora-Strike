@@ -164,6 +164,8 @@ pub struct Proyectil {
     pub yaw: f64,
     /// El vehículo en el que va pegada una carga.
     pub sobre: Option<SobreVehiculo>,
+    /// `throughBounds`: lo soltó un Halcón y cruza el techo y las paredes invisibles de los escenarios.
+    de_dron: bool,
 }
 
 /// A qué vehículo está pegada una carga (`vehicleId`), y dónde y hacia dónde en sus ejes (`lx`…, `lnx`…).
@@ -269,6 +271,8 @@ impl Sala {
         self.balas = crate::balas::balas_nuevas(); // ninguna en el aire de la partida anterior
         self.proyectiles.clear();
         self.areas.clear();
+        self.filos.clear();
+        self.empujados.clear();
         self.siguiente_proyectil = 1;
         self.siguiente_area = 1.0;
         self.antes_del_sensor = None;
@@ -318,6 +322,7 @@ impl Sala {
             puesto: None,
             detona_bot: None,
             sobre: None,
+            de_dron: false,
             normal: [0.0, 1.0, 0.0],
             yaw: 0.0,
         };
@@ -531,20 +536,22 @@ impl Sala {
         pr.seguro = seguro;
     }
 
-    /// `handleDroneFire`: lo que lanza el Halcón sale ya guiado hacia el punto del láser.
+    /// `handleDroneFire`: lo que lanza el Halcón sale ya guiado hacia el punto del láser o tras lo fijado.
     pub(crate) fn lanzar_desde_dron(
         &mut self,
         tipo: &'static str,
         dueno: usize,
         de: V3,
         vel: V3,
-        blanco: V3,
+        blanco: Blanco,
     ) {
         let id = self.crear_proyectil(tipo, dueno, de, vel, Some(0.0));
-        self.proyectiles[&id].guia = Some(Guia {
+        let pr = &mut self.proyectiles[&id];
+        pr.de_dron = true;
+        pr.guia = Some(Guia {
             etapa: Etapa::Pica,
-            blanco,
-            sigue: None,
+            blanco: blanco.en,
+            sigue: blanco.sigue,
             salio_de: [de[0], de[2]],
             cumbre: de[1],
         });
@@ -755,7 +762,10 @@ impl Sala {
             self.chocar(id);
             return;
         }
-        let rayos = campo.vista();
+        let mut rayos = campo.vista();
+        if pr.de_dron {
+            rayos = rayos.sin_limites();
+        }
         let choque = raycast_voxels(&rayos, de, d, largo);
         if choque.hit && choque.dist <= largo {
             pr.pos = std::array::from_fn(|e| choque.punto[e] - d[e] * 0.05);
@@ -873,6 +883,7 @@ impl Sala {
         }
         let quien = dueno.as_ref().map(|d| d.id.as_str());
         self.onda_en_vehiculos(en, cfg, quien, cae);
+        self.oir_ruido([x, z], dueno.as_ref(), 2.0);
         for i in 0..self.fauna.len() {
             let a = &self.fauna[i];
             let [ax, ay, az] = a.punto();

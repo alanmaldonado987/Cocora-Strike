@@ -41,6 +41,7 @@ import {
   needsLighter, sampleLight, createLightSample, stepLightTime
 } from './fpArmsClips.js';
 import { WEAPONS } from '/shared/config.js';
+import { MELEE_HANDS } from '/shared/melee.js';
 import { driveKindFor } from '../world/vehicleControls.js';
 import { fpThrowMethods } from './fpThrow.js';
 import { setClaymoreLegs } from '../world/explosiveModels.js';
@@ -112,6 +113,36 @@ const FP_SHOULDER_SLOPE = 0.6;
 const FP_SHOULDER_FADE = 0.06;
 // Golpes de machete/cuchillo: se alternan para que no sea siempre el mismo. Cada uno: [preparación, impacto] con
 // [x, y, z, rotX, rotY, rotZ] relativos a la pose de cadera (x nunca pasa del centro de la pantalla).
+/**
+ * Golpes a puños (shared/melee.js: izquierda, derecha y derechazo de remate). `dur` s; `wind` y `hit`: fracción en que
+ * acaba la preparación y en que llega el golpe. El de la izquierda mueve solo esa mano (handsLeftK); los de la derecha,
+ * [preparación, impacto] como MELEE_SWINGS.
+ */
+const HANDS_PUNCHES = [
+  { left: true, dur: 0.3, wind: 0.12, hit: 0.42 },
+  { dur: 0.3, wind: 0.14, hit: 0.44, pose: [[0.03, 0.01, 0.05, 0.05, -0.1, 0], [-0.13, 0.09, -0.34, -0.1, 0.32, 0.12]] },
+  { dur: 0.6, wind: 0.36, hit: 0.58, pose: [[0.09, 0.02, 0.16, 0.16, -0.38, -0.1], [-0.17, 0.1, -0.46, -0.14, 0.42, 0.16]] }
+];
+/** Mano izquierda a puños (espacio de la cámara): en guardia y con el brazo estirado en el golpe. */
+const HANDS_LEFT_GUARD = [-0.16, -0.16, -0.38];
+const HANDS_LEFT_HIT = [-0.03, -0.09, -0.74];
+/** Mano derecha a puños: la guardia y el golpe son el espejo de la izquierda; `HANDS_RIGHT_WIND`: cuánto se echa atrás al preparar. */
+const HANDS_RIGHT_GUARD = [0.16, -0.16, -0.38];
+const HANDS_RIGHT_HIT = [0.03, -0.09, -0.74];
+const HANDS_RIGHT_WIND = [0.05, 0.02, 0.12];
+/**
+ * Giro de los puños en el espacio de la cámara (derecha +X, arriba +Y, delante −Z): [hacia dónde van los nudillos, hacia
+ * dónde mira la palma], en guardia y al pegar. En guardia el antebrazo sube y la palma mira hacia dentro; al pegar el
+ * puño gira hasta quedar con la palma abajo.
+ */
+const HANDS_RIGHT_AXES = { guard: [-0.25, 0.8, -0.55, -1, 0, 0.3], hit: [-0.1, 0.15, -1, -0.2, -1, 0] };
+const HANDS_LEFT_AXES = { guard: [0.25, 0.8, -0.55, 1, 0, 0.3], hit: [0.1, 0.15, -1, 0.2, -1, 0] };
+const _handsAxes = [0, 0, 0, 0, 0, 0];
+/** Mezcla guardia -> golpe (k 0..1) de unos ejes de puño. */
+function handsAxes(set, k) {
+  for (let i = 0; i < 6; i++) _handsAxes[i] = set.guard[i] + (set.hit[i] - set.guard[i]) * k;
+  return _handsAxes;
+}
 const MELEE_SWINGS = [
   // Tajo diagonal de derecha a izquierda (arriba-derecha -> abajo-izquierda)
   [[0.08, 0.1, 0.05, 0.65, -0.45, -0.6], [-0.15, -0.08, -0.17, -0.95, 0.6, 0.55]],
@@ -1311,6 +1342,11 @@ export class FirstPersonWeaponRig {
       weapon.rotation.set(0.95, Math.PI - 0.35, 0);
       holder.userData.hipPos = new THREE.Vector3(0.2, -0.2, -0.36);
     }
+    if (weapon.userData.unarmed) {
+      // A puños: el puño derecho en guardia, más al centro y con los nudillos al frente
+      weapon.rotation.set(1.25, Math.PI - 0.15, 0);
+      holder.userData.hipPos = new THREE.Vector3(0.16, -0.16, -0.4);
+    }
     if (normalized && weaponId === 'throwable') {
       // Explosivo en la mano derecha, abajo a la derecha (sin mira: se lanza en arco)
       weapon.rotation.set(0.4, Math.PI - 0.5, 0);
@@ -1469,13 +1505,28 @@ export class FirstPersonWeaponRig {
     this._liftS = { value: 0, vel: 0 };
   }
 
-  /** @param {string} weaponId @param {boolean} [suppressed] con silenciador no hay fogonazo */
-  triggerFire(weaponId, suppressed = false) {
+  /** El arma blanca sale de la mano: el brazo, que estaba atrás, da el latigazo (weapons.js throwMelee). */
+  triggerMeleeThrow() {
+    this.meleeThrowT = 1e-3;
+  }
+
+  /**
+   * @param {string} weaponId @param {boolean} [suppressed] con silenciador no hay fogonazo
+   * @param {number} [combo] cuerpo a cuerpo: paso de la cadena (0..2, shared/melee.js)
+   */
+  triggerFire(weaponId, suppressed = false, combo) {
     this.interruptInteract(); // disparar corta el gesto de la tecla E: el arma sube ya (fpInteract.js)
     if (weaponId === 'throwable') return; // el gesto de lanzar lo llevan beginThrow / releaseThrowNow (fpThrow.js)
     if (weaponId === 'fists') {
       // Pack del arma blanca: el siguiente golpe es un clip del pack (fpMelee.js); si no, el golpe por código
-      if (this.activePack?.slot === 'fists' && this.activePack.attack()) return;
+      if (this.activePack?.slot === 'fists' && this.activePack.attack(undefined, combo)) return;
+      if (this.skins.fists === MELEE_HANDS) {
+        // A puños: izquierda, derecha y derechazo de remate (HANDS_PUNCHES)
+        const step = Number.isInteger(combo) ? /** @type {number} */ (combo) : ((this.handsPunch?.step ?? -1) + 1) % 2;
+        this.handsPunch = { step: Math.min(HANDS_PUNCHES.length - 1, Math.max(0, step)), t: 1e-3 };
+        this.meleeProgress = 0;
+        return;
+      }
       this.meleeProgress = 0.001;
       // Siguiente golpe distinto al anterior (tajo, revés, estocada)
       const n = MELEE_SWINGS.length;
@@ -2234,6 +2285,57 @@ export class FirstPersonWeaponRig {
       }
     }
 
+    // A puños: el golpe que toca (HANDS_PUNCHES). La izquierda va por su cuenta (handsLeftK, en los brazos)
+    this.handsLeftK = 0;
+    this.handsRightK = 0;
+    this.handsRightWind = 0;
+    const punch = this.handsPunch;
+    if (punch && punch.t > 0) {
+      const H = HANDS_PUNCHES[punch.step];
+      punch.t += dt / H.dur;
+      if (punch.t >= 1 || this.skins.fists !== MELEE_HANDS) punch.t = 0;
+      else {
+        const p = punch.t;
+        const w = smoothStep(0, H.wind, p);
+        const s = smoothStep(H.wind, H.hit, p);
+        const back = 1 - smoothStep(H.hit + 0.1, 1, p);
+        if (H.left) this.handsLeftK = s * back;
+        else {
+          this.handsRightK = s * back;
+          // El remate se echa atrás del todo; el derechazo corto, apenas
+          this.handsRightWind = w * (1 - s) * (punch.step === 2 ? 1 : 0.4);
+          const k = (i) => (H.pose[0][i] * (1 - s) + H.pose[1][i] * s) * w * back;
+          _fpPos.x += k(0);
+          _fpPos.y += k(1);
+          _fpPos.z += k(2);
+          rotX += k(3);
+          rotY += k(4);
+          rotZ += k(5);
+        }
+      }
+    }
+    // Lanzar el arma blanca: preparándola, el brazo sube y se echa atrás; al soltarla, el latigazo hacia delante
+    this._throwAim = (this._throwAim || 0) + ((this.currentWeapon === 'fists' ? this.meleeThrowAim || 0 : 0) - (this._throwAim || 0)) * Math.min(1, dt * 16);
+    if (this._throwAim > 1e-3) {
+      const a = this._throwAim;
+      // (con el pack del arma blanca el giro mueve el brazo entero: poco giro, que el antebrazo no tape la mira)
+      const pk = pack ? 0.45 : 1;
+      _fpPos.x += 0.07 * a;
+      _fpPos.y += 0.07 * a * (pack ? 0.6 : 1.6);
+      _fpPos.z += 0.08 * a;
+      rotX += 0.7 * a * pk;
+    }
+    if (this.meleeThrowT > 0) {
+      this.meleeThrowT += dt / 0.3;
+      if (this.meleeThrowT >= 1) this.meleeThrowT = 0;
+      else {
+        const f = Math.sin(this.meleeThrowT * Math.PI);
+        _fpPos.z -= 0.3 * f;
+        _fpPos.y -= 0.06 * f;
+        rotX -= 0.9 * f;
+      }
+    }
+
     // Explosivo (fpThrow.js / throwMotion.js): mantener sube el explosivo, la izquierda quita la anilla o enciende y el
     // brazo se echa atrás con la izquierda delante; al soltar, impulso y latigazo, el explosivo sale de la mano en el
     // fotograma del envío al servidor, el brazo sigue cruzando y baja, y sube el siguiente. Con los brazos del pack el
@@ -2679,8 +2781,26 @@ export class FirstPersonWeaponRig {
     const anchors = holder?.userData.anchors;
     const wq = wMesh.getWorldQuaternion(_fpQuat);
     const melee = this.currentWeapon === 'fists';
+    const handsUp = melee && this.skins.fists === MELEE_HANDS;
     // --- mano derecha ---
-    if (melee && arms.fistR) {
+    if (handsUp) {
+      // A puños no hay mango que seguir: el puño va en guardia delante (espejo del izquierdo), se echa atrás al
+      // preparar el golpe y sale al frente girando hasta quedar con la palma abajo
+      const k = this.handsRightK || 0;
+      const wd = this.handsRightWind || 0;
+      _fpTarget.set(
+        HANDS_RIGHT_GUARD[0] + (HANDS_RIGHT_HIT[0] - HANDS_RIGHT_GUARD[0]) * k + HANDS_RIGHT_WIND[0] * wd,
+        HANDS_RIGHT_GUARD[1] + (HANDS_RIGHT_HIT[1] - HANDS_RIGHT_GUARD[1]) * k + HANDS_RIGHT_WIND[1] * wd,
+        HANDS_RIGHT_GUARD[2] + (HANDS_RIGHT_HIT[2] - HANDS_RIGHT_GUARD[2]) * k + HANDS_RIGHT_WIND[2] * wd
+      );
+      this.camera.localToWorld(_fpTarget);
+      this.extendReach('Right', arms.rightHand, _fpTarget);
+      solveTwoBoneIK(arms.bones.get('RightArm'), arms.bones.get('RightForeArm'), arms.rightHand, _fpTarget, 1);
+      const a = handsAxes(HANDS_RIGHT_AXES, k);
+      this.camera.getWorldQuaternion(_fpQ3);
+      this.orientHandCam('Right', a[0], a[1], a[2], a[3], a[4], a[5], _fpQ3, _fpQ2);
+      arms.setHandWorldQuat(arms.rightHand, _fpQ2);
+    } else if (melee && arms.fistR) {
       // El mango cruza el puño cerrado: orientación inversa del marco del puño, mango en el origen del arma
       _fpQ2.copy(arms.fistR.quat).invert();
       _fpQ3.copy(wq).multiply(_fpQ2);
@@ -2713,9 +2833,24 @@ export class FirstPersonWeaponRig {
         arms.setHandWorldQuat(arms.leftHand, _fpQ2);
       }
     } else if (melee || (!fg && !anchors)) {
-      _fpTarget.set(-0.3, -0.5, -0.2);
+      if (handsUp) {
+        // A puños: la izquierda en guardia delante y, en su golpe, estirada al frente
+        const k = this.handsLeftK || 0;
+        _fpTarget.set(
+          HANDS_LEFT_GUARD[0] + (HANDS_LEFT_HIT[0] - HANDS_LEFT_GUARD[0]) * k,
+          HANDS_LEFT_GUARD[1] + (HANDS_LEFT_HIT[1] - HANDS_LEFT_GUARD[1]) * k,
+          HANDS_LEFT_GUARD[2] + (HANDS_LEFT_HIT[2] - HANDS_LEFT_GUARD[2]) * k
+        );
+      } else _fpTarget.set(-0.3, -0.5, -0.2);
       this.camera.localToWorld(_fpTarget);
+      if (handsUp) this.extendReach('Left', arms.leftHand, _fpTarget);
       solveTwoBoneIK(arms.bones.get('LeftArm'), arms.bones.get('LeftForeArm'), arms.leftHand, _fpTarget, 1);
+      if (handsUp) {
+        const a = handsAxes(HANDS_LEFT_AXES, this.handsLeftK || 0);
+        this.camera.getWorldQuaternion(_fpQ3);
+        this.orientHandCam('Left', a[0], a[1], a[2], a[3], a[4], a[5], _fpQ3, _fpQ2);
+        arms.setHandWorldQuat(arms.leftHand, _fpQ2);
+      }
     } else {
       // Primero la orientación: orientSupportHand usa _fpV/_fpV2/_fpV3 como temporales (antes pisaba el punto de
       // agarre y la mano izquierda se iba ~1 m fuera del arma)
@@ -2726,13 +2861,15 @@ export class FirstPersonWeaponRig {
       this.gripHand('L', wMesh, _fpV, _fpQ2, arms.palmL, 'Left');
     }
     arms.setGrip?.(
-      melee ? 'fist' : this.currentWeapon === 'throwable' ? 'cup' : this.cycleRight ? 'fist' : 'handle',
+      handsUp ? 'punch' : melee ? 'fist' : this.currentWeapon === 'throwable' ? 'cup' : this.cycleRight ? 'fist' : 'handle',
       this.currentWeapon === 'throwable'
         ? this.pinHand && this.pinT > 0.35
           ? 'fist'
           : 'relaxed'
         : !melee && (!reloadHand || reloadHand === _fpCycleHand)
         ? 'forend'
+        : handsUp
+        ? 'punch'
         : 'relaxed'
     );
   }

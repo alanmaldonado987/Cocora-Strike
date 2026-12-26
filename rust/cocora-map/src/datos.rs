@@ -5,6 +5,7 @@
 //! texto/valor, en el orden de JS), 7 enteros i16, 8 enteros i32, 9 números f64 (u32 + elementos).
 
 use crate::huella::Valor;
+use cocora_math::js;
 use std::sync::OnceLock;
 
 const BIN: &[u8] = include_bytes!("../datos/estructuras.bin");
@@ -28,6 +29,18 @@ pub struct Casa3d {
     pub dims: Vec<f64>,
     pub doors: Vec<Vec<f64>>,
     pub windows: Vec<Vec<f64>>,
+}
+
+impl Casa3d {
+    /// `floorY` de `DH_TYPES`: la altura del piso, la base de sus puertas (sin puertas, el suelo).
+    pub fn piso(&self) -> f64 {
+        if self.doors.is_empty() {
+            return 0.0;
+        }
+        self.doors
+            .iter()
+            .fold(f64::INFINITY, |a, d| js::min(a, d[1]))
+    }
 }
 
 /// Puente de `PUENTES_3D` (con su `deck`).

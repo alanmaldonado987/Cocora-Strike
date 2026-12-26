@@ -18,8 +18,9 @@ import { SIGHTS, compatibleSights } from '../../shared/sights.js';
 import { SUPPRESSIBLE_WEAPONS } from '../../shared/suppressor.js';
 import { WEAPON_VARIANTS } from '../../shared/weaponVariants.js';
 import { ROCKET_FLIGHT, JAVELIN_LAUNCH, LOB_ELEVATION } from '../../shared/heavyFlight.js';
-import { DRONE_KILL_BONUS_TEST, DRONE_TYPES, HALCON_WEAPONS } from '../../shared/drones.js';
+import { DRONE_KILL_BONUS_TEST, DRONE_TYPES, HALCON_GUN, HALCON_WEAPONS } from '../../shared/drones.js';
 import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS } from '../../shared/weaponGroups.js';
+import { MELEE_COMBO, MELEE_HANDS, MELEE_PROFILES, MELEE_THROW } from '../../shared/melee.js';
 import * as equipos from '../../shared/teamMode.js';
 import * as abatido from '../../shared/downed.js';
 import * as resurgimiento from '../../shared/resurgenceMode.js';
@@ -98,11 +99,12 @@ const CAMPOS_BOT = {
   grenadeCooldownMs: 'n'
 };
 /** Cómo se porta cada especie de `WILDLIFE_TYPES`. */
-const CONDUCTAS = { predator: 'Conducta::Depredador', timid: 'Conducta::Timido', aerial: 'Conducta::Volador' };
+const CONDUCTAS = { predator: 'Conducta::Depredador', defensive: 'Conducta::Defensivo', timid: 'Conducta::Timido', aerial: 'Conducta::Volador' };
 const CAMPOS_ESPECIE = {
   id: 't', name: 't',
   behavior: (v, d) => CONDUCTAS[v] ?? (() => { throw new Error(`${d}: conducta desconocida: ${v}`); })(),
   maxHp: 'n', radius: 'n', height: 'n', walkSpeed: 'n', runSpeed: 'n', attackRange: 'n', attackDamage: 'n', attackCooldownMs: 'n',
+  alertRange: 'n?', alertPatienceMs: 'n?', chargeRange: 'n?', fleeRange: 'n?', hearRange: 'n?', noiseAggroRange: 'n?', hostileMs: 'n?',
   lootDrop: (v, d) => `&[${v.map((x) => t(x, d)).join(', ')}]`
 };
 const CAMPOS_BOTIN = { id: 't', label: 't', color: '-', pickupRadius: 'n', autoPickup: 'b', amount: 'n?', heal: 'n?', sight: 't?' };
@@ -173,7 +175,10 @@ const CAMPOS_RESURGIMIENTO = { teamSize: 'n', durationSec: 'n', weapons: 't', fi
 const numeros = (obj) => Object.fromEntries(Object.entries(obj).filter(([, v]) => typeof v === 'number'));
 function drones() {
   const { atlas, halcon } = DRONE_TYPES;
-  const armas = Object.entries(HALCON_WEAPONS).map(([id, w]) => {
+  // La torreta va aparte: no suelta proyectiles, dispara balas
+  const { gun, ...lanzables } = HALCON_WEAPONS;
+  if (Object.values(lanzables).some((w) => w.gun)) throw new Error('HALCON_WEAPONS: hay otra torreta y Rust solo porta una');
+  const armas = Object.entries(lanzables).map(([id, w]) => {
     if (w.parts.length !== w.count) throw new Error(`HALCON_WEAPONS.${id}: ${w.count} armas y ${w.parts.length} piezas`);
     return `    ArmaHalcon { id: ${t(id, 'halcon')}, projectile: ${t(w.projectile, id)}, cooldown_ms: ${f(w.cooldownMs, id)}, parts: &[${w.parts.map((p) => t(p, id)).join(', ')}] },\n`;
   });
@@ -183,7 +188,32 @@ function drones() {
     modulo('ATLAS', numeros(atlas)) +
     `/// \`DRONE_TYPES.atlas.crashBlast\`, con el tipo que le pone \`crashDrone\`\npub const ESTALLIDO_ATLAS: Explosivo = ${literal('Explosivo', CAMPOS_EXPLOSIVO, { kind: 'frag', ...atlas.crashBlast }, 'crashBlast')};\n` +
     modulo('HALCON', numeros(halcon)) +
-    `/// \`HALCON_WEAPONS\`, en su orden\npub const ARMAS_HALCON: [ArmaHalcon; ${armas.length}] = [\n${armas.join('')}];\n`
+    `/// \`HALCON_WEAPONS\` sin la torreta, en su orden\npub const ARMAS_HALCON: [ArmaHalcon; ${armas.length}] = [\n${armas.join('')}];\n` +
+    `/// \`HALCON_WEAPONS.gun.count\`: balas de la torreta\npub const BALAS_TORRETA: f64 = ${f(gun.count, 'gun.count')};\n` +
+    `/// \`HALCON_GUN\`: solo lo que cambia frente a las demás balas; \`throughBounds\` lo lleva la bala\npub const TORRETA_HALCON: Arma = ${torreta()};\n`
+  );
+}
+
+/** `HALCON_GUN` como un arma del mapa: lo que no trae queda en nada (la munición la lleva el dron). */
+function torreta() {
+  const { throughBounds, ...gun } = HALCON_GUN;
+  if (throughBounds !== true) throw new Error('HALCON_GUN.throughBounds: Rust supone que atraviesa los límites');
+  return literal('Arma', CAMPOS_ARMA, { slot: 0, magSize: 0, reloadMs: 0, pellets: 1, moveSpeedMult: 1, ...gun }, 'HALCON_GUN');
+}
+
+/** `MELEE_PROFILES`, `MELEE_COMBO` y `MELEE_THROW` (`melee.js`). */
+function melee() {
+  const perfil = (k) => {
+    const { steps, kind, ...p } = MELEE_PROFILES[k];
+    if (kind !== k || steps.length !== MELEE_COMBO.steps) throw new Error(`MELEE_PROFILES.${k}: ${steps.length} golpes`);
+    return `Perfil { kind: ${t(kind, k)}, ${Object.entries(p).map(([c, v]) => `${snake(c)}: ${f(v, `${k}.${c}`)}`).join(', ')}, steps: [${steps.map((s, i) => literal('Paso', { mult: 'n', recoverMs: 'n' }, s, `${k}[${i}]`)).join(', ')}] }`;
+  };
+  return (
+    `/// \`MELEE_HANDS\`: el valor de \`weaponSkins.fists\` cuando se va a puños\npub const MELEE_HANDS: &str = ${t(MELEE_HANDS, 'MELEE_HANDS')};\n` +
+    `/// \`MELEE_COMBO.steps\`\npub const PASOS_CADENA: usize = ${MELEE_COMBO.steps};\n` +
+    num('`MELEE_COMBO.windowMs`', 'VENTANA_CADENA_MS', MELEE_COMBO.windowMs) +
+    ['blade', 'hands'].map((k) => `/// \`MELEE_PROFILES.${k}\`\npub const PERFIL_${k === 'blade' ? 'HOJA' : 'PUNOS'}: Perfil = ${perfil(k)};\n`).join('') +
+    modulo('MELEE_THROW', MELEE_THROW)
   );
 }
 
@@ -204,6 +234,7 @@ use crate::bots::NivelBot;
 use crate::carrera::ConfigCarrera;
 use crate::dron::ArmaHalcon;
 use crate::equipos::ConfigEquipos;
+use crate::melee::{Paso, Perfil};
 use crate::fauna::{Conducta, Especie};
 use crate::resurgimiento::ConfigResurgimiento;
 use crate::vuelo::PerfilCohete;
@@ -231,6 +262,7 @@ use crate::vuelo::PerfilCohete;
     `/// \`ROCKET_FLIGHT\` (\`heavyFlight.js\`)\npub const VUELO_COHETES: [(&str, PerfilCohete); ${Object.keys(ROCKET_FLIGHT).length}] = [${Object.entries(ROCKET_FLIGHT).map(([k, v]) => `(${t(k, k)}, ${literal('PerfilCohete', { ejectSpeed: 'n', igniteS: 'n', accel: 'n', maxSpeed: 'n' }, v, k)})`).join(', ')}];\n`,
     modulo('JAVELIN_LAUNCH', JAVELIN_LAUNCH),
     drones(),
+    melee(),
     tabla('`WILDLIFE_TYPES`, en su orden', 'ESPECIES', 'Especie', CAMPOS_ESPECIE, config.WILDLIFE_TYPES),
     lista('`BOT_DIFFICULTIES`: sus ids', 'DIFICULTADES_BOT', Object.keys(config.BOT_DIFFICULTIES)),
     tabla('`BOT_DIFFICULTIES`, en su orden', 'NIVELES_BOT', 'NivelBot', CAMPOS_BOT, config.BOT_DIFFICULTIES),

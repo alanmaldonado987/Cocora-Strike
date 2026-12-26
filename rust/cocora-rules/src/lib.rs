@@ -20,6 +20,7 @@ pub mod fauna;
 pub mod granada;
 pub mod grupos;
 pub mod impacto;
+pub mod melee;
 pub mod proteccion;
 pub mod rayos;
 pub mod recarga;

@@ -201,16 +201,23 @@ pub(crate) fn colisiones_paseo(
             i += 1.0;
         }
     }
-    // Bases de las pilas del levadizo, bajo los extremos del tablero
+    // Estribos del levadizo, bajo los extremos del tablero: rectos, girados como el puente (la tangente de la avenida en
+    // el centro del caño), no siguiendo la curva
     if let Some(bc) = s.canos.iter().find(|k| k.bascule) {
+        let en = |cx: f64| a_mundo(cx, perfil_cz(perfil, cx));
+        let (wx, wz) = en(bc.cx);
+        let (x0, z0) = en(bc.cx - 1.0);
+        let (x1, z1) = en(bc.cx + 1.0);
+        let len = js::hypot(&[x1 - x0, z1 - z0]);
+        let tx = (x1 - x0) / len;
+        let tz = (z1 - z0) / len;
         let leaf_half = bc.deck_half - bc.frame;
         for end in [-1.0, 1.0] {
-            let mut d = leaf_half - 4.6;
-            while d <= leaf_half {
-                let cx = bc.cx + end * d;
-                let mut off = -13.6;
-                while off <= 13.6 {
-                    let (x, z) = a_mundo(cx, perfil_cz(perfil, cx) + off);
+            for d in [leaf_half - 1.0, leaf_half - 0.45, leaf_half - 0.15] {
+                let mut w = -10.0;
+                while w <= 10.0 {
+                    let x = wx + tx * end * d - tz * w;
+                    let z = wz + tz * end * d + tx * w;
                     caja(
                         col,
                         x - 0.4,
@@ -222,9 +229,8 @@ pub(crate) fn colisiones_paseo(
                         false,
                         "malecon_static",
                     );
-                    off += 0.7;
+                    w += 0.625;
                 }
-                d += 0.7;
             }
         }
     }

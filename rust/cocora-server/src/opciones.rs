@@ -10,7 +10,7 @@ use std::time::Duration;
 pub const USO: &str = "Uso: cocora-server [--puerto <n>] [--raiz <carpeta>] [--personas <n>]
   [--gracia <ms>] [--gracia-sala <ms>] [--relevo-ficha <ms>] [--panel] [--semilla <n>] [--eco [--bytes-tick <n>]]
 Variables, en el sistema o en un archivo .env de la carpeta (las del sistema mandan): PORT (3000), HOST (0.0.0.0, abierto a la red; 127.0.0.1 es solo este equipo), MAX_PLAYERS, PUBLIC_URL, LOG_CONNECTIONS=0,
-  COCORA_CANAL=1 (el estado del mundo por UDP, en el mismo número de puerto), COCORA_GRABAR=1, COCORA_GRABAR_DIR, ERROR_LOG_DIR (la carpeta del registro de errores: logs), TRUST_PROXY=1 y,
+  COCORA_CANAL=1 (el estado del mundo por UDP, en el mismo número de puerto), COCORA_GRABAR=1, COCORA_GRABAR_DIR, ERROR_LOG_DIR (la carpeta del registro de errores: logs), DATA_DIR (la de las cuentas de los jugadores: datos), ACCOUNTS=0 (sin cuentas), TRUST_PROXY=1 y,
   para el panel /admin, ADMIN_PASSWORD, ADMIN_USER, ADMIN_ALLOWED_IPS y ADMIN_SESSION_HOURS";
 
 /// La sesión del panel más larga.
@@ -34,6 +34,8 @@ pub struct Opciones {
     pub grabar_en: Option<PathBuf>,
     /// Dónde va el registro de errores.
     pub registro_en: PathBuf,
+    /// La carpeta de `cuentas.db`, si hay cuentas (`DATA_DIR`, `ACCOUNTS`).
+    pub cuentas_en: Option<PathBuf>,
     /// `TRUST_PROXY`
     pub proxy: Proxy,
     /// Ofrecer el canal UDP. Con un proxy delante no: la dirección por donde entra el jugador no es la de este equipo.
@@ -105,6 +107,8 @@ pub fn leer(
             variable("COCORA_GRABAR_DIR").map_or_else(|| "recordings".into(), PathBuf::from)
         }),
         registro_en: variable("ERROR_LOG_DIR").map_or_else(|| "logs".into(), PathBuf::from),
+        cuentas_en: (entorno("ACCOUNTS").as_deref() != Some("0"))
+            .then(|| variable("DATA_DIR").map_or_else(|| "datos".into(), PathBuf::from)),
         proxy,
         canal: variable("COCORA_CANAL").as_deref() == Some("1") && !proxy.confia(),
         admin: acceso(&entorno),
@@ -170,6 +174,10 @@ mod tests {
         }
         assert!(!o.eco && !o.panel && o.anotar && o.grabar_en.is_none());
         assert_eq!(o.registro_en, PathBuf::from("logs"));
+        assert_eq!(o.cuentas_en, Some("datos".into()));
+        let en_otra = con(&[], &[("DATA_DIR", "otra")]).unwrap().cuentas_en;
+        assert_eq!(en_otra, Some("otra".into()));
+        assert_eq!(con(&[], &[("ACCOUNTS", "0")]).unwrap().cuentas_en, None);
         let o = con(
             &["--eco", "--bytes-tick", "9", "--puerto", "0"],
             &[("PORT", "80")],

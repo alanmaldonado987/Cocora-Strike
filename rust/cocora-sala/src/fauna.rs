@@ -2,7 +2,7 @@
 
 use crate::bots::{normalizar_angulo, rodear_sin_memoria};
 use crate::combate::{Atacante, Dano};
-use crate::jugador::Punto;
+use crate::jugador::{Jugador, Punto};
 use crate::rebobinado::{entre, vaiven, Historial};
 use crate::resurgimiento::cuantizar;
 use crate::sala::{Fase, Sala, TICK_DT};
@@ -23,8 +23,17 @@ use std::f64::consts::PI;
 /// Gravedad (m/s²) y salto (m/s) de los animales.
 const GRAVEDAD: f64 = 22.0;
 const SALTO: f64 = 7.4;
-/// Cuánto persigue un depredador a quien lo hirió, y cuánto huye un chigüiro herido o que oyó un tiro.
+/// Cuánto persigue un animal a su presa si su especie no dice otra cosa, y cuánto huye un chigüiro herido o que oyó un tiro.
 const RENCOR_MS: f64 = 18_000.0;
+/// Cuánto huye de quien se le acercó, y cuánto queda en alerta por un ruido o por alguien a la vista.
+const HUYE_DE_ALGUIEN_MS: f64 = 6000.0;
+const ALERTA_POR_RUIDO_MS: f64 = 3500.0;
+const ALERTA_POR_ALGUIEN_MS: f64 = 700.0;
+/// Cada cuánto mira a su alrededor.
+const MIRA_CADA_MS: f64 = 300.0;
+/// Hasta dónde (m, por fuerza del ruido) abre su vuelo el cóndor, y su vuelta más amplia.
+const CONDOR_OYE_M: f64 = 90.0;
+const VUELTA_MAXIMA: f64 = 165.0;
 const HUYE_HERIDO_MS: f64 = 8000.0;
 const HUYE_DEL_RUIDO_MS: f64 = 7000.0;
 /// Hasta dónde (m) espanta un disparo a un chigüiro.
@@ -78,6 +87,10 @@ pub struct Animal {
     huye_hasta: f64,
     /// `lastAttackAt`
     ataco_en: f64,
+    /// `nextSenseAt`, `alertSince` y `alertUntil`: cuándo vuelve a mirar, y desde y hasta cuándo está en alerta (0: no).
+    pub(crate) mira_en: f64,
+    pub(crate) alerta_desde: f64,
+    pub(crate) alerta_hasta: f64,
     /// `stuckRefX`, `stuckRefZ` y `stuckTimer`
     atasco_ref: [f64; 2],
     atasco: f64,
@@ -146,6 +159,20 @@ impl Animal {
         self.pose = "run";
         self.huye_de = de;
         self.huye_hasta = hasta;
+        self.alerta_desde = 0.0;
+    }
+
+    /// `alertWildlife(animal, x, z, now, ms)`: quieto, mirando hacia allá.
+    fn alertar(&mut self, [x, z]: [f64; 2], hasta: f64) {
+        self.pose = "alert";
+        self.cuerpo.yaw = js::atan2(x - self.cuerpo.x, z - self.cuerpo.z);
+        self.alerta_hasta = hasta;
+        self.decide_en = js::max(self.decide_en, hasta);
+    }
+
+    /// Abre la vuelta del cóndor.
+    fn abrir_la_vuelta(&mut self, m: f64) {
+        self.radio = js::min(VUELTA_MAXIMA, self.radio + m);
     }
 
     fn brincar(&mut self) {
@@ -254,8 +281,17 @@ impl Sala {
         let MapaJugable::Valle(valle) = mapa else {
             return;
         };
+        // Uno de cada tres sitios de chigüiro es de una danta (aquí y no en el generador: el mapa y su semilla no cambian)
+        let mut chiguiros = 0;
         for sitio in valle.ctx.fauna.clone() {
-            if let Some(e) = especie(sitio.species) {
+            let mut cual = sitio.species;
+            if cual == "capybara" {
+                chiguiros += 1;
+                if chiguiros % 3 == 0 {
+                    cual = "tapir";
+                }
+            }
+            if let Some(e) = especie(cual) {
                 let azar = [(); 5].map(|()| azar.next_f64());
                 self.crear_animal(e, [sitio.x, sitio.y, sitio.z], azar);
             }
@@ -303,6 +339,9 @@ impl Sala {
             huye_de: [0.0; 2],
             huye_hasta: 0.0,
             ataco_en: 0.0,
+            mira_en: 0.0,
+            alerta_desde: 0.0,
+            alerta_hasta: 0.0,
             atasco_ref: [x, z],
             atasco: 0.0,
             recorrido: Historial::new(),
@@ -368,23 +407,119 @@ impl Sala {
             self.emitir("wildlife_killed", muerto);
             return;
         }
-        let a = &mut self.fauna[id];
+        let i = self.fauna.get_index_of(id).expect("fauna");
+        let a = &mut self.fauna[i];
         match (e.behavior, quien) {
-            (Conducta::Depredador, Some(q)) => {
-                let ya = a.animo == Animo::Hostil;
-                a.animo = Animo::Hostil;
-                a.pose = "run";
-                a.blanco = Some(q.id.clone());
-                a.hostil_hasta = ahora + RENCOR_MS;
-                if !ya {
-                    let [x, y, z] = en;
-                    let datos = aviso(json!({ "targetId": q.id, "x": x, "y": y, "z": z }));
-                    self.emitir("wildlife_aggro", datos);
-                }
-            }
+            (Conducta::Depredador | Conducta::Defensivo, Some(q)) => self.enfurecer(i, &q.id),
             (Conducta::Timido, Some(q)) => a.huir([q.x, q.z], ahora + HUYE_HERIDO_MS),
-            (Conducta::Volador, _) => a.radio = js::min(165.0, a.radio + 20.0),
+            (Conducta::Volador, _) => a.abrir_la_vuelta(20.0),
             _ => {}
+        }
+    }
+
+    /// `aggroWildlife(animal, target, now)`: va por él, y se avisa la primera vez.
+    fn enfurecer(&mut self, i: usize, presa: &str) {
+        let (id, a) = self.fauna.get_index_mut(i).expect("fauna");
+        let (e, ya) = (a.especie, a.animo == Animo::Hostil);
+        a.animo = Animo::Hostil;
+        a.pose = "run";
+        a.blanco = Some(presa.to_string());
+        a.hostil_hasta = self.ahora + e.hostile_ms.unwrap_or(RENCOR_MS);
+        a.alerta_desde = 0.0;
+        if ya {
+            return;
+        }
+        let datos = json!({
+            "animalId": id,
+            "species": e.id,
+            "speciesName": e.name,
+            "targetId": presa,
+            "x": a.cuerpo.x, "y": a.cuerpo.y, "z": a.cuerpo.z,
+        });
+        self.emitir("wildlife_aggro", datos);
+    }
+
+    /// `wildlifeHearNoise(x, z, source, loudness, now)`: un disparo sin silenciador (1) o una explosión (2). Los
+    /// depredadores van por quien lo hizo si fue cerca y, si no, se ponen en alerta; los demás huyen. El que ya persigue a
+    /// alguien no cambia de presa.
+    pub(crate) fn oir_ruido(&mut self, de: [f64; 2], quien: Option<&Atacante>, fuerza: f64) {
+        if self.fase != Fase::Jugando {
+            return;
+        }
+        let ahora = self.ahora;
+        let a_pie = quien.filter(|q| !q.salio);
+        let a_pie = a_pie.filter(|q| self.jugadores.get(&q.id).is_some_and(Jugador::en_tierra));
+        for i in 0..self.fauna.len() {
+            let a = &mut self.fauna[i];
+            if !a.vivo || a.animo == Animo::Hostil {
+                continue;
+            }
+            let (e, d) = (
+                a.especie,
+                js::hypot(&[a.cuerpo.x - de[0], a.cuerpo.z - de[1]]),
+            );
+            let Some(oye) = e.hear_range else {
+                if e.behavior == Conducta::Volador && d < CONDOR_OYE_M * fuerza {
+                    a.abrir_la_vuelta(6.0);
+                }
+                continue;
+            };
+            if d > oye * fuerza {
+                continue;
+            }
+            if e.behavior != Conducta::Depredador {
+                a.huir(de, ahora + HUYE_DEL_RUIDO_MS);
+                continue;
+            }
+            let cerca = e.noise_aggro_range.is_some_and(|m| d <= m * fuerza);
+            match a_pie.filter(|_| cerca) {
+                Some(q) => self.enfurecer(i, &q.id),
+                None if a.animo == Animo::Tranquilo => a.alertar(de, ahora + ALERTA_POR_RUIDO_MS),
+                None => {}
+            }
+        }
+    }
+
+    /// `senseWildlifeThreat(animal, spec, now)`: lo que nota a su alrededor, en calma: a quien esté a pie más cerca.
+    /// Agachado se le puede acercar a la mitad de la distancia.
+    pub(crate) fn notar_a_alguien(&mut self, i: usize, alerta: f64) {
+        let ahora = self.ahora;
+        let a = &self.fauna[i];
+        let (e, [x, y, z]) = (a.especie, a.punto());
+        let mut cerca: Option<(&Jugador, f64)> = None;
+        for p in self.jugadores.values() {
+            let c = &p.cuerpo;
+            if !p.en_tierra() || js::abs(c.y - y) > 12.0 {
+                continue;
+            }
+            let d = js::hypot(&[c.x - x, c.z - z]) / if c.is_crouching { 0.5 } else { 1.0 };
+            if cerca.is_none_or(|(_, m)| d < m) {
+                cerca = Some((p, d));
+            }
+        }
+        let Some((p, d)) = cerca else {
+            self.fauna[i].alerta_desde = 0.0;
+            return;
+        };
+        let (id, en) = (p.id.clone(), [p.cuerpo.x, p.cuerpo.z]);
+        let pelea = matches!(e.behavior, Conducta::Depredador | Conducta::Defensivo);
+        let a = &mut self.fauna[i];
+        if pelea && e.charge_range.is_some_and(|m| d <= m) {
+            self.enfurecer(i, &id);
+        } else if e.flee_range.is_some_and(|m| m != 0.0 && d <= m) {
+            a.huir(en, ahora + HUYE_DE_ALGUIEN_MS);
+        } else if d <= alerta {
+            if a.alerta_desde == 0.0 {
+                a.alerta_desde = ahora;
+            }
+            let paciencia = e.alert_patience_ms.unwrap_or(f64::NAN);
+            if pelea && ahora - a.alerta_desde >= paciencia {
+                self.enfurecer(i, &id);
+            } else {
+                a.alertar(en, ahora + ALERTA_POR_ALGUIEN_MS);
+            }
+        } else {
+            a.alerta_desde = 0.0;
         }
     }
 
@@ -443,6 +578,20 @@ impl Sala {
                     a.asentar(mapa);
                     continue;
                 }
+            }
+            // Con la partida terminada ya no se fija en nadie
+            let mira = self.fase == Fase::Jugando && self.ahora >= a.mira_en;
+            if let Some(alerta) = a.especie.alert_range.filter(|_| mira) {
+                self.fauna[i].mira_en = self.ahora + MIRA_CADA_MS;
+                self.notar_a_alguien(i, alerta);
+                if self.fauna[i].animo != Animo::Tranquilo {
+                    continue; // embiste o huye desde el siguiente tick
+                }
+            }
+            // Fin de la alerta: vuelve a lo suyo
+            let a = &mut self.fauna[i];
+            if a.pose == "alert" && self.ahora >= a.alerta_hasta {
+                a.decide_en = self.ahora;
             }
             self.dejar_pasear(i);
         }

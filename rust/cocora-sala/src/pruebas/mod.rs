@@ -2,8 +2,11 @@
 //! mismas cifras de las pruebas de JavaScript de donde vienen. `docs/EQUIVALENCIA_PRUEBAS.md` dice cuál es cuál.
 
 mod bots;
+mod cerca;
 mod drones;
 mod explosivos;
+mod fauna;
+mod melee;
 mod partidas;
 mod personas;
 mod vehiculos;

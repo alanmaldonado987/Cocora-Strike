@@ -1,10 +1,11 @@
 //! El botín (`server/room/loot.js`): cómo se reparte al empezar, los regalos, las cajas y qué pasa al recoger algo.
 
-use crate::equipos::Tipo;
+use crate::equipos::{Partida, Tipo};
 use crate::explosivos::LANZABLE;
 use crate::jugador::{accesorios_json, armas_json, mapa_json, Jugador, Punto};
 use crate::resurgimiento::cuantizar;
 use crate::sala::{Azar, Sala};
+use cocora_map::contexto::Botin as Sitio;
 use cocora_map::datos::estructuras;
 use cocora_map::escenarios::IdEscenario;
 use cocora_map::espacial::Forma;
@@ -156,13 +157,17 @@ pub struct Objeto {
     /// `model` y `rotY` de un regalo
     pub modelo: usize,
     pub giro: f64,
-    /// `scatter` de un regalo del árbol de Navidad (`treeGift`): a cuánto cae lo suyo.
+    /// `scatter` de un regalo del árbol de Navidad (`treeGift`) o con un dron: a cuánto cae lo suyo.
     pub del_arbol: Option<f64>,
     /// `fromGift`
     pub de_regalo: Option<String>,
     pub soltada: Option<Soltada>,
     /// `ownerName` de la caja de un caído
     pub dueno: Option<String>,
+    /// `droneGift`: regalo con un dron, en los mapas sin árbol de Navidad; lo suyo cae igual de cerca.
+    pub con_dron: bool,
+    /// `thrownBy`: quién lanzó esta arma blanca.
+    pub lanzada_por: Option<String>,
     /// `airdrop`: la caja de un paquete aéreo
     pub del_avion: bool,
 }
@@ -418,7 +423,11 @@ impl Objeto {
             v["opened"] = json!(self.abierto);
             if let Some(cerca) = self.del_arbol {
                 v["scatter"] = json!(cerca);
-                v["treeGift"] = json!(true);
+                v[if self.con_dron {
+                    "droneGift"
+                } else {
+                    "treeGift"
+                }] = json!(true);
             }
         }
         match &self.contenido {
@@ -430,6 +439,9 @@ impl Objeto {
         }
         if let Some(d) = &self.dueno {
             v["ownerName"] = json!(d);
+        }
+        if let Some(id) = &self.lanzada_por {
+            v["thrownBy"] = json!(id);
         }
         if self.del_avion {
             v["airdrop"] = json!(true);
@@ -491,6 +503,8 @@ impl Sala {
             modelo: 0,
             giro: 0.0,
             del_arbol: None,
+            con_dron: false,
+            lanzada_por: None,
             de_regalo: None,
             soltada: None,
             dueno: None,
@@ -524,6 +538,7 @@ impl Sala {
         let todo = self.por_repartir();
         self.poner_regalos(todo, GIFT_BOXES);
         self.regalos_del_arbol();
+        self.regalos_con_drones();
     }
 
     /// `spawnZoneLoot(center, radius)`: en Equipos, más regalos dentro de la zona de combate. Se compara con el agua del
@@ -638,6 +653,48 @@ impl Sala {
             let sitio = Punto { y: p.y + 0.02, ..p };
             let regalo = self.crear_regalo(vec![suelto("drone_atlas", None)], sitio, true);
             regalo.del_arbol = Some(0.6);
+        }
+    }
+
+    /// `spawnDroneGifts()`: en los mapas sin árbol, los mismos tres regalos junto a puntos de botín separados entre sí. Por
+    /// bandos, los más cercanos al centro entre las bases, para que nadie los tenga en casa.
+    fn regalos_con_drones(&mut self) {
+        let mapa = &self.campo.as_ref().expect("sin mapa").mapa;
+        if matches!(mapa, MapaJugable::Valle(v) if v.estructuras.christmas_tree.is_some()) {
+            return;
+        }
+        let pequeno = mapa.limites_juego().is_some();
+        let mut puntos = mapa.puntos_de_botin();
+        if puntos.is_empty() {
+            return;
+        }
+        if let Some([cx, cz]) = self.partida.as_ref().map(Partida::centro) {
+            let lejos = |p: &Sitio| js::hypot(&[p.x - cx, p.z - cz]);
+            puntos.sort_by(|a, b| lejos(a).total_cmp(&lejos(b)));
+        } else {
+            for i in (1..puntos.len()).rev() {
+                puntos.swap(i, self.azar.indice(i + 1));
+            }
+        }
+        let aparte = if pequeno { 18.0 } else { 60.0 };
+        let mut elegidos: Vec<Sitio> = Vec::new();
+        for p in puntos {
+            let lejos = |e: &Sitio| js::hypot(&[e.x - p.x, e.z - p.z]) >= aparte;
+            if elegidos.iter().all(lejos) {
+                elegidos.push(p);
+            }
+            if elegidos.len() == REGALOS_CON_DRONES.len() {
+                break;
+            }
+        }
+        for (p, dron) in elegidos.into_iter().zip(REGALOS_CON_DRONES) {
+            // Un poco al lado del botín que ya hay en ese punto
+            let a = self.azar.pedir() * PI * 2.0;
+            let (x, z) = (p.x + js::cos(a) * 1.4, p.z + js::sin(a) * 1.4);
+            let (sitio, plano) = self.sitio_seguro(x, p.y, z);
+            let regalo = self.crear_regalo(vec![suelto(dron, None)], sitio, plano);
+            regalo.del_arbol = Some(1.2);
+            regalo.con_dron = true;
         }
     }
 
@@ -822,6 +879,8 @@ fn libre_en_la_copa(mapa: &mut MapaJugable, x: f64, z: f64, y: f64) -> bool {
     };
     !cerca.iter().any(estorba)
 }
+/// `DRONE_GIFT_CONTENTS`: qué dron trae cada regalo de un mapa sin árbol de Navidad.
+const REGALOS_CON_DRONES: [&str; 3] = ["drone_halcon", "drone_atlas", "drone_atlas"];
 /// `GIFT_SCATTER_MIN` y `GIFT_SCATTER_MAX`: a cuánto cae lo que sale de un regalo.
 const GIFT_SCATTER_MIN: f64 = 2.1;
 const GIFT_SCATTER_MAX: f64 = 2.9;
@@ -857,7 +916,9 @@ impl Sala {
             let suya = o.soltada.as_ref().is_some_and(|s| s.por == p.id);
             let sola = ficha_de(o.tipo).auto_pickup
                 || p.es_bot
-                || (p.lleva.equipped == "fists" && !matches!(o.tipo, "melee" | "crate" | "gift"));
+                || (p.lleva.equipped == "fists" && !matches!(o.tipo, "melee" | "crate" | "gift"))
+                // Quien lanzó su arma blanca recoge esa u otra al pasar por encima
+                || (o.tipo == "melee" && p.a_punos() && p.guardada.is_none());
             if dx * dx + dz * dz > alcance_2 || suya || !sola {
                 k += 1;
                 continue;
@@ -1242,7 +1303,9 @@ impl Jugador {
         match o.tipo {
             "melee" => match o.variante {
                 Some(v) if l.weapon_skins.get("fists") != Some(v) => {
-                    l.weapon_skins.poner("fists", v)
+                    l.weapon_skins.poner("fists", v);
+                    self.guardada = None; // si iba a puños con otra guardada, esta la reemplaza
+                    self.cadena.paso = None;
                 }
                 _ => return false,
             },

@@ -12,11 +12,148 @@ import { rigQuadruped } from './quadrupedRig.js';
 
 const _wildSample = createSampleOut();
 
+/** Postura del servidor -> clip del modelo (el primero que tenga el animal; si no, idle). */
+const CLIP_FOR_POSE = { alert: ['alert', 'idle'], wander: ['walk'], run: ['run', 'walk'], attack: ['attack', 'run'], graze: ['graze', 'idle'], rest: ['rest', 'idle'] };
+/** Parte del ciclo en que una pata va apoyada: con ella sale la velocidad a la que el clip no patina. */
+const STANCE_SHARE = { walk: 0.65, run: 0.4 };
+/** clip -> velocidad (m/s) a la que fue animado, medida con el recorrido de una pata delantera. */
+const _clipSpeed = new WeakMap();
+const _footPos = new THREE.Vector3();
+/**
+ * Modelos que Meshy generó con el cuello torcido (la cabeza apuntaba a un lado en todos los clips, también quieto): giro
+ * en grados alrededor de la vertical de todo el modelo (`yaw`) y de cada hueso, que se suma al clip en cada fotograma.
+ * Medido de arriba con el rumbo cadera-pecho y pecho-cabeza: oso −9° y +35°, jaguar −1° y +16°.
+ */
+const NECK_FIX = {
+  bear: { yaw: 9, bones: { chest: -12, neck1: -22, head: -14 } },
+  jaguar: { yaw: 0, bones: { neck1: -8, neck2: -8 } }
+};
+const _upAxis = new THREE.Vector3();
+const _parentQuat = new THREE.Quaternion();
+
+/**
+ * Prepara la corrección de cuello de una copia (en reposo, recién creada): por hueso, el giro en el marco de su padre.
+ * @returns {{ bone: THREE.Bone, q: THREE.Quaternion, last: THREE.Quaternion }[]}
+ */
+function buildNeckFix(glb, species) {
+  const fix = NECK_FIX[species];
+  if (!fix) return [];
+  glb.rotation.y += THREE.MathUtils.degToRad(fix.yaw);
+  glb.updateMatrixWorld(true);
+  const out = [];
+  glb.traverse((o) => {
+    const deg = o.isBone ? fix.bones[o.name] : undefined;
+    if (deg === undefined) return;
+    _upAxis.set(0, 1, 0).applyQuaternion(o.parent.getWorldQuaternion(_parentQuat).invert()).normalize();
+    out.push({ bone: o, q: new THREE.Quaternion().setFromAxisAngle(_upAxis, THREE.MathUtils.degToRad(deg)), last: new THREE.Quaternion(NaN, 0, 0, 1) });
+  });
+  return out;
+}
+
+/**
+ * Velocidad de avance a la que un clip de andar no patina: lo que recorre la pata hacia atrás mientras va apoyada.
+ * Se mide una vez por clip, con el modelo recién creado (aún sin animar).
+ * @param {THREE.Object3D} glb
+ * @param {THREE.AnimationClip} clip
+ * @param {'walk' | 'run'} kind
+ */
+function measureClipSpeed(glb, clip, kind) {
+  if (_clipSpeed.has(clip)) return;
+  let foot = null;
+  glb.traverse((o) => { if (!foot && o.isBone && /^front(Toe|Foot)/i.test(o.name)) foot = o; });
+  let speed = kind === 'run' ? 4.5 : 1.2;
+  if (foot && clip.duration > 0) {
+    const mixer = new THREE.AnimationMixer(glb);
+    mixer.clipAction(clip).play();
+    let min = Infinity, max = -Infinity;
+    for (let i = 0; i < 20; i++) {
+      mixer.setTime((clip.duration * i) / 20);
+      glb.updateMatrixWorld(true);
+      const z = foot.getWorldPosition(_footPos).z;
+      min = Math.min(min, z);
+      max = Math.max(max, z);
+    }
+    mixer.stopAllAction();
+    mixer.uncacheRoot(glb);
+    if (max - min > 0.02) speed = (max - min) / (STANCE_SHARE[kind] * clip.duration);
+  }
+  _clipSpeed.set(clip, speed);
+}
+
+/**
+ * Animales con esqueleto y clips. Cada clip tiene un peso que se acerca al que pide la postura (así se funden sin saltos).
+ * Al andar se mezclan walk y run según el avance real, con el ritmo del ciclo ajustado para que las patas no patinen:
+ * la fauna camina a 2-3,4 m/s, entre el paso lento y el galope de los clips.
+ */
+function updateClipAnimal(entry, dt) {
+  const m = entry.model;
+  const a = m.actions;
+  const p = m.root.position;
+  if (entry.lastX !== undefined && dt > 0) {
+    entry.speed = damp(entry.speed || 0, Math.hypot(p.x - entry.lastX, p.z - entry.lastZ) / dt, 6, dt);
+  }
+  entry.lastX = p.x;
+  entry.lastZ = p.z;
+  const v = entry.speed || 0;
+  let name = (CLIP_FOR_POSE[entry.pose] || []).find((n) => a[n]) || 'idle';
+  // Postura de andar pero quieto (llegó a su sitio, lo frena una pared): no camina en el puesto
+  if ((name === 'walk' || name === 'run') && v < 0.15 && a.idle) name = 'idle';
+  if (!a[name]) return;
+
+  const loco = (name === 'walk' || name === 'run') && a.walk && a.run;
+  let blend = 0;
+  if (loco) {
+    const vw = _clipSpeed.get(a.walk.getClip());
+    const vr = Math.max(vw + 0.1, _clipSpeed.get(a.run.getClip()));
+    const dw = a.walk.getClip().duration;
+    const dr = a.run.getClip().duration;
+    blend = Math.min(1, Math.max(0, (v - vw) / (vr - vw)));
+    // Ciclos por segundo de la mezcla; fuera del tramo entre los dos clips se acelera o frena un poco
+    const pace = Math.min(1.6, Math.max(0.6, v / (vw + (vr - vw) * blend)));
+    const freq = ((1 - blend) / dw + blend / dr) * pace;
+    a.walk.timeScale = freq * dw;
+    a.run.timeScale = freq * dr;
+  } else {
+    const nominal = _clipSpeed.get(a[name].getClip());
+    a[name].timeScale = nominal ? Math.min(1.8, Math.max(0.6, v / nominal)) : 1;
+  }
+
+  const first = !m.weights;
+  m.weights ??= {};
+  for (const n in a) {
+    const act = a[n];
+    const target = loco ? (n === 'walk' ? 1 - blend : n === 'run' ? blend : 0) : n === name ? 1 : 0;
+    const w = first ? target : damp(m.weights[n] || 0, target, 8, dt);
+    m.weights[n] = w;
+    if (w > 0.003) {
+      if (!act.isRunning()) {
+        act.reset().play();
+        const d = act.getClip().duration;
+        // walk y run entran en el mismo punto del ciclo; el resto, cada animal en uno distinto al aparecer
+        if (loco && n === 'run' && a.walk.isRunning()) act.time = (a.walk.time / a.walk.getClip().duration) * d;
+        else if (loco && n === 'walk' && a.run.isRunning()) act.time = (a.run.time / a.run.getClip().duration) * d;
+        else if (first) act.time = ((entry.animPhase || 0) % 1) * d;
+      }
+      act.setEffectiveWeight(w);
+    } else if (act.isRunning()) {
+      act.stop();
+    }
+  }
+  m.current = a[name];
+  m.mixer.update(dt);
+  // Cuello enderezado sobre lo que dejó el clip (si el clip no tocó el hueso este fotograma, ya lo lleva puesto)
+  for (const f of m.neckFix) {
+    if (f.bone.quaternion.equals(f.last)) continue;
+    f.bone.quaternion.premultiply(f.q);
+    f.last.copy(f.bone.quaternion);
+  }
+}
+
 /** Distancia máxima a la que se dibuja y anima la fauna terrestre (metros, 3D). */
 export const WILDLIFE_VISIBLE_DISTANCE = 140;
 /** El cóndor vuela alto y su silueta se reconoce desde más lejos. */
 export const WILDLIFE_VISIBLE_DISTANCE_CONDOR = 260;
-/** Especie -> modelo GLB (client/assets/models/wildlife). El jaguar del repo es una silueta plana: sigue procedural. */
+/** Especie -> modelo GLB (client/assets/models/wildlife). Los de cuatro patas traen esqueleto y clips (tools/build_fauna.mjs). */
 const GLB_FAUNA = { bear: 'fauna_bear', capybara: 'fauna_capybara', tapir: 'fauna_tapir', jaguar: 'fauna_jaguar', condor: 'fauna_condor' };
 
 function createAnimalHealthBarSprite() {
@@ -123,6 +260,27 @@ function createWildlifeModel(species) {
       // El modelo viene erguido (posado con las alas abiertas): se tumba para volar horizontal, cabeza al frente
       glb.rotation.x = 1.2;
       glb.position.y = 0.9;
+    }
+    const clips = glb.userData.clips;
+    if (clips?.length) {
+      // Esqueleto y clips de Meshy (jaguar, oso, danta, chigüiro): la animación sale de los clips, no de los pivotes
+      glb.traverse((o) => { if (o.isSkinnedMesh) o.frustumCulled = false; }); // los huesos sacan la malla de su caja
+      bodyPivot.add(glb);
+      root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(glb);
+      hpBarSprite.position.y = box.max.y + 0.3;
+      alertSprite.position.y = box.max.y + 0.75;
+      const actions = {};
+      for (const clip of clips) {
+        if (clip.name === 'walk' || clip.name === 'run') measureClipSpeed(glb, clip, clip.name);
+      }
+      const mixer = new THREE.AnimationMixer(glb);
+      for (const clip of clips) actions[clip.name] = mixer.clipAction(clip);
+      const neckFix = buildNeckFix(glb, species);
+      return {
+        root, bodyPivot, headPivot, legFL, legFR, legBL, legBR, paws, tailPivot, wingL, wingR, wingOuterL, wingOuterR,
+        alertSprite, hpBarSprite, flashMaterials, species, isGlb: true, mixer, actions, neckFix, current: null
+      };
     }
     const rig = species === 'condor' ? null : rigQuadruped(glb);
     bodyPivot.add(glb);
@@ -346,6 +504,11 @@ export const wildlifeMethods = {
         for (const mat of m.flashMaterials) {
           mat.emissive.setHex(entry.flashTimer > 0 ? 0xdc2626 : 0x000000);
         }
+      }
+
+      if (m.mixer) {
+        updateClipAnimal(entry, dt);
+        continue;
       }
 
       if (m.species === 'condor') {

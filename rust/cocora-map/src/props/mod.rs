@@ -271,6 +271,15 @@ pub fn construir(ctx: &mut Contexto, e: &Estructuras) -> Props {
         rng,
         p: Props::default(),
     };
+    // Entradas de los puentes: 20 m de camino sin árboles ni rocas a cada lado, para que pasen los carros
+    for br in &g.e.bridges {
+        let mut d = br.span_half + 5.0;
+        while d <= br.span_half + 20.0 {
+            g.ctx.excluir(br.x - d, br.z, 2.6);
+            g.ctx.excluir(br.x + d, br.z, 2.6);
+            d += 2.5;
+        }
+    }
     rocas::crater(&mut g);
     rocas::cauce(&mut g);
     rocas::orillas(&mut g);

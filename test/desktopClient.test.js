@@ -1,4 +1,4 @@
-// Cliente de escritorio: ajustes (desktop/common/clientSettings.js) y dirección del servidor (serverAddress.js)
+// Cliente de escritorio: ajustes (desktop/common/clientSettings.js), dirección del servidor (serverAddress.js) y empaquetado
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -70,4 +70,15 @@ test('dirección: ¿es este equipo?', () => {
   assert.equal(isLocalUrl('http://localhost:3000/'), true);
   assert.equal(isLocalUrl('http://127.0.0.1:3000/'), true);
   assert.equal(isLocalUrl('http://192.168.1.20:3000/'), false);
+});
+
+test('escritorio: Electron empaqueta solo el cliente, sin el servidor ni Rust', () => {
+  const root = path.resolve(import.meta.dirname, '..');
+  const configs = fs.readdirSync(root).filter((f) => f.startsWith('electron-builder'));
+  assert.deepEqual(configs, ['electron-builder.cliente.json']);
+  const config = JSON.parse(fs.readFileSync(path.join(root, configs[0]), 'utf8'));
+  assert.equal(config.extraResources, undefined);
+  for (const f of config.files) assert.doesNotMatch(f, /^(rust|shared)\//, f);
+  const { scripts } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  for (const name of Object.keys(scripts).filter((n) => n.startsWith('dist:'))) assert.doesNotMatch(scripts[name], /cargo|servidor/, name);
 });

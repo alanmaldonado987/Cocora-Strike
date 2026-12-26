@@ -1,4 +1,4 @@
-/* desktop/server/panel.css — panel del servidor dedicado */
+/* panel/panel.css — panel de administración (/admin) */
 
 body { display: flex; flex-direction: column; overflow: hidden; }
 

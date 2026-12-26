@@ -3,7 +3,7 @@
 //!
 //! `archivos` (con `pagina` y `comprimidos`) y `web` son lo que se pide por HTTP, `red` recibe y limpia los mensajes, `canal` es el estado del mundo por UDP, `ritmo` es el hilo de la sala (`cocora-sala`), `conexiones` sabe quién es quién y
 //! `mallas` arma el mapa y la navegación de los bots en otro hilo. `registro` guarda los errores en `logs/` y `red_local` da las
-//! direcciones de este equipo. `entorno` lee el archivo `.env` y `estado` le cuenta al programa de escritorio cómo va. `admin` es el panel `/admin` y `consola` guarda lo último que se escribió, para él. Con `--eco` abre en su lugar la sala de prueba de la
+//! direcciones de este equipo. `entorno` lee el archivo `.env` y `estado` le cuenta a quien lo arrancó cómo va. `admin` es el panel `/admin` y `consola` guarda lo último que se escribió, para él. Con `--eco` abre en su lugar la sala de prueba de la
 //! conexión, la de `test/rustSocket.test.js`. `cuentas` guarda las de los jugadores y `con_cuenta` sabe cuál es de quién en la sala. `vigia` avisa si `shared/` cambia en el disco. Las opciones están en `opciones`.
 
 mod admin;
@@ -134,7 +134,7 @@ fn abrir_sala(
     Ok(ordenes)
 }
 
-/// Espera Ctrl+C, el cierre del sistema o el del programa de escritorio, y cierra bien la grabación.
+/// Espera Ctrl+C, el cierre del sistema o el de quien lo arrancó, y cierra bien la grabación.
 async fn esperar_cierre(sala: Sender<Orden>, panel: bool) {
     tokio::select! {
         () = pedido_del_sistema() => {}

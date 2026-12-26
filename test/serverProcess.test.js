@@ -1,5 +1,5 @@
 // test/serverProcess.test.js
-// El servidor de Rust como proceso del programa de escritorio (desktop/server/serverProcess.js y --panel): manda su estado sin
+// El servidor de Rust como proceso de npm start (tools/lib/serverProcess.mjs y --panel): manda su estado sin
 // abrir nada en la red, se cierra en orden con la grabación completa, y si el programa se cae no deja el puerto ocupado.
 // Fase 5a de docs/MIGRACION_RUST.md. Sin el binario (cargo build --release -p cocora-server --manifest-path rust/Cargo.toml)
 // se salta lo que lo necesita.
@@ -10,7 +10,7 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { findServerExe, lineReader, startServerProcess } from '../desktop/server/serverProcess.js';
+import { findServerExe, lineReader, startServerProcess } from '../tools/lib/serverProcess.mjs';
 import { connect, serverBinary } from '../tools/rust/pruebaSocket.mjs';
 import { replayInRust } from '../tools/rust/repetirGrabacion.mjs';
 import { startAutoMatch } from './helpers/jugadorAutomatico.mjs';
@@ -34,7 +34,7 @@ const portOpen = (port) => new Promise((resolve) => {
   probe.once('error', () => resolve(false));
 });
 
-/** Arranca el servidor como lo hace el programa de escritorio. */
+/** Arranca el servidor como lo hace npm start. */
 async function launch({ root = ROOT, exe = serverBinary(), env = {} } = {}) {
   const port = await freePort();
   const seen = { lines: [], status: [], exits: [] };
@@ -61,7 +61,7 @@ test('si el ejecutable no arranca lo dice y avisa una sola vez', async () => {
   assert.equal(findServerExe(path.join(ROOT, 'docs')), null);
 });
 
-describe('servidor de Rust para el programa de escritorio', { skip: serverBinary() ? false : 'falta compilar cocora-server', concurrency: 4 }, () => {
+describe('servidor de Rust como proceso de npm start', { skip: serverBinary() ? false : 'falta compilar cocora-server', concurrency: 4 }, () => {
   test('sin --panel no escribe su estado', async () => {
     await withServer([], async ({ server }) => {
       await wait(2500);
@@ -123,8 +123,8 @@ describe('servidor de Rust para el programa de escritorio', { skip: serverBinary
 
   test('si el programa se cae, el servidor se cierra solo y suelta el puerto', async () => {
     const port = await freePort();
-    // Un padre aparte que arranca el servidor como el programa de escritorio y al que se mata de golpe
-    const code = `import { startServerProcess } from ${JSON.stringify(new URL('../desktop/server/serverProcess.js', import.meta.url).href)};
+    // Un padre aparte que arranca el servidor como npm start y al que se mata de golpe
+    const code = `import { startServerProcess } from ${JSON.stringify(new URL('../tools/lib/serverProcess.mjs', import.meta.url).href)};
       startServerProcess({ exe: ${JSON.stringify(serverBinary())}, root: ${JSON.stringify(ROOT)}, env: process.env, onLine() {}, onStatus() {}, onExit() {} });`;
     const parent = spawn(process.execPath, ['--input-type=module', '-e', code], {
       env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', ACCOUNTS: '0', ERROR_LOG_DIR: LOG_DIR }, stdio: 'ignore'

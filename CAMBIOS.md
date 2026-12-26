@@ -1708,6 +1708,12 @@ Las pruebas abren el juego en un Chrome invisible que capturaba el mouse de verd
 - **Arreglado de `main`:** la ventana de Novedades se le abría a quien entraba por primera vez (la entrada automática guarda el apodo antes de que lleguen las novedades), y `datos/` en `.gitignore` también escondía `rust/*/datos`: ahora es `/datos/`.
 - **e2e:** guarda sus cuentas en una carpeta temporal, no en `datos/`, y comprueba el botón «Cuenta» y el código de recuperación.
 
+## 71. Se borra la ventana de escritorio del servidor
+
+- **Sale `npm run servidor`** con lo suyo: `desktop/server/`, `desktop/common/serverSettings.js`, su icono y la prueba `desktopServer`. El servidor se corre con `npm start`, se configura en `.env` y se mira en `/admin` (pide `ADMIN_PASSWORD`).
+- **Movidos:** `serverProcess.js` a `tools/lib/serverProcess.mjs` (lo usa `npm start`), `lanAddresses.js` a `test/helpers/direccionesLan.mjs` (solo lo usa una prueba) y `PROGRESO_AUDITORIA_ARMAS.md` a `docs/auditorias/`.
+- **Quien usó esa ventana** tiene sus cuentas, grabaciones y registros en `%APPDATA%\Cocora Strike Servidor\`: no se tocaron. Para seguir con esas cuentas, `DATA_DIR` a esa carpeta.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.

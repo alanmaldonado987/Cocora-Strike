@@ -559,7 +559,7 @@ mod tests {
         }
     }
 
-    /// Los casos de `test/desktopServer.test.js`.
+    /// Los casos que tenía la prueba del panel de escritorio.
     #[test]
     fn las_direcciones_para_compartir() {
         let ip = Ipv4Addr::new(192, 168, 1, 5).into();

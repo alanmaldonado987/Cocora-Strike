@@ -10,7 +10,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { networkInterfaces, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { lanAddressesFrom } from '../desktop/common/lanAddresses.js';
+import { lanAddressesFrom } from './helpers/direccionesLan.mjs';
 import { MAX_FILE_BYTES } from '../tools/replay/readReports.mjs';
 import { serverBinary } from '../tools/rust/pruebaSocket.mjs';
 import { nodeAnswers, NOTICES, NUMBERS, postNotices, sameHour } from './helpers/casosRed.mjs';

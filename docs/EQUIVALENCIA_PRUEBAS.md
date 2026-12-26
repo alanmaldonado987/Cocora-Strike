@@ -350,13 +350,13 @@ Unas 190 ramas de `cocora-sala` no las recorre ninguna partida ni prueba de Rust
 
 | Prueba | Dónde queda |
 | --- | --- |
-| servidor: valores inválidos vuelven a los de fábrica | sigue |
-| servidor: validación de lo escrito en el panel | sigue |
-| servidor: guardar y leer el archivo | sigue |
-| servidor: variables de entorno para server/index.js | sigue |
-| servidor: el instalador lleva el ejecutable de Rust y todo lo que ese sirve | sigue |
-| servidor: direcciones para compartir según el acceso | sigue |
-| servidor: las IP de adaptadores virtuales van al final y marcadas | sigue |
+| servidor: valores inválidos vuelven a los de fábrica | se quitó con la ventana del servidor |
+| servidor: validación de lo escrito en el panel | se quitó con la ventana del servidor |
+| servidor: guardar y leer el archivo | se quitó con la ventana del servidor |
+| servidor: variables de entorno para server/index.js | se quitó con la ventana del servidor |
+| servidor: el instalador lleva el ejecutable de Rust y todo lo que ese sirve | `desktopClient` (ahora solo se empaqueta el cliente) |
+| servidor: direcciones para compartir según el acceso | `las_direcciones_para_compartir` (admin.rs) |
+| servidor: las IP de adaptadores virtuales van al final y marcadas | `primero_las_que_sirven_a_otro_equipo` (red_local.rs) |
 
 ### devConsole
 

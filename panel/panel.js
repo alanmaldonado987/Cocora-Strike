@@ -1,4 +1,4 @@
-// panel/panel.js — panel del servidor dedicado (habla con desktop/server/main.js por window.cocoraServer).
+// panel/panel.js — panel de administración (habla con el servidor por window.cocoraServer, de web.js).
 // Los nombres de los jugadores vienen de la red: siempre como texto (textContent), nunca como HTML.
 
 const api = window.cocoraServer;

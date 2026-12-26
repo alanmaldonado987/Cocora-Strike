@@ -26,14 +26,14 @@ on:
             'test/wasmProto.test.js', 'test/helpers/*.mjs', 'test/fixtures/**',
             'client/js/net/network.js', 'shared/protocol.js',
             'client/js/main.js', 'client/js/net/wasmReport.js',
-            'desktop/common/lanAddresses.js', 'client/js/core/errorLog.js', 'client/js/net/pingMeter.js',
+            'client/js/core/errorLog.js', 'client/js/net/pingMeter.js',
             'test/readReports.test.js', 'test/wasmReport.test.js', 'test/clientErrors.test.js',
             'package-lock.json', 'test/rustSocket.test.js', 'test/rustServidor*.test.js',
             'test/rustCanal.test.js', 'test/channelPackets.test.js', 'test/worldChannel.test.js', 'test/redMalaUdp.test.js',
             'client/js/net/channelPackets.js', 'client/js/net/worldChannel.js', 'client/js/net/rtcChannel.js',
             'panel/**',
             'shared/text.js', 'shared/loadout.js', 'shared/testField.js', 'shared/gunGameMode.js',
-            'desktop/server/**', 'desktop/common/**', 'package.json', 'test/desktopServer.test.js',
+            'tools/lib/serverProcess.mjs', 'package.json',
             'test/serverProcess.test.js', 'test/arrancarRust.test.js',
             '.gitattributes', '.github/workflows/rust.yml']
   pull_request:
@@ -60,14 +60,14 @@ on:
             'test/wasmProto.test.js', 'test/helpers/*.mjs', 'test/fixtures/**',
             'client/js/net/network.js', 'shared/protocol.js',
             'client/js/main.js', 'client/js/net/wasmReport.js',
-            'desktop/common/lanAddresses.js', 'client/js/core/errorLog.js', 'client/js/net/pingMeter.js',
+            'client/js/core/errorLog.js', 'client/js/net/pingMeter.js',
             'test/readReports.test.js', 'test/wasmReport.test.js', 'test/clientErrors.test.js',
             'package-lock.json', 'test/rustSocket.test.js', 'test/rustServidor*.test.js',
             'test/rustCanal.test.js', 'test/channelPackets.test.js', 'test/worldChannel.test.js', 'test/redMalaUdp.test.js',
             'client/js/net/channelPackets.js', 'client/js/net/worldChannel.js', 'client/js/net/rtcChannel.js',
             'panel/**',
             'shared/text.js', 'shared/loadout.js', 'shared/testField.js', 'shared/gunGameMode.js',
-            'desktop/server/**', 'desktop/common/**', 'package.json', 'test/desktopServer.test.js',
+            'tools/lib/serverProcess.mjs', 'package.json',
             'test/serverProcess.test.js', 'test/arrancarRust.test.js',
             '.gitattributes', '.github/workflows/rust.yml']
 
@@ -154,8 +154,8 @@ jobs:
       # El servidor completo: conexiones, archivos del juego, registro de errores, panel /admin y un minuto de partida con bots,
       # que se graba y se repite sin diferencias
       - run: node --test ../test/rustServidor.test.js ../test/rustServidorHttp.test.js ../test/rustServidorRegistro.test.js ../test/rustServidorAdmin.test.js ../test/rustServidorEntorno.test.js
-      # El servidor manejado por el programa de escritorio y por npm start
-      - run: node --test ../test/serverProcess.test.js ../test/desktopServer.test.js ../test/arrancarRust.test.js
+      # El servidor manejado por npm start
+      - run: node --test ../test/serverProcess.test.js ../test/arrancarRust.test.js
       - run: node --test ../test/rustServidorPartidas.test.js ../test/cuentas.test.js
       # El canal UDP: los paquetes y el lado del navegador, y partidas por WebRTC con el Chrome de la máquina, que se maneja con
       # Playwright (dependencia de desarrollo)
@@ -183,5 +183,5 @@ jobs:
       - run: cargo build --release --locked -p cocora-server -p cocora-sala --manifest-path rust/Cargo.toml
       - run: cargo test --locked -p cocora-server -p cocora-sala --manifest-path rust/Cargo.toml
       - run: node --test test/rustServidor.test.js test/rustServidorHttp.test.js test/rustServidorRegistro.test.js test/rustServidorAdmin.test.js test/rustServidorEntorno.test.js
-      - run: node --test test/serverProcess.test.js test/desktopServer.test.js test/arrancarRust.test.js test/vigilarFuentes.test.js test/puertoCanal.test.js
+      - run: node --test test/serverProcess.test.js test/arrancarRust.test.js test/vigilarFuentes.test.js test/puertoCanal.test.js
       - run: node --test test/rustServidorPartidas.test.js test/cuentas.test.js

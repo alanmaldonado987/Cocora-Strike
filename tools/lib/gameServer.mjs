@@ -5,7 +5,7 @@
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { findServerExe } from '../../desktop/server/serverProcess.js';
+import { findServerExe } from './serverProcess.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 

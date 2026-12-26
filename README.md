@@ -61,12 +61,11 @@ nada, menos de un segundo. La primera vez, Windows pregunta si deja que `cocora-
 
 Node.js solo se usa para las herramientas, las pruebas y para arrancar el servidor con `npm start`.
 
-**Con las apps de escritorio**:
+**Además**:
 
-- **Cocora Strike Servidor** (`npm run servidor`, desde el código; antes, `npm run compilar:servidor`): abre un panel para iniciar/detener el servidor, cambiar puerto y acceso (red local e
-  Internet, o solo este equipo), poner la dirección pública o del proxy, ver jugadores conectados y el registro. Muestra
-  las direcciones (IP y puerto) que hay que dar a los demás.
-- **Cocora Strike** (cliente; `npm run cliente` o [su instalador](#compilar-el-cliente-de-windows)): si hay un servidor en este equipo entra directo; si no, pide IP, nombre o URL y puerto.
+- **Panel de administración**: con `ADMIN_PASSWORD` en el `.env`, `http://localhost:3000/admin/` muestra los jugadores
+  conectados, el registro y las direcciones (IP y puerto) que hay que dar a los demás.
+- **Cocora Strike** (cliente de escritorio; `npm run cliente` o [su instalador](#compilar-el-cliente-de-windows)): si hay un servidor en este equipo entra directo; si no, pide IP, nombre o URL y puerto.
 
 Los demás jugadores de la red entran con el cliente o con el navegador en `http://IP-del-anfitrión:3000` (ver
 [Cómo jugar en red local](#cómo-jugar-en-red-local-wi-fi--lan-con-amigos)). Para que entren desde Internet sin VPS,
@@ -217,7 +216,7 @@ npm run test:e2e    # pruebas de navegador (Playwright; arranca su propio servid
 | Script | Qué hace |
 | --- | --- |
 | `npm start` / `npm run dev` | Servidor (dev: se compila y reinicia al cambiar el código de `rust/`) |
-| `npm run servidor` / `npm run cliente` | Apps de escritorio desde el código (el servidor pide `npm run compilar:servidor` antes) |
+| `npm run cliente` | Cliente de escritorio desde el código |
 | `npm run dist:win` | Instalador de Windows del cliente |
 | `npm run check` | Lint + tipos + pruebas |
 | `npm run perf:drawcalls` | Medición de llamadas de dibujo |

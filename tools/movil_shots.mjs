@@ -11,11 +11,11 @@
 //   MOVIL_WATCH=1: al acabar espera <carpeta>/otra.txt (lista de escenas) y las repite con mobile.css recargado.
 //   MOVIL_SIZES=667x375,844x390: otros tamaños. MOVIL_SCENES=lobby,editor,tp,fp,ads,vehicle,spectator: otras escenas.
 import { chromium } from '@playwright/test';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
+import { startGameServer } from './lib/gameServer.mjs';
 
 const out = process.argv[2] || 'movil_shots';
 const mode = process.argv[3] || 'mobile';
@@ -60,9 +60,7 @@ const health = async () => {
 };
 let server = null;
 if (!(await health())) {
-  const env = { ...process.env, PORT: String(PORT) };
-  delete env.NO_COLOR;
-  server = spawn(process.execPath, ['server/index.js'], { env, stdio: 'ignore' });
+  server = startGameServer({ port: PORT });
   for (let i = 0; i < 160 && !(await health()); i++) await new Promise((r) => setTimeout(r, 250));
 }
 

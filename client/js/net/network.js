@@ -85,7 +85,7 @@ export class NetworkManager {
     /** Se mandó la ficha para volver y el servidor aún no respondió. */
     this._resuming = false;
     // Volviendo, nada de juego hasta la respuesta: el servidor toma el primer mensaje por la señal de que la ficha nueva
-    // llegó, y retira la anterior (server/connections.js)
+    // llegó, y retira la anterior (rust/cocora-server/src/red.rs)
     this.socket = dropWhileOffline(
       window.io(initialSocketOptions()),
       (event) => this._resuming && event !== C2S.JOIN_LOBBY && event !== C2S.ALIVE && event !== C2S.CHANNEL_OFFER
@@ -138,7 +138,7 @@ export class NetworkManager {
     const s = this.socket;
 
     // Conexión: con Wi-Fi inestable Socket.IO se reconecta solo, pero con OTRO id de socket. Se avisa y, al volver, se
-    // entra con la ficha de reanudación: el servidor devuelve el mismo jugador (server/connections.js). Si ya no lo
+    // entra con la ficha de reanudación: el servidor devuelve el mismo jugador (rust/cocora-server/src/red.rs). Si ya no lo
     // espera, se reingresa con el mismo nombre (si la partida sigue, como espectador hasta la siguiente ronda).
     s.on('disconnect', (reason) => {
       if (this.kicked) return;
@@ -158,7 +158,7 @@ export class NetworkManager {
     });
 
     s.on('connect_error', (err) => {
-      // Demasiadas conexiones (server/connections.js): Socket.IO no lo reintenta solo
+      // Demasiadas conexiones (rust/cocora-server/src/red.rs): Socket.IO no lo reintenta solo
       if (err?.message === 'lleno') {
         this.kicked = true;
         this.callbacks.onKicked?.({ reason: 'full' });
@@ -267,12 +267,12 @@ export class NetworkManager {
       this.callbacks.onGiftOpened?.(data);
     });
 
-    // Drones (server/room/drones.js)
+    // Drones (rust/cocora-sala/src/drones.rs)
     // (los que vuelan van en el world_tick)
     s.on(S2C.DRONE_ITEMS, (data) => this.callbacks.onDroneItems?.(data));
     s.on(S2C.DRONE_DESTROYED, (data) => this.callbacks.onDroneDestroyed?.(data));
     s.on(S2C.DRONE_FIRED, (data) => this.callbacks.onDroneFired?.(data));
-    // Puentes (server/room/bridges.js): cayeron tramos
+    // Puentes (rust/cocora-sala/src/puentes.rs): cayeron tramos
     s.on(S2C.BRIDGE_DAMAGED, (data) => this.callbacks.onBridgeDamaged?.(data));
 
     s.on(S2C.AIRDROP_INBOUND, (data) => {
@@ -336,7 +336,7 @@ export class NetworkManager {
       this.callbacks.onShotFired?.(data);
     });
 
-    // Una bala con vuelo cayó en otro sitio del anunciado en SHOT_FIRED (server/room/bullets.js)
+    // Una bala con vuelo cayó en otro sitio del anunciado en SHOT_FIRED (rust/cocora-sala/src/balas.rs)
     s.on(S2C.BULLET_IMPACT, (data) => {
       this.callbacks.onBulletImpact?.(data);
     });
@@ -451,8 +451,8 @@ export class NetworkManager {
     s.on(S2C.TEAM_REVIVED, (data) => {
       this.callbacks.onTeamRevived?.(data);
     });
-    // Modo Resurgimiento: marcador en vivo y reapariciones (server/room/resurgence.js)
-    // Modo Carrera de armas (server/room/gunGame.js)
+    // Modo Resurgimiento: marcador en vivo y reapariciones (rust/cocora-sala/src/resurgimiento.rs)
+    // Modo Carrera de armas (rust/cocora-sala/src/carrera.rs)
     s.on(S2C.GUN_GAME_STATE, (data) => {
       this.callbacks.onGunGameState?.(data);
     });
@@ -466,7 +466,7 @@ export class NetworkManager {
       this.callbacks.onResurgenceRespawn?.(data);
     });
 
-    // Campo de pruebas (server/room/testField.js)
+    // Campo de pruebas (rust/cocora-sala/src/campo.rs)
     s.on(S2C.TEST_FIELD_REPLY, (data) => this.callbacks.onTestFieldReply?.(data));
     s.on(S2C.TEST_FIELD_RESPAWN, (data) => this.callbacks.onTestFieldRespawn?.(data));
     s.on(S2C.TEST_FIELD_CLEARED, (data) => this.callbacks.onTestFieldCleared?.(data));
@@ -1089,7 +1089,7 @@ export class NetworkManager {
     }
 
     // Un fotograma lento (hasta 0.25 s = 15 pasos, core/loop.js) deja más pasos de los 12 que caben en un paquete
-    // (server/validation.js): se mandan en varios, hasta MAX_INPUT_PACKETS_PER_SEND, para que no se acumulen
+    // (rust/cocora-server/src/limpieza.rs): se mandan en varios, hasta MAX_INPUT_PACKETS_PER_SEND, para que no se acumulen
     for (let i = 0; i < MAX_INPUT_PACKETS_PER_SEND; i++) {
       const steps = localPlayer.flushPendingNetworkSteps?.();
       if (localPlayer.state !== PLAYER_STATE.PLANE && (!steps || steps.length === 0)) return;
@@ -1235,12 +1235,12 @@ export class NetworkManager {
     if (targetId) this.socket.emit(C2S.TRANSFER_HOST, { targetId });
   }
 
-  /** Empezó la partida y este cliente arma su mapa: el avión espera su mapReady (server/room/mapLoad.js). */
+  /** Empezó la partida y este cliente arma su mapa: el avión espera su mapReady (rust/cocora-sala/src/vestibulo.rs). */
   mapLoading() {
     this.socket.emit(C2S.MAP_LOADING);
   }
 
-  /** El mapa de la partida ya está armado y en la GPU (server/room/mapLoad.js: el avión espera este aviso). */
+  /** El mapa de la partida ya está armado y en la GPU (rust/cocora-sala/src/vestibulo.rs: el avión espera este aviso). */
   mapReady() {
     this.socket.emit(C2S.MAP_READY);
   }
@@ -1320,7 +1320,7 @@ export class NetworkManager {
     if (lootId) this.socket.emit(C2S.CRATE_TAKE, { lootId, index });
   }
 
-  // Vehículos (server/room/vehicles.js)
+  // Vehículos (rust/cocora-sala/src/vehiculos.rs)
   vehicleEnter(vehicleId) {
     if (vehicleId) this.socket.emit(C2S.VEHICLE_ENTER, { vehicleId });
   }

@@ -11,10 +11,6 @@ import { SIM_DT, PLAYER_INPUT_BUTTONS } from '../shared/config.js';
 import { MAX_FRAME_DT, MAX_SIM_FRAME_DT, frameDeltas, addSimTime } from '../client/js/core/loop.js';
 
 register(new URL('../tools/perf/loader.mjs', import.meta.url).href);
-const { NetworkManager, MAX_INPUT_PACKETS_PER_SEND } = await import('../client/js/net/network.js');
-const { predictionMethods } = await import('../client/js/net/prediction.js');
-const { sanitizers } = await import('../server/validation.js');
-const { C2S } = await import('../shared/protocol.js');
 const { stepPlayer } = await import('../shared/physics/playerController.js');
 
 /** Pasos de simulación que da el controlador en `seconds` de juego a `fps` (mismo bucle que controller.update). */
@@ -70,7 +66,7 @@ test('frameDeltas reutiliza su objeto (se llama en cada fotograma: sin basura)',
 });
 
 /** Jugador local de verdad (LocalPlayerController) en el mapa del servidor, con el DOM mínimo que pide al crearse. */
-let _room = null;
+let _map = null;
 async function createLocalPlayer() {
   const any = () => new Proxy(function () {}, {
     get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : k === 'then' ? undefined : any()),
@@ -88,17 +84,13 @@ async function createLocalPlayer() {
   };
   const THREE = await import('three');
   const { LocalPlayerController } = await import('../client/js/player/controller.js');
-  if (!_room) {
-    const { GameRoom } = await import('../server/gameRoom.js');
-    const io = { emit() {}, to() { return io; } };
-    _room = new GameRoom(io);
-    clearInterval(_room.tickInterval);
-  }
-  const room = _room;
+  const { generateMap } = await import('../shared/mapData.js');
+  _map ??= generateMap(7);
+  const map = _map;
   const el = { addEventListener() {}, removeEventListener() {}, requestPointerLock() {} };
   const c = new LocalPlayerController(new THREE.Scene(), new THREE.PerspectiveCamera(), el, { play() {} });
-  Object.assign(c, { active: true, alive: true, state: 'ground', x: 40, z: 10, y: room.map.getFloorBelowY(40, 200, 10), onGround: true });
-  return { c, map: room.map, THREE };
+  Object.assign(c, { active: true, alive: true, state: 'ground', x: 40, z: 10, y: map.getFloorBelowY(40, 200, 10), onGround: true });
+  return { c, map, THREE };
 }
 
 test('LocalPlayerController: un fotograma lento simula su tiempo real (12 pasos en 0.2 s), el normal lo de siempre', async () => {
@@ -151,82 +143,4 @@ test('main.js pasa el tiempo real del bucle al jugador local', () => {
   const main = fs.readFileSync(new URL('../client/js/main.js', import.meta.url), 'utf8');
   assert.match(main, /localPlayer\.update\(dt, currentMap, planeState, world, net\.getRemoteEntityList\(\), simDt\)/);
   assert.match(main, /createFrameLoop\(\(dt, elapsed, simDt\) =>/);
-});
-
-test('un fotograma de 0.25 s (15 pasos) llega entero al servidor, en paquetes válidos de 12 como máximo', () => {
-  const sent = [];
-  const fakeNet = { channel: { open: false }, lastSendTime: -1e9, socket: { emit: (ev, data) => sent.push([ev, data]) } };
-  const player = Object.assign(Object.create(predictionMethods), {
-    active: true,
-    alive: true,
-    state: 'ground',
-    yaw: 0.5,
-    pitch: 0,
-    pendingNetSteps: []
-  });
-  for (let seq = 1; seq <= 15; seq++) player.pendingNetSteps.push({ seq, moveX: 0, moveZ: 1, yaw: 0.5, pitch: 0, buttons: 0, equipped: 'fists' });
-  NetworkManager.prototype.sendPlayerState.call(fakeNet, player);
-  assert.equal(sent.length, 2);
-  assert.ok(MAX_INPUT_PACKETS_PER_SEND >= 2);
-  const seqs = [];
-  for (const [ev, data] of sent) {
-    assert.equal(ev, C2S.PLAYER_INPUT);
-    const clean = sanitizers[C2S.PLAYER_INPUT](data);
-    assert.ok(clean.steps, 'el servidor acepta el paquete');
-    seqs.push(...clean.steps.map((s) => s.seq));
-  }
-  assert.deepEqual(seqs, Array.from({ length: 15 }, (_, i) => i + 1));
-  assert.equal(player.pendingNetSteps.length, 0);
-
-  // A ritmo normal (2 pasos cada 33 ms) sigue saliendo un solo paquete
-  sent.length = 0;
-  fakeNet.lastSendTime = -1e9;
-  player.pendingNetSteps.push({ seq: 16, moveX: 0, moveZ: 1, yaw: 0, pitch: 0, buttons: 0 }, { seq: 17, moveX: 0, moveZ: 1, yaw: 0, pitch: 0, buttons: 0 });
-  NetworkManager.prototype.sendPlayerState.call(fakeNet, player);
-  assert.equal(sent.length, 1);
-
-  // En el avión (sin pasos) se manda la mirada una vez
-  sent.length = 0;
-  fakeNet.lastSendTime = -1e9;
-  player.state = 'plane';
-  NetworkManager.prototype.sendPlayerState.call(fakeNet, player);
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0][1].steps, undefined);
-});
-
-test('predicción y servidor coinciden tras un fotograma de 0.25 s: el servidor simula los 15 pasos (sin corrección)', async () => {
-  const { GameRoom } = await import('../server/gameRoom.js');
-  const { stepPlayer } = await import('../shared/physics/playerController.js');
-  const io = { emit() {}, to() { return io; } };
-  const room = new GameRoom(io);
-  clearInterval(room.tickInterval);
-  room.phase = 'playing';
-  const p = room.createFreshParticipant('p1', 'Lento');
-  const x = 40;
-  const z = 10;
-  Object.assign(p, { alive: true, state: 'ground', x, z, y: room.map.getFloorBelowY(x, 200, z), onGround: true });
-  room.players.set('p1', p);
-
-  // Cliente: un fotograma de 0.25 s = 15 pasos predichos con la misma física
-  const client = Object.assign(Object.create(predictionMethods), { ...p, active: true, pendingNetSteps: [] });
-  let accum = addSimTime(0, frameDeltas(0.25).simDt, SIM_DT);
-  let seq = 0;
-  while (accum >= SIM_DT - 1e-9) {
-    accum -= SIM_DT;
-    const cmd = { seq: ++seq, moveX: 0, moveZ: 1, yaw: 0, pitch: 0, buttons: 0 };
-    stepPlayer(client, cmd, SIM_DT, room.map, {});
-    client.pendingNetSteps.push(cmd);
-  }
-  assert.equal(seq, 15);
-
-  // Red: los paquetes que manda sendPlayerState, por el saneado del servidor
-  const fakeNet = { channel: { open: false }, lastSendTime: -1e9, socket: { emit: (ev, data) => room.handlePlayerInput('p1', sanitizers[ev](data)) } };
-  NetworkManager.prototype.sendPlayerState.call(fakeNet, client);
-  assert.equal(p.inputQueue.length, 15, 'ningún paso se pierde');
-
-  // Servidor: consume a ritmo de tiempo real (3 por tick más el crédito)
-  for (let tick = 0; tick < 8 && (p.lastProcessedSeq || 0) < 15; tick++) room.runQueuedInputSteps(p);
-  assert.equal(p.lastProcessedSeq, 15);
-  assert.ok(Math.hypot(p.x - client.x, p.z - client.z) < 1e-6, `misma posición (servidor ${p.x},${p.z} / cliente ${client.x},${client.z})`);
-  assert.ok(Math.hypot(p.x - x, p.z - z) > 0.5, 'se movió de verdad');
 });

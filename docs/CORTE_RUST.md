@@ -1,18 +1,12 @@
-# Las dos semanas del corte a Rust
+# Las primeras sesiones con el servidor de Rust
 
-Desde el 26-12-2026, `npm start` corre el servidor de Rust. Node se queda en el repositorio, a un comando, hasta que esta tabla cumpla lo de abajo. Después se puede borrar `server/` (etapa 5c del [plan](superpowers/plans/2026-12-25-fase5-corte-node.md)).
+Desde el 26-12-2026, `npm start` corre el servidor de Rust, y ese mismo día se borró el de Node (`server/`), por decisión de quien dirige el proyecto. El plan pedía antes una sesión con 7 personas o más y dos semanas de uso: **ninguna de las dos se hizo.** Hasta ahora, el servidor de Rust solo se ha jugado con jugadores automáticos y uno o dos navegadores.
 
-**El corte se hizo antes de la sesión con personas,** por decisión de quien dirige el proyecto. El plan pedía primero jugar [PRUEBA_LAN_RUST.md](PRUEBA_LAN_RUST.md) con 7 personas o más. Hasta el corte, el servidor de Rust solo se había jugado con jugadores automáticos y uno o dos navegadores. Las tablas de las fases 1 a 4 siguen abiertas.
+Por eso esta tabla sigue sirviendo: dice cómo va con gente. Las tablas de las fases 1 a 4 también siguen abiertas ([PRUEBA_LAN_RUST.md](PRUEBA_LAN_RUST.md)).
 
-## Volver a Node
+## Si algo falla
 
-```powershell
-npm run start:node
-```
-
-Detén antes el de Rust con `Ctrl+C`: usan el mismo puerto. La partida en curso se pierde, pero nadie tiene que recargar: los navegadores vuelven solos a la sala. En el ensayo del 26-12-2026 tardaron 2 o 3 segundos desde que arrancó el otro servidor, en los dos sentidos.
-
-El programa de escritorio solo trae el servidor de Rust. Para alojar con Node hay que usar el comando.
+Ya no se puede volver a Node con un comando. Un fallo se arregla en `rust/`, con su prueba. Si hay que jugar mientras tanto, el último commit con el servidor de Node es `dcc2217`: se saca en otra carpeta, sin tocar esta, y ahí se corre `npm install` y `npm run start:node`. Los jugadores entran por el navegador; los programas de escritorio y los navegadores abiertos deben recargar, porque el juego puede ser otro.
 
 ## Cada sesión
 
@@ -20,13 +14,12 @@ Una fila por sesión, **sin nombres**. Para tener el dato del ping, que todos en
 
 - **Cierres:** las veces que el servidor se cayó solo.
 - **Errores:** los del servidor en `logs/`, no los de los navegadores.
-- **Volvió a Node:** sí o no, y por qué.
 
-| Fecha | Modos y mapas | Personas | Partidas | Minutos | Cierres | Errores | Desconexiones | Ping p99 | Volvió a Node | Qué notaron |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| | | | | | | | | | | |
+| Fecha | Modos y mapas | Personas | Partidas | Minutos | Cierres | Errores | Desconexiones | Ping p99 | Qué notaron |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| | | | | | | | | | |
 
-## Cuándo se cierra
+## Cuándo se da por bueno
 
 En 14 días seguidos se cumple todo:
 
@@ -36,7 +29,7 @@ En 14 días seguidos se cumple todo:
 | Cobertura | Los cinco modos y los cuatro mapas, al menos una vez cada uno |
 | Cierres del servidor | 0 |
 | Errores del servidor en `logs/` | 0 sin explicar |
-| Ping | p99 no peor que con Node en las partidas 1 y 2 de la guía |
-| Fallos que Node no tenía | 0 abiertos |
+| Ping | Se anota el p99. Ya no hay un servidor de Node con qué compararlo |
+| Fallos del servidor sin arreglar | 0 abiertos |
 
-Un fallo que Node no tenía se arregla con su prueba. Si obligó a volver a Node, los 14 días empiezan otra vez; si no, el conteo sigue.
+Un fallo del servidor se arregla con su prueba. Si interrumpió una partida, los 14 días empiezan otra vez; si no, el conteo sigue.

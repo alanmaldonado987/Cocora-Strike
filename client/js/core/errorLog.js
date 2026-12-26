@@ -1,6 +1,6 @@
 // client/js/core/errorLog.js
 // Registro de errores del navegador: lo que falla en el equipo de un jugador llega al servidor (POST /api/client-error,
-// server/clientErrors.js), que lo guarda en logs/. Se carga antes que main.js, así también avisa si el juego no arranca.
+// rust/cocora-server/src/registro.rs), que lo guarda en logs/. Se carga antes que main.js, así también avisa si el juego no arranca.
 //   - error:     excepciones, promesas rechazadas sin manejar y console.error (three avisa así de los shaders);
 //   - congelado: el juego no respondió durante FREEZE_MS o más con la pestaña a la vista;
 //   - grafica:   se perdió el contexto WebGL (lo avisa main.js con report);

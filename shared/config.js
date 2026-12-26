@@ -668,7 +668,7 @@ const WEAPON_BALLISTICS = {
   rifle: { muzzleVelocity: 610, bulletGravity: 13.2, zeroRange: 100, falloffStart: 50, falloffEnd: 185, minDamageMult: 0.76, armorPen: 0.46, penPower: 3, drawMs: 500 },
   sniper: { muzzleVelocity: 860, bulletGravity: 12.5, zeroRange: 150, falloffStart: 120, falloffEnd: 480, minDamageMult: 0.88, armorPen: 0.65, penPower: 4, drawMs: 680 },
   lmg_m60: { muzzleVelocity: 720, bulletGravity: 13.2, zeroRange: 100, falloffStart: 55, falloffEnd: 190, minDamageMult: 0.72, armorPen: 0.38, penPower: 2, drawMs: 780 },
-  // M2 .50: además erosiona los muros de las casas destructibles (houseChunkDamage por tiro, server/room/combat.js)
+  // M2 .50: además erosiona los muros de las casas destructibles (houseChunkDamage por tiro, rust/cocora-sala/src/combate.rs)
   hmg_m2: { muzzleVelocity: 810, bulletGravity: 12.5, zeroRange: 150, falloffStart: 90, falloffEnd: 320, minDamageMult: 0.82, armorPen: 0.72, penPower: 5, drawMs: 950, houseChunkDamage: 14 },
   // Armas nuevas (diciembre de 2026): en la misma escala que las de arriba, cada una junto a su par (recortada y
   // escopeta de tambor con la de corredera, pistolas con la Makarov, fusil de ráfagas con el AK, de infantería con el
@@ -714,7 +714,7 @@ export const EXPLOSIVES = {
   'v2:granada-humo': { kind: 'smoke', fuseMs: 1500, radius: 7.5, damage: 0, durationMs: 16000, throwSpeed: 18, maxCarry: 3, bounce: true },
   'v2:bomba-tubo': { kind: 'frag', fuseMs: 5000, radius: 7.5, damage: 125, throwSpeed: 15, maxCarry: 2, bounce: true },
   // C4 (tarea 17): se pega donde se pone (a placeReach m del ojo) o donde cae al lanzarlo suave, y no tiene mecha: lo
-  // detona su dueño con el detonador (server/room/placedExplosives.js). maxPlanted: cuántos pegados a la vez; botFuseMs:
+  // detona su dueño con el detonador (rust/cocora-sala/src/colocados.rs). maxPlanted: cuántos pegados a la vez; botFuseMs:
   // los bots no llevan detonador y el suyo estalla solo ese tiempo después de lanzarlo
   'v2:bomba-mochila': { kind: 'frag', place: 'c4', remote: true, radius: 9, damage: 165, vehicleDamage: 1600, throwSpeed: 8, placeReach: 2.3, maxCarry: 2, maxPlanted: 3, bounce: false, botFuseMs: 2500 },
   'v2:molotov': { kind: 'fire', fuseMs: 6000, radius: 4, damage: 0, dps: 14, durationMs: 7000, throwSpeed: 17, maxCarry: 3, impact: true },
@@ -764,7 +764,7 @@ export const LOOT_TYPES = {
   // Caja militar con inventario (shared/crate.js): se abre con E y se saquea desde un panel
   crate: { id: 'crate', label: 'Caja militar', color: '#a3e635', pickupRadius: 2.4, autoPickup: false },
   // Regalo (evento de Navidad): trae varios objetos del botín; se abre con E y caen dispersos alrededor (ver
-  // server/room/loot.js openGift). Los bots lo abren al llegar.
+  // rust/cocora-sala/src/botin.rs openGift). Los bots lo abren al llegar.
   gift: { id: 'gift', label: 'Regalo', color: '#fbbf24', pickupRadius: 2.2, autoPickup: false },
   // Drones (shared/drones.js): salen de los regalos del árbol de Navidad; se activan con J (Atlas) y K (Halcón)
   drone_atlas: { id: 'drone_atlas', label: 'Dron Atlas X1', color: '#38bdf8', pickupRadius: 2.0, autoPickup: false },

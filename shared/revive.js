@@ -1,7 +1,7 @@
 // shared/revive.js
 // Reanimar desde lejos (modo Equipos): el cuerpo de rodillas de quien reanima se acerca al pecho del caído para que la
 // mano llegue. El cliente lo dibuja así (client/js/player/soldierAvatar.js stepReviveShift) y el servidor mueve igual la
-// caja de impacto (server/room/teams.js updateReviveShift, combat.js intersectRayPlayer, con el historial de la
+// caja de impacto (rust/cocora-sala/src/abatidos.rs updateReviveShift, combat.js intersectRayPlayer, con el historial de la
 // compensación de latencia): lo que se ve es donde se le puede dar.
 // @ts-check
 

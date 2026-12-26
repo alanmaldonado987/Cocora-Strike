@@ -67,7 +67,7 @@ fn abrir_sala(
 ) -> Result<Sender<Orden>, String> {
     let mut azar = [0; 4];
     getrandom::fill(&mut azar).map_err(|e| format!("sin números al azar: {e}"))?;
-    let semilla = u32::from_le_bytes(azar);
+    let semilla = o.semilla.unwrap_or(u32::from_le_bytes(azar));
     let sala = Sala::nueva(semilla, conexiones::reloj());
     let grabador = match &o.grabar_en {
         Some(carpeta) => {

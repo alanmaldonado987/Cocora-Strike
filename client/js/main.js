@@ -1408,7 +1408,7 @@ function standUpRevived(at) {
 let matchChatToast = null;
 /** Último estado de la sala (fase, anfitrión, jugadores) para la consola (F2); antes de la red, que lo rellena. */
 let lastLobbyState = null;
-/** La partida en curso es el campo de pruebas (mapa plano; server/room/testField.js). */
+/** La partida en curso es el campo de pruebas (mapa plano; rust/cocora-sala/src/campo.rs). */
 let testFieldMatch = false;
 const net = new NetworkManager(scene, {
   onNetworkInfo(info) {
@@ -1440,7 +1440,7 @@ const net = new NetworkManager(scene, {
   },
   onKicked({ by, reason, max } = {}) {
     finishReport();
-    // También la sala llena y la misma partida abierta en otra pestaña (server/connections.js)
+    // También la sala llena y la misma partida abierta en otra pestaña (rust/cocora-server/src/red.rs)
     const [title, note] = reason === 'full'
       ? ['La sala está llena', max ? `Ya hay ${max} jugadores. Vuelve a intentarlo cuando salga alguien.` : 'Vuelve a intentarlo en un momento.']
       : reason === 'replaced'
@@ -1529,7 +1529,7 @@ const net = new NetworkManager(scene, {
       net.mapLoading();
     }
     // Sin el mapa de la partida armado (quien no es el anfitrión, o la semilla cambió): se arma ahora con la pantalla de
-    // carga y la partida sigue al terminar (el avión espera ese aviso: server/room/mapLoad.js)
+    // carga y la partida sigue al terminar (el avión espera ese aviso: rust/cocora-sala/src/vestibulo.rs)
     if (!mapIsBuilt(data.seed, sanitizeMapId(data.mapId))) {
       buildMatchMap(data.seed, sanitizeMapId(data.mapId)).then((ok) => {
         if (ok && net.matchId === data.matchId) this.onGameStarted(data);
@@ -1737,7 +1737,7 @@ const net = new NetworkManager(scene, {
   },
 
   /**
-   * De vuelta tras un corte de red con el mismo jugador (server/connections.js). La página siguió abierta en la misma
+   * De vuelta tras un corte de red con el mismo jugador (rust/cocora-server/src/red.rs). La página siguió abierta en la misma
    * partida: solo se pone al día el mundo, sin rehacerlo. Si empezó otra ronda o la página se recargó: como al empezar,
    * y el primer snapshot coloca al jugador donde está.
    */
@@ -2283,7 +2283,7 @@ const net = new NetworkManager(scene, {
     }
   },
 
-  // ---- Campo de pruebas (server/room/testField.js) ----
+  // ---- Campo de pruebas (rust/cocora-sala/src/campo.rs) ----
   /** Respuesta del servidor a un comando de la consola. */
   onTestFieldReply(data) {
     devConsole.print(data.text, data.ok ? 'ok' : 'error');
@@ -2390,7 +2390,7 @@ const net = new NetworkManager(scene, {
     remoteGesture(data.playerId, 'flip');
   },
 
-  // Un vehículo explota (server/room/vehicles.js destroyVehicle): la misma explosión que una granada, más grande
+  // Un vehículo explota (rust/cocora-sala/src/vehiculos.rs destroyVehicle): la misma explosión que una granada, más grande
   onVehicleDestroyed(data) {
     this.onExplosion({ ...data, id: `boom_${data.id}`, kind: 'frag', type: 'vehicle' });
   },
@@ -2891,7 +2891,7 @@ const consoleCommands = createConsoleCommands({
   // Práctica (antes en la consola de vehículos): un vehículo delante, montado o no, e «ir» a un lugar
   devSpawnVehicle: (type, ride) => net.devSpawnVehicle(type, ride),
   devTeleport: (x, z) => net.devTeleport(x, z),
-  // Campo de pruebas (server/room/testField.js): entrar, comandos con el punto al que se apunta, entorno y vitrinas
+  // Campo de pruebas (rust/cocora-sala/src/campo.rs): entrar, comandos con el punto al que se apunta, entorno y vitrinas
   startTestField: () => net.startGame({ testField: true }),
   inTestField: () => testFieldMatch && inGameView(),
   testFieldCmd: (cmd, args) => net.sendTestFieldCmd(cmd, args, testFieldAimPoint()),

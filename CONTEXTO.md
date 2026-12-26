@@ -1,6 +1,8 @@
 # CONTEXTO TÉCNICO Y ARQUITECTÓNICO — BATALLA EN EL COCORA (`Cocora-Strike`)
 
-> Documento de referencia técnica verificado directamente contra el código fuente actual del repositorio (`package.json`, `eslint.config.js`, `shared/`, `server/`, `client/`, `Modelos 3D/` y `test/`).
+> Documento de referencia técnica verificado directamente contra el código fuente actual del repositorio (`package.json`, `eslint.config.js`, `shared/`, `rust/`, `client/`, `Modelos 3D/` y `test/`).
+
+> **Desde el 26-12-2026 el servidor es el de `rust/`** y la carpeta `server/` ya no existe. Donde este documento nombra `server/room/<tema>.js`, la regla está hoy en el módulo del mismo tema de `rust/cocora-sala/src/`, y donde nombra `server/index.js`, `connections.js` o `validation.js`, en `rust/cocora-server/src/`. Los archivos viejos están en git hasta el commit `dcc2217`.
 
 ---
 
@@ -30,8 +32,8 @@
   - **ESLint:** `eslint` `^9.39.5`, `@eslint/js` `^9.39.5` y `globals` `^17.14.0` (`eslint.config.js` en formato Flat Config, ECMAScript 2023).
   - **Suite de Tests:** runner nativo `node:test` + `node:assert/strict` (`45` pruebas automatizadas distribuidas en `8` archivos bajo `test/`).
   - **Scripts NPM (`package.json`):**
-    - `npm start` -> `node tools/rust/arrancar.mjs`: compila y arranca el servidor de Rust (`rust/cocora-server`). El de Node, que es el que describe este documento, corre con `npm run start:node`
-    - `npm run dev` -> lo mismo con `--vigilar`: se compila y reinicia al cambiar `rust/` (con Node, `npm run dev:node`)
+    - `npm start` -> `node tools/rust/arrancar.mjs`: compila y arranca el servidor de Rust (`rust/cocora-server`).
+    - `npm run dev` -> lo mismo con `--vigilar`: se compila y reinicia al cambiar `rust/`
     - `npm run lint` -> `eslint .`
     - `npm test` -> `node --test`
     - `npm run check` -> `npm run lint && npm test`
@@ -48,11 +50,11 @@
     - `npm run regalos` -> `tools/bake_regalos.mjs`: los regalos de `Evento Navidad/Regalos` (cerrado = `…_ensamblado_…`, abierto = `…_en_planta_…`) a `client/assets/models/loot/regalo_N*.glb` y `shared/regalos.data.js`. Todo el botín inicial va en regalos de 2 a 4 objetos (`server/room/loot.js`: `createGiftItem`, `openGift`); con E (o un bot al llegar) se abren, quedan desarmados y sus objetos caen a 2–3 m (evento `gift_opened` + `loot_spawned` con `fromGift`, el cliente los hace saltar). Cada objeto del suelo lleva un brillo suave en el piso (`client/js/world/loot.js`)
 
 ### Configuración de Puerto y Red Local (LAN / Wi-Fi)
-- **Host y Puerto:** `server/index.js` escucha explícitamente en `HOST = '0.0.0.0'` (todas las interfaces IPv4 disponibles) y `PORT = Number(process.env.PORT) || 3000`.
+- **Host y Puerto:** `cocora-server` escucha en `HOST = '0.0.0.0'` (todas las interfaces IPv4 disponibles) y `PORT = Number(process.env.PORT) || 3000`.
 - **Detección Automática de IPs LAN:** `getLocalIPv4Addresses()` inspecciona `os.networkInterfaces()`, descarta interfaces internas (`127.0.0.1`) y ordena las direcciones IPv4 priorizando redes domésticas `192.168.x.x`, luego `10.x.x.x` y finalmente otras subredes.
-- **Rutas HTTP Expuestas por Express (`server/index.js`):**
+- **Rutas HTTP (`rust/cocora-server/src/archivos.rs` y `web.rs`):**
   - `GET /` y estáticos raíz -> `client/`
-  - `GET /shared/*` -> `shared/` (mismo código determinista ejecutado en Node y navegador)
+  - `GET /shared/*` -> `shared/` (código determinista del cliente, con su puerto en Rust para el servidor)
   - `GET /Modelos 3D/*` y `GET /Modelos%203D/*` -> `Modelos 3D/`
   - `GET /vendor/three/*` -> `node_modules/three/build/`
   - `GET /vendor/three-addons/*` -> `node_modules/three/examples/jsm/`
@@ -84,22 +86,11 @@ Cocora-Strike/
 │       ├── network.js
 │       ├── player.js
 │       └── world.js
-├── server/
-│   ├── index.js
-│   ├── gameRoom.js
-│   ├── validation.js
-│   └── room/
-│       ├── bots.js
-│       ├── combat.js
-│       ├── constants.js
-│       ├── interactables.js
-│       ├── lagCompensation.js
-│       ├── lobby.js
-│       ├── loot.js
-│       ├── playerActions.js
-│       ├── storm.js
-│       ├── swimming.js
-│       └── wildlife.js
+├── rust/
+│   ├── cocora-server/   (red, archivos, panel y registro)
+│   ├── cocora-sala/     (la partida)
+│   ├── cocora-bots/     (navegación de los bots)
+│   └── cocora-map/ · cocora-sim/ · cocora-rules/ · cocora-rayos/ · cocora-proto/
 ├── shared/
 │   ├── config.js
 │   ├── mapData.js
@@ -195,23 +186,22 @@ Cocora-Strike/
 | `shared/mapGen.js` | Generador procedural completo del mapa de `640×640 m`: topografía, río y desembocadura suavizada, 10 POIs, 3 montañas, 3 cuevas, 4 puentes, 26 estructuras multinivel, 6 ruinas, monumento COCORA, zona de impacto del AH-64D, cráter, coberturas tácticas, vegetación orgánica, botín y fauna. | `generateCocoraMap(seed)` (devuelve el objeto `map` con grillas, listas de entidades, `colliders` y consultas `getTerrainHeightAt`, `getGroundHeightAt`, `getFloorBelowY`, `isInWater`, `isConcealedInBush`, `findSafeLootPlacement`, etc.). |
 | `shared/physics.js` | Cinemática compartida cliente/servidor: flotabilidad/nado, colisión deslizante horizontal contra cajas/cilindros, separación suave entre entidades, gravedad/escaleras/rampas, detección de obstáculos (`senseObstacleAhead`), parkour (`findVaultableObstacle`) y raycast analítico 3D (`raycastVoxels`, `hasLineOfSight`). | `getWaterDepthAt()`, `isSwimmingAt()`, `getSwimFloatY()`, `resolveSlidingHorizontal()`, `applyEntitySeparation()`, `stepCharacterPhysics()`, `senseObstacleAhead()`, `findVaultableObstacle()`, `raycastVoxels()`, `hasLineOfSight()`. |
 
-#### Servidor Autoritativo (`server/`)
-| Archivo | Responsabilidad Exacta | Clases / Funciones / Mixins Exportados |
-| :--- | :--- | :--- |
-| `server/index.js` | Arranque de Express + HTTP + Socket.IO en `0.0.0.0:3000`, rutas estáticas, endpoint `/health`, detección de IPs LAN y envoltura segura de eventos Socket.IO con `RateLimiter` + `sanitizers`. | Ejecutable principal del servidor (`npm start`). |
-| `server/validation.js` | Sanitización de todos los mensajes entrantes del cliente, eliminación de caracteres de control/bidi en apodos, cubetas de tokens (`RateLimiter`) y presupuesto anti-teletransporte (`consumeMoveBudget`). | `sanitizeName()`, `sanitizers`, `RATE_LIMITS`, `RateLimiter`, `MAX_HORIZONTAL_SPEED`, `consumeMoveBudget()`. |
-| `server/gameRoom.js` | Estado central de la partida, bucle autoritativo `tick()` a `20 Hz` (cuenta regresiva del lobby, vuelo de aeronave y progreso de desembarco en cabina, curación, recarga, auto-loot, bots, fauna, tormenta, historial de compensación de latencia y emisión de `world_tick`), serialización y mezcla de `server/room/*.js`. | `GameRoom`. |
-| `server/room/constants.js` | Frecuencia del servidor (`20 Hz`), nombres de bots colombianos y normalización angular. | `BOT_NAMES`, `TICK_RATE`, `TICK_DT`, `normalizeAngle()`. |
-| `server/room/lobby.js` | Ingreso/salida de jugadores humanos, modo espectador si la partida ya inició (`joined_midgame`), gestión de bots (`0–8`), preferencia de aeronave (`auto`/`ac130`/`ch47`), auto-arranque a los `10 s` con `>= 2` humanos, `startGame()` y `resetToLobby()`. | `lobbyMethods`. |
-| `server/room/playerActions.js` | Secuencia de desembarco en bodega (`handlePlayerJump` -> `completePlaneExit`), apertura de paracaídas, derrape, validación de movimiento (`handlePlayerInput`), daño por caída, cambio de arma, recarga y curación canalizada de `2.0 s`. | `playerActionsMethods`. |
-| `server/room/combat.js` | Disparo autoritativo con compensación de latencia (`executeAuthoritativeShot`), dispersión de perdigones, headshots (`>= 74%` de la altura), daño a puertas/ventanas/fauna/jugadores, alerta sonora a bots (`< 42 m`) y chigüiros (`< 16 m`), drops al morir y condición de victoria (`checkWinCondition`). | `combatMethods`. |
-| `server/room/interactables.js` | Índice, serialización, apertura/cierre de puertas (`[E]`), daño/destrucción de puertas (`90 HP`) y rotura de cristales de ventanas. | `interactablesMethods`. |
-| `server/room/loot.js` | Generación inicial de suministros (spawns fijos + `65` aleatorios), drops en pares/listas sobre suelo seguro, validación de alcance/línea de visión y recolección (`applyLootToPlayer`). | `lootMethods`. |
-| `server/room/bots.js` | IA completa de bots: salto escalonado desde aeronave, planeo hacia POIs, apertura de puertas, curación automática, búsqueda de armas/munición/botiquines en su misma cota, cruce inteligente del río por puentes/vados, evasión con bigotes (`steerWithWhiskers`), strafe, derrape en `hard` y escape del agua con poco aliento. | `botsMethods`. |
-| `server/room/wildlife.js` | Aparición inicial, máquina de estados (`peaceful`, `hostile`, `fleeing`, `aerial`), ataques cuerpo a cuerpo de depredadores (`bear`, `jaguar`), huida de tímidos (`capybara`), vuelo orbital (`condor`) y drops de botín al ser abatidos. | `wildlifeMethods`. |
-| `server/room/storm.js` | Inicialización y progresión de las `5` fases de tormenta (`waiting` -> `shrinking` -> `closed`) y aplicación de daño por segundo fuera del círculo seguro. | `stormMethods`. |
-| `server/room/lagCompensation.js` | Historial circular de posiciones de `1000 ms` para jugadores y fauna, rebobinado acotado hasta `MAX_REWIND_MS = 300 ms`. | `MAX_REWIND_MS`, `positionAt()`, `resolveRewindTime()`, `lagCompensationMethods`. |
-| `server/room/swimming.js` | Consumo/regeneración autoritativa de aliento (`breath`) y daño continuo por ahogamiento (`drownDps = 10`). | `swimmingMethods`. |
+#### Servidor Autoritativo (`rust/`)
+| Módulo | Responsabilidad |
+| :--- | :--- |
+| `cocora-server/src/red.rs`, `conexiones.rs` | Socket.IO, quién es quién y la vuelta tras un corte. |
+| `cocora-server/src/limpieza.rs` | Limpieza y límite de cada mensaje que llega. |
+| `cocora-server/src/{archivos,web,admin,registro}.rs` | Archivos del juego, `/health`, panel `/admin/` y registro de errores. |
+| `cocora-sala/src/sala.rs` | Estado de la partida, entradas y `tick` a 20 Hz. |
+| `cocora-sala/src/vestibulo.rs`, `avion.rs`, `royale.rs` | Sala de espera, inicio, avión y Battle Royale. |
+| `cocora-sala/src/acciones.rs`, `agua.rs` | Movimiento validado, curación, recarga, nado y ahogo. |
+| `cocora-sala/src/combate.rs`, `balas.rs`, `rebobinado.rs`, `explosivos.rs`, `colocados.rs` | Disparos, balas en vuelo, compensación de latencia y explosivos. |
+| `cocora-sala/src/puertas.rs`, `casas.rs`, `puentes.rs`, `contenedores.rs`, `atracciones.rs` | Lo que se abre, se rompe o se mueve en el mapa. |
+| `cocora-sala/src/botin.rs`, `paquetes.rs` | Botín y paquetes aéreos. |
+| `cocora-sala/src/vehiculos.rs`, `ocupantes.rs`, `drones.rs` | Vehículos y drones. |
+| `cocora-sala/src/bots*.rs` | Inteligencia de los bots. |
+| `cocora-sala/src/{fauna,tormenta}.rs` | Animales y zona. |
+| `cocora-sala/src/{equipos,rondas,resurgimiento,carrera,practica,campo}.rs` | Los demás modos. |
 
 #### Cliente WebGL 3D e Interfaz (`client/`)
 | Archivo | Responsabilidad Exacta | Clases / Funciones Exportadas |

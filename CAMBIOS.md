@@ -4,7 +4,7 @@ Qué trae de nuevo la rama `feat/texturas-casas-ventanas-puertas-paracaidas` res
 
 Cómo está armado el proyecto y qué se afecta al tocar cada parte: [CLAUDE.md](CLAUDE.md).
 
-**Estado:** todo lo de este archivo está en la rama `dev-dairo`, que contiene `main` hasta `7fb9b04`. Lint y tipos pasan; de las pruebas falla siempre la de triángulos del pibe (`rigRegistry`) y a ratos una de `shield` y una de `teamMode` (ver Pendientes).
+**Estado:** todo lo de este archivo está en la rama `dev-dairo`, que contiene `main` hasta `7fb9b04`. Lint y tipos pasan; de las pruebas falla siempre la de triángulos del pibe (`rigRegistry`; ver Pendientes).
 
 La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equipos y el modo Resurgimiento (Pueblo atómico y Carguero). Cómo conviven con lo de esta rama:
 
@@ -1281,7 +1281,7 @@ Archivos nuevos: `rust/cocora-server/src/{canal,paquete,entregas}.rs`, `client/j
 El servidor de Rust ya hace todo lo que hace el de Node, y el programa de escritorio para alojar partidas lo usa por dentro. `npm start` sigue en Node: cambiarlo espera la sesión con personas ([docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md)). Detalle y medidas en [docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 5a».
 
 - **Campo de pruebas en Rust,** igual al de Node en cada tick, con toda su consola.
-- **`npm run start:rust`** compila si hace falta y arranca. `npm run start:node` es el `npm start` de hoy.
+- **`npm run start:rust`** compila si hace falta y arranca (hoy es `npm start`: sección 66).
 - **El `.env`** se lee igual en los dos servidores.
 - **Programa de escritorio (`npm run servidor`):** mismo panel, con el servidor de Rust. El registro de errores y las grabaciones quedan en la carpeta de datos del programa. Al cerrarlo a mitad de partida, la grabación queda completa.
 - **Para empaquetarlo hace falta Rust:** `npm run dist:servidor` compila el servidor antes. La primera vez que se abra a la red, Windows preguntará por `cocora-server`.
@@ -1292,11 +1292,9 @@ Archivos nuevos: `rust/cocora-map/src/plano.rs`, `rust/cocora-sala/src/campo.rs`
 
 ## 66. Migración del servidor a Rust: fase 5b
 
-**`npm start` ya es el servidor de Rust,** en el puerto 3000 y abierto a la red, como el de Node. Pide [Rust](https://rustup.rs) instalado. El cambio se hizo sin haber jugado antes la sesión con personas que pedía el plan. Cómo volver y qué falta para retirar Node: [docs/CORTE_RUST.md](docs/CORTE_RUST.md).
+**`npm start` ya es el servidor de Rust,** en el puerto 3000 y abierto a la red, como el de Node. Pide [Rust](https://rustup.rs) instalado. El cambio se hizo sin haber jugado antes la sesión con personas que pedía el plan. Qué falta por probar con gente: [docs/CORTE_RUST.md](docs/CORTE_RUST.md).
 
-- **Volver a Node:** `npm run start:node`. Los navegadores abiertos vuelven solos a la sala.
-- **`npm run dev`** compila y reinicia el servidor cuando cambia el código de `rust/`. Para trabajar en `server/`, `npm run dev:node`.
-- **Un cambio en `server/` ya no se ve con `npm start`:** hay que llevarlo a Rust.
+- **`npm run dev`** compila y reinicia el servidor cuando cambia el código de `rust/`.
 - **`npm run start:rust` ya no existe:** es `npm start`.
 - **`cocora-server` sin `HOST` se abre a la red** (antes, solo este equipo). Las pruebas y las herramientas piden `127.0.0.1`.
 - **El canal UDP sigue apagado** hasta comparar las partidas 11 y 12 de la guía; se prende con `COCORA_CANAL=1`.
@@ -1306,11 +1304,29 @@ Archivos nuevos: `rust/cocora-map/src/plano.rs`, `rust/cocora-sala/src/campo.rs`
 
 Archivos nuevos: `docs/CORTE_RUST.md`, `tools/rust/vigilar.mjs` y las pruebas `vigilarFuentes` y `puertoCanal`.
 
+## 67. Migración del servidor a Rust: fase 5c, sin el servidor de Node
+
+**`server/` ya no está.** El único servidor es el de Rust. El último commit con el de Node es `dcc2217`. Se borró antes de la sesión con personas, por decisión de quien dirige el proyecto: lo que se ha jugado en Rust es con jugadores automáticos y uno o dos navegadores.
+
+- **Ya no existen** `npm run start:node`, `dev:node`, `repetir:node` ni `repetir:rust`, ni las herramientas `aim_check.mjs` y `tick_bench.mjs`.
+- **Una regla nueva de la partida** se escribe en `rust/cocora-sala`, con su prueba en `src/pruebas/`. Lo que el cliente también calcula (movimiento, mapas, armas) va en `shared/` y en Rust.
+- **Pruebas:** se fueron 68 archivos enteros y 64 perdieron la parte que corría Node.
+- **Paquetes de npm que salen:** `bufferutil` y `@recast-navigation/*`. `express` queda solo para una herramienta de capturas. Después de actualizar, corran `npm install`.
+- **Corregido, se nota al jugar:** con «fuego amigo» activo, un vehículo ya no atropella a los compañeros del conductor; los aparta, como en Node.
+- **Las reglas se comprueban sin Node:** 80 partidas suyas quedaron guardadas en `rust/cocora-sala/tests/data/partidas/`, y `cargo test -p cocora-sala` las repite tick a tick. También se guardaron las respuestas del panel de administración y del registro de errores (`test/fixtures/`).
+- **Qué reemplazó a cada prueba que usaba `server/`:** [docs/EQUIVALENCIA_PRUEBAS.md](docs/EQUIVALENCIA_PRUEBAS.md).
+- **`npm run repetir`** repite una grabación en Rust, también si quedó cortada.
+- **`cocora-server --semilla <n>`** repite el azar de la sala.
+- **Las herramientas de capturas y rendimiento** abren el servidor de Rust.
+- **Movidos:** las páginas del panel, de `server/admin/` a `panel/`; `lanAddresses.js`, a `desktop/common/`.
+
+Detalle: [docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 5c».
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.
 - **Servidor → cliente:** `MALECON_PROP_DESTROYED`, `MALECON_TREE_HIT`, `MALECON_TREE_FELLED`, `ATTRACTION_STATE`, `CONTAINERS_DESTROYED`, `FRUIT_STATE`, `TIME_OF_DAY_CHANGED`, `BULLET_IMPACT`.
-- **Canal UDP (solo el servidor de Rust):** `CHANNEL_READY`, `CHANNEL_OFFER` y `CHANNEL_ANSWER`.
+- **Canal UDP:** `CHANNEL_READY`, `CHANNEL_OFFER` y `CHANNEL_ANSWER`.
 - **Otros:** botón `COVER` y modos `vault_climb`, `vault_hood` y `vault_window` (`shared/config.js`).
 
 Servidor y clientes deben tener la misma versión.
@@ -1326,25 +1342,21 @@ Por decidir:
 Por hacer:
 
 - Sesión en la LAN ([docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md)) para cerrar las fases 1 a 4 de la migración a Rust (secciones 46, 47, 56, 63 y 64, y con ella empieza a llenarse [docs/CORTE_RUST.md](docs/CORTE_RUST.md); las grabaciones ya son versión 5). Antes de ella solo se probó con clientes automáticos: faltan personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas.
-- La zona no empieza si el juego de alguien se congela en el aire y deja de mandar mensajes: espera a que todos aterricen (`server/room/storm.js`). Al corregirlo, llevarlo también a `rust/cocora-sala/src/tormenta.rs`.
+- La zona no empieza si el juego de alguien se congela en el aire y deja de mandar mensajes: espera a que todos aterricen (`rust/cocora-sala/src/tormenta.rs`).
 - Con `?simwasm`, un paso de cada subida a un vehículo lo da JavaScript: la copia del vehículo que usa la re-simulación (`_vehSnapRow` en `client/js/net/prediction.js`) empieza vacía, sin `wheelSpin`, y ese giro queda en NaN. No se nota en el juego.
 - Un carro que pega contra el borde de la orilla del río del Malecón sale lanzado hasta 17 m hacia arriba (física del vehículo en `shared/`, con puerto en Rust).
-- En el Malecón, a quien rescatan del río nunca le llega el aviso «Rescatado del Río Magdalena»: `server/room/swimming.js` lo manda por `p.socket`, que nadie asigna.
-- En el Malecón, quien no salta del avión cuando va hacia el norte cae a unos 2 m por fuera del muro del límite y no puede volver a entrar: `completePlaneExit` al final de la ruta no usa `limitPosition`. Pasa en cualquiera de los dos servidores.
+- En el Malecón, a quien rescatan del río nunca le llega el aviso «Rescatado del Río Magdalena»: el servidor de Node lo mandaba por un campo que nadie asignaba, y `rust/cocora-sala/src/agua.rs` copia ese comportamiento.
+- En el Malecón, quien no salta del avión cuando va hacia el norte cae a unos 2 m por fuera del muro del límite y no puede volver a entrar: `completePlaneExit` al final de la ruta no usa `limitPosition`.
 - Quien se ahoga en la zona Central del Malecón puede reaparecer hasta a unos 300 m (`getSafePromenadeRespawn`).
 - Al destruir la Luna del Río, los choques de sus cabinas quedan: se puede seguir de pie en el aire donde había una.
-- En Equipos en el Malecón nunca salen los regalos extra de la zona (en el Valle, unos 19 por ronda): `spawnZoneLoot` compara la altura con el agua del Valle (`WATER_LEVEL`) y no con `map.waterLevel`. Al corregirlo, llevarlo también a `rust/cocora-sala/src/botin.rs`.
-- En una segunda Práctica en la misma sala, los carros de la consola desaparecen antes de llegar al tope de 10: la lista `devVehicles` (`server/room/vehicles.js`) no se vacía entre partidas. Al corregirlo, llevarlo también a `rust/cocora-sala/src/practica.rs`.
-- En el panel de administración de Node, una red sin número en `ADMIN_ALLOWED_IPS` (`10.0.0.0/`) deja entrar a cualquiera con la contraseña: `ipAllowed` (`server/adminWeb.js`) la lee como `/0`. En Rust no deja entrar a nadie.
-- Con `TRUST_PROXY=1`, los dos servidores creen en la primera dirección de `X-Forwarded-For`. Si el proxy la agrega al final en vez de reemplazar la cabecera, quien se conecta puede inventar la suya y saltarse `ADMIN_ALLOWED_IPS` y el bloqueo por intentos.
-- Dos rarezas de Node al leer el `.env`, que Rust copia: si el archivo empieza con BOM (Bloc de notas, «UTF-8 con BOM»), la primera línea no cuenta; y una variable con solo espacios (`X=   `) toma como valor la línea siguiente. Se evitan empezando el archivo con un comentario y dejando `X=` sin espacios.
-- En la consola del campo de pruebas, `vehiculo constructor` o `vehiculo __proto__` pasan la revisión de Node (`server/room/testField.js` mira si el nombre existe en el objeto, y esos los heredan todos).
+- En Equipos en el Malecón nunca salen los regalos extra de la zona (en el Valle, unos 19 por ronda): `spawnZoneLoot` compara la altura con el agua del Valle (`WATER_LEVEL`) y no con `map.waterLevel`. Está en `rust/cocora-sala/src/botin.rs`.
+- En una segunda Práctica en la misma sala, los carros de la consola desaparecen antes de llegar al tope de 10: la lista de carros de `rust/cocora-sala/src/practica.rs` no se vacía entre partidas.
+- Con `TRUST_PROXY=1`, el servidor cree en la primera dirección de `X-Forwarded-For`. Si el proxy la agrega al final en vez de reemplazar la cabecera, quien se conecta puede inventar la suya y saltarse `ADMIN_ALLOWED_IPS` y el bloqueo por intentos.
+- Dos rarezas al leer el `.env`, copiadas de Node: si el archivo empieza con BOM (Bloc de notas, «UTF-8 con BOM»), la primera línea no cuenta; y una variable con solo espacios (`X=   `) toma como valor la línea siguiente. Se evitan empezando el archivo con un comentario y dejando `X=` sin espacios.
 - Los demás edificios del modelo (restaurantes, comercios y bodegas del Norte y el Central) chocan con cuadrados sin girar: se choca con el aire en sus esquinas y en las terrazas. El recorte de la sección 49 solo quita el lado que tocaba el pabellón.
-- Prueba «por defecto la ronda empieza saltando del avión» (`teamMode`): falla cerca de 1 de cada 60, porque mira a los 45 s y a veces la ronda ya terminó y la siguiente empezó en el avión. Mirar solo la primera ronda.
 - Huecos en la piel: ya no queda ningún personaje que deje ver el fondo (sección «Personajes sin huecos en la piel»). Falta mirarlo jugando. Queda por decidir la tela de dentro que se ve en los de dos caras: en la falda de maga y el vestido de la novia sale como manchas oscuras. Para un cuerpo nuevo: probar primero `node tools/close_skin_seams.mjs <id>` y mirar `skinStretch`; si estira demasiado, añadirlo a `OPEN_SEAMS` y correr `node tools/ajustes_skins_p2.mjs <id>`.
 - El pibe tiene 27 225 triángulos, por encima del tope de 25 000 de `tools/ajustes_skins_p2.mjs`: si se corre sin ids, lo simplifica. Por eso falla la prueba «GLB: neblina y pibe ≤ 25 000 triángulos» de `rigRegistry`, también en `main`.
 - Confirmar en una partida con lanzacohetes que la pantalla ya no se congela (sección 17): está corregido y con prueba, falta jugarlo.
-- Prueba "escudo levantado" (`shield`, viene de `main`): falla de vez en cuando porque empieza en un punto al azar y, si cae en el agua, el escudo no cambia la velocidad. Darle un punto fijo en tierra. Las de `downed` y `javelin` ya se arreglaron así: siempre el mismo mapa (`DEFAULT_MAP_SEED`) y, la del abatido, un punto llano.
 - Empalmar las ciclorrutas del Sur y del Norte (unos 8 m de diferencia).
 - Mejorar el modelo de la cabina de la Luna del Río (medidas en `docs/ATRACCIONES_MALECON.md`, sección 2.5).
 - Botón táctil para cubrirse, y grabar la cobertura en la repetición de la muerte.
@@ -1360,7 +1372,7 @@ Por probar en el juego a FPS normales:
 
 ## Qué incluir en el commit
 
-- **Sí:** `client/`, `server/`, `shared/`, `test/`, `tools/`, `CAMBIOS.md`, `CLAUDE.md` y los `.md` de `docs/`. El juego necesita los `.glb` nuevos de `client/assets/` (el mapa pesa unos 21 MB).
+- **Sí:** `client/`, `rust/`, `panel/`, `desktop/`, `shared/`, `test/`, `tools/`, `CAMBIOS.md`, `CLAUDE.md` y los `.md` de `docs/`. El juego necesita los `.glb` nuevos de `client/assets/` (el mapa pesa unos 21 MB).
 - **No:** `Modelos 3D/` y `assets/` de la raíz (fuentes de los modelos), `.agent/`, `.claude/`, las capturas de `docs/` (unos 13 MB) y `dist/`, que ya está ignorada.
 
 Agrega las carpetas por nombre. Con `git add .` entraría también lo de la lista "No".

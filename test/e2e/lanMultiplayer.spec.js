@@ -5,8 +5,8 @@
 //   2) sin desincronización permanente: parados, la posición predicha del cliente converge a la del servidor;
 //   3) presupuesto: tráfico WebSocket < 30 KB/s por cliente y frame time p99 estable.
 // Ejecutar: npm run test:e2e   (usa el Chrome instalado; PW_CHANNEL=chromium para el navegador de Playwright)
-// E2E_MODO=resurgimiento juega Resurgimiento (sin avión) en vez de Battle Royale; con E2E_SERVIDOR=rust, contra el servidor de
-// Rust (cargo build --release -p cocora-server --manifest-path rust/Cargo.toml).
+// E2E_MODO=resurgimiento juega Resurgimiento (sin avión) en vez de Battle Royale. Pide el servidor compilado
+// (cargo build --release -p cocora-server --manifest-path rust/Cargo.toml).
 
 import { test, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
@@ -16,7 +16,6 @@ import { serverBinary } from '../../tools/rust/pruebaSocket.mjs';
 
 // E2E_ROOT permite correr la misma prueba contra otra copia del juego (p. ej. main) para comparar métricas
 const ROOT = process.env.E2E_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const RUST = process.env.E2E_SERVIDOR === 'rust';
 const RESURGENCE = process.env.E2E_MODO === 'resurgimiento';
 const ACTIVE_PLAY_MS = 30_000;
 // Presupuesto de red por cliente (KB/s). E2E_NET_BUDGET_KBPS permite medir otras configuraciones sin editar la prueba.
@@ -39,8 +38,7 @@ function startServer() {
   // un error del servidor. Se quita solo NO_COLOR del proceso hijo.
   const env = { ...process.env, PORT: String(port), HOST: '127.0.0.1' };
   delete env.NO_COLOR;
-  const [command, args] = RUST ? [serverBinary(), []] : [process.execPath, ['server/index.js']];
-  const proc = spawn(command, args, {
+  const proc = spawn(serverBinary(), [], {
     cwd: ROOT,
     env,
     stdio: ['ignore', 'pipe', 'pipe']
@@ -218,7 +216,7 @@ test('LAN: 2 clientes + bots, 30 s de juego sin errores, sincronizados y dentro 
     const [host] = clients;
 
     // El anfitrión pone 2 bots en el panel de la sala y arranca con JUGAR en Battle Royale (ui/mainMenu.js). Con la
-    // cantidad elegida el servidor pone esos bots justos (server/room/lobby.js startGame), sin rellenar más
+    // cantidad elegida el servidor pone esos bots justos (rust/cocora-sala/src/vestibulo.rs startGame), sin rellenar más
     await host.page.waitForFunction(() => document.querySelectorAll('.lb-tag-name').length >= 2, null, { timeout: 60_000 });
     if (RESURGENCE) await startResurgence(clients);
     else {

@@ -12,7 +12,7 @@ Nada está listo si no lo prueba un comando cuya salida leíste. «Debería func
 - Un archivo por tema: `test/<tema>.test.js`, con `import { test } from 'node:test'` y `import assert from 'node:assert/strict'`. No se usa Jest, Mocha ni Chai.
 - El nombre de la prueba es una frase en español que dice el comportamiento, con el sujeto adelante: `test('carguero: Equipos empieza en las bases del mapa aunque se pida avión', …)`. Si se repite por mapa o por caso, se genera en un bucle con el id en el nombre.
 - Arriba del archivo va un comentario que dice qué módulos cubre.
-- Se prueba código real. Para la sala, crea un `GameRoom` con un `io` falso que guarde los eventos, y apaga su temporizador con `clearInterval(r.tickInterval)`; para mapas, `generateMap(seed, id)` con una semilla fija. Mocks solo de lo que sale del proceso (red, disco).
+- Se prueba código real. La sala se prueba en Rust (abajo); para mapas, `generateMap(seed, id)` con una semilla fija. Mocks solo de lo que sale del proceso (red, disco).
 - Si la prueba usa Rapier, inicia el motor en un `before` con `initPhysicsEngine(...)`, como en `test/contenedores.test.js`.
 
 | Para | Comando |
@@ -23,7 +23,8 @@ Nada está listo si no lo prueba un comando cuya salida leíste. «Debería func
 | Lint, tipos y todas | `npm run check` (tarda varios minutos: córrelo en segundo plano) |
 | End to end | `npm run test:e2e` (Playwright, `test/e2e/*.spec.js`) |
 | Revisar los informes `MEDIDA` de la LAN | `npm run informes -- <log> --personas N` (prueba: `readReports`) |
-| Repetir una grabación en Rust | `npm run repetir:rust -- <archivo .cocorarec.gz> --nativo` (pide `npm run wasm` y `cargo`) |
+| Repetir una grabación | `npm run repetir -- <archivo .cocorarec.gz>` |
+| Reglas de la partida | `cargo test --release --locked -p cocora-sala --manifest-path rust/Cargo.toml` (partidas congeladas y `src/pruebas/`) |
 
 Qué prueba va con qué archivo: la columna «Prueba» de la tabla de `CLAUDE.md`.
 
@@ -35,17 +36,19 @@ Qué prueba va con qué archivo: la columna «Prueba» de la tabla de `CLAUDE.md
 4. Compara valores exactos. En `shared/` el resultado es determinista: una tolerancia esconde diferencias reales, salvo que la regla sea aproximada.
 5. Corre la prueba del área **y** las de la tabla de `CLAUDE.md` del archivo que tocaste.
 
-**Pruebas con el binario de Rust.** `salaRust*`, `rustSocket`, `rustServidor*` y `serverProcess` se saltan si no están compilados `cocora-sala` y `cocora-server` (`cargo build --release -p <crate> --manifest-path rust/Cargo.toml`), y con un binario viejo no se prueba el código actual. La que abre el servidor a la red pregunta por el firewall de Windows: ahí solo corre con `COCORA_PROBAR_RED=1`. La e2e corre contra el servidor de Rust con `E2E_SERVIDOR=rust`, y en Resurgimiento, contra cualquiera de los dos, con `E2E_MODO=resurgimiento`.
+**Pruebas con el binario de Rust.** `rustSocket`, `rustServidor*` y `serverProcess` se saltan si no están compilados `cocora-sala` y `cocora-server` (`cargo build --release -p <crate> --manifest-path rust/Cargo.toml`), y con un binario viejo no se prueba el código actual. La que abre el servidor a la red pregunta por el firewall de Windows: ahí solo corre con `COCORA_PROBAR_RED=1`. La e2e juega Battle Royale y, con `E2E_MODO=resurgimiento`, Resurgimiento.
 
-**Pruebas con WASM.** `wasmSim`, `wasmProto` y `replayRust` se saltan (entera o en parte) sin `shared/wasm/`: corre `npm run wasm` y mira que no salgan como `skipped`. Con un WASM viejo no se prueba el código actual.
+**Reglas de la partida.** Se prueban en `rust/cocora-sala/src/pruebas/`, con una `Sala` y las ayudas de su `mod.rs`. Además, 80 partidas congeladas (`rust/cocora-sala/tests/data/partidas/`) dicen si algo cambió sin querer. Lo que respondía el servidor de Node, que ya no está, quedó en `test/fixtures/respuestasNode.json`, y sus `world_tick`, en `test/helpers/ticksCongelados.mjs`. Qué reemplazó a cada prueba vieja: `docs/EQUIVALENCIA_PRUEBAS.md`.
 
-**Pruebas inestables.** `viewmodelBuildQueue` y `viewmodelVisible` a veces fallan con el equipo cargado. Córrelas solas antes de darlas por rotas. El paseo de 40 s de `botsMalecon` usa azar nuevo en cada corrida (falla cerca de 1 de cada 350): repítelo con la semilla de su mensaje. Si otra prueba falla y no es por tu cambio, dilo con su nombre: no la ignores.
+**Pruebas con WASM.** `wasmSim` y `wasmProto` se saltan (entera o en parte) sin `shared/wasm/`: corre `npm run wasm` y mira que no salgan como `skipped`. Con un WASM viejo no se prueba el código actual.
+
+**Pruebas inestables.** `viewmodelBuildQueue` y `viewmodelVisible` a veces fallan con el equipo cargado. Córrelas solas antes de darlas por rotas. Si otra prueba falla y no es por tu cambio, dilo con su nombre: no la ignores.
 
 ## Verificar en el navegador
 
 Si el cambio se ve o se siente en el juego (dibujo, cámara, animación, HUD, movimiento), las pruebas no bastan.
 
-1. Arranca el servidor con la configuración `cocora` de `.claude/launch.json` (es local y no va a git; si no existe, créala con `npm start` en el puerto 3000 y `HOST=127.0.0.1`, para que Windows no pregunte por la red). Ese es el servidor de Rust: para ver un cambio de `server/`, usa `npm run start:node`. En la app de escritorio se usa `preview_start`. No lo lances con Bash.
+1. Arranca el servidor con la configuración `cocora` de `.claude/launch.json` (es local y no va a git; si no existe, créala con `npm start` en el puerto 3000 y `HOST=127.0.0.1`, para que Windows no pregunte por la red). En la app de escritorio se usa `preview_start`. No lo lances con Bash.
 2. Herramientas para revisar:
    - `?debug` en la URL expone `window.__cocoro`;
    - `?sinrecorte` apaga el recorte del Malecón para comparar FPS;

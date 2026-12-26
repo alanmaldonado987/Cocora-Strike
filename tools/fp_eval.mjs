@@ -1,16 +1,15 @@
 /* eslint-disable no-undef -- el código de page.evaluate corre en el navegador */
 // tools/fp_eval.mjs: evalúa una expresión en el arnés (window.*) e imprime el resultado. Uso: node tools/fp_eval.mjs "<expr JS que devuelve JSON>"
 import { chromium } from 'playwright';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { startGameServer } from './lib/gameServer.mjs';
 const expr = process.argv[2];
 const PORT = Number(process.env.PORT || 3101);
 const health = async () => { try { return (await fetch(`http://localhost:${PORT}/health`)).ok; } catch { return false; } };
 let server = null;
 if (!(await health())) {
-  const env = { ...process.env, PORT: String(PORT) }; delete env.NO_COLOR;
-  server = spawn(process.execPath, ['server/index.js'], { env, stdio: 'ignore' });
+  server = startGameServer({ port: PORT });
   for (let i = 0; i < 80 && !(await health()); i++) await new Promise((r) => setTimeout(r, 250));
 }
 const harness = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), 'fp_harness.html'), 'utf8');

@@ -321,7 +321,7 @@ export function stepVehicle(veh, input, dt, map, ev) {
       rollTarget = datan2(_g.left - _g.right, track);
     }
     veh.roll = approach(veh.roll, rollTarget, TILT_RATE, dt);
-    // Vuelco: de lado más allá del límite queda inutilizado (se endereza desde fuera; server/room/vehicles.js)
+    // Vuelco: de lado más allá del límite queda inutilizado (se endereza desde fuera; rust/cocora-sala/src/vehiculos.rs)
     if (!veh.flipped && Math.abs(veh.roll) > FLIP_ROLL) {
       veh.flipped = true;
       ev.flippedNow = true;

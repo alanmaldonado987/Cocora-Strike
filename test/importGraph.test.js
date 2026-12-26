@@ -60,7 +60,7 @@ function exportedNames(file, seen = new Set()) {
 }
 
 test('grafo de imports: todas las rutas locales existen y los nombres importados están exportados', () => {
-  const files = ['client', 'shared', 'server', 'test', 'Modelos 3D'].flatMap((d) => listJsFiles(path.join(ROOT, d)));
+  const files = ['client', 'shared', 'test', 'Modelos 3D'].flatMap((d) => listJsFiles(path.join(ROOT, d)));
   const problems = [];
   for (const file of files) {
     const src = stripComments(fs.readFileSync(file, 'utf8'));

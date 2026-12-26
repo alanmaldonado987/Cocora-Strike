@@ -7,7 +7,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { C2S, S2C, quantize } from '../shared/protocol.js';
-import { sanitizers } from '../server/validation.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -28,26 +27,18 @@ test('protocolo: quantize equivale exactamente a Number(x.toFixed(n))', () => {
   }
 });
 
-test('protocolo: los sanitizadores del servidor solo usan eventos cliente->servidor declarados', () => {
-  const c2s = new Set(Object.values(C2S));
-  for (const key of Object.keys(sanitizers)) assert.ok(c2s.has(key), `sanitizador sin evento declarado: ${key}`);
+test('protocolo: el servidor de Rust conoce cada mensaje de C2S y de S2C', () => {
+  const sources = ['cocora-server', 'cocora-sala'].flatMap((crate) => {
+    const dir = path.join(ROOT, 'rust', crate, 'src');
+    return fs.readdirSync(dir).filter((f) => f.endsWith('.rs')).map((f) => fs.readFileSync(path.join(dir, f), 'utf8'));
+  }).join('\n');
+  const unknown = [...Object.values(C2S), ...Object.values(S2C)].filter((ev) => !sources.includes(`"${ev}"`));
+  assert.deepEqual(unknown, []);
 });
 
-test('protocolo: servidor y cliente no usan strings sueltos de evento en emit/on', () => {
+test('protocolo: el cliente no usa strings sueltos de evento en emit/on', () => {
   const declared = new Set([...Object.values(C2S), ...Object.values(S2C)]);
-  const files = [
-    'server/index.js',
-    'server/connections.js',
-    'server/gameRoom.js',
-    ...fs.readdirSync(path.join(ROOT, 'server/room')).map((f) => `server/room/${f}`),
-    'client/js/net/network.js'
-  ];
-  const offenders = [];
-  for (const file of files) {
-    const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
-    for (const m of src.matchAll(/(?:\.emit|\.on|\bon)\(\s*'([a-z_]+)'/g)) {
-      if (declared.has(m[1])) offenders.push(`${file}: '${m[1]}'`);
-    }
-  }
+  const src = fs.readFileSync(path.join(ROOT, 'client/js/net/network.js'), 'utf8');
+  const offenders = [...src.matchAll(/(?:\.emit|\.on|\bon)\(\s*'([a-z_]+)'/g)].map((m) => m[1]).filter((ev) => declared.has(ev));
   assert.deepEqual(offenders, []);
 });

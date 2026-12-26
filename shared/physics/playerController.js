@@ -948,7 +948,7 @@ function stepPlayerCore(state, input, dt, map, options = {}) {
     stepCharacterPhysics(map, state, state.vx + flowVx, state.vz + flowVz, dt, 0, PLAYER_RADIUS, PLAYER_HEIGHT);
     const targetFloatY = getSwimFloatY(map, state.x, state.z);
     // Bucear (mantener agacharse): baja hasta el lecho o maxDiveDepth bajo la flotación; al soltar sube a la superficie.
-    // Con la cabeza bajo el agua se gasta el aliento (server/room/swimming.js)
+    // Con la cabeza bajo el agua se gasta el aliento (rust/cocora-sala/src/agua.rs)
     if (crouchHeld) {
       // (desde la superficie del agua de este mapa: el Malecón la tiene a -1.38 y no a 12.4 como el Cocora)
       const bed = map.getFloorBelowY(state.x, /** @type {any} */ (map).waterLevel ?? WATER_LEVEL, state.z) + 0.05;

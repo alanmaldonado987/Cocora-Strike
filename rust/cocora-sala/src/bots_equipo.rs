@@ -382,16 +382,15 @@ mod pruebas {
         f64::from_bits(u64::from_str_radix(bits, 16).expect("los bits de un número"))
     }
 
-    /// En las partidas grabadas nadie cae donde un bot tendría que nadar: los vectores de `tools/rust/vectoresEquipos.mjs`.
-    #[test]
-    fn junto_al_agua_como_en_node() {
-        let esperado = include_str!("../tests/data/orillas.txt");
-        // En el Malecón, los muros no dejan orilla al alcance de quien flota
-        for (id, cuantas) in [("cocora", 200), ("malecon_rio", 59)] {
-            let mut mapa = MapaJugable::generar(id, 7.0).expect("un mapa que se arma");
-            let lineas = { esperado.lines() }.filter(|l| l.starts_with(&format!("{id} ")));
-            let mut vistas = 0;
-            for linea in lineas {
+    /// En las partidas grabadas nadie cae donde un bot tendría que nadar: los vectores que dio Node.
+    const VECTORES: &str = include_str!("../tests/data/orillas.txt");
+
+    /// Cada línea de los vectores de un mapa, con la que da hoy.
+    fn lineas(id: &str) -> Vec<(&'static str, String)> {
+        let mut mapa = MapaJugable::generar(id, 7.0).expect("un mapa que se arma");
+        let del_mapa = { VECTORES.lines() }.filter(|l| l.split(' ').next() == Some(id));
+        del_mapa
+            .map(|linea| {
                 let partes: Vec<&str> = linea.split(' ').collect();
                 let n: Vec<f64> = partes[1..7].iter().map(|b| numero(b)).collect();
                 let en = Punto {
@@ -410,11 +409,34 @@ mod pruebas {
                 };
                 let nada =
                     nadaria_al_acercarse(&mut mapa, bot, [en.x, en.z], BOT_REVIVE_ARRIVE_SPEED);
-                let da = format!("{puesto} {}", u8::from(nada));
-                assert_eq!(da, partes[7..].join(" "), "{linea}");
-                vistas += 1;
+                let da = format!("{} {puesto} {}", partes[..7].join(" "), u8::from(nada));
+                (linea, da)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn junto_al_agua_como_en_node() {
+        // En el Malecón, los muros no dejan orilla al alcance de quien flota
+        for (id, cuantas) in [("cocora", 200), ("malecon_rio", 59)] {
+            let lineas = lineas(id);
+            assert_eq!(lineas.len(), cuantas, "{id}");
+            for (linea, da) in lineas {
+                assert_eq!(da, linea);
             }
-            assert_eq!(vistas, cuantas, "{id}");
         }
+    }
+
+    /// Si un mapa o la regla cambian a propósito: `cargo test --release -p cocora-sala rehacer -- --ignored`.
+    #[test]
+    #[ignore = "reescribe los vectores"]
+    fn rehacer_las_orillas() {
+        let nuevas = ["cocora", "malecon_rio"].map(|id| {
+            lineas(id)
+                .into_iter()
+                .map(|(_, da)| da + "\n")
+                .collect::<String>()
+        });
+        std::fs::write("tests/data/orillas.txt", nuevas.concat()).unwrap();
     }
 }

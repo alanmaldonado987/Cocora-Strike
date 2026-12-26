@@ -7,11 +7,11 @@
 //   HTTP_PERF_ROOT=<otra copia> · HTTP_PERF_MBPS=30 · HTTP_PERF_RTT=40
 // Un solo Chrome a la vez en la máquina.
 import { chromium } from '@playwright/test';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { startGameServer } from '../lib/gameServer.mjs';
 
 const out = process.argv[2] || 'http_perf.json';
 const PORT = Number(process.env.PORT || 3271);
@@ -21,7 +21,7 @@ const RTT = Number(process.env.HTTP_PERF_RTT || 40);
 const ip = Object.values(os.networkInterfaces()).flat().find((n) => n?.family === 'IPv4' && !n.internal)?.address || '127.0.0.1';
 const base = `http://${ip}:${PORT}`;
 
-const server = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT) }, stdio: ['ignore', 'ignore', 'inherit'] });
+const server = startGameServer({ port: PORT, root: ROOT, host: ip, stdio: ['ignore', 'ignore', 'inherit'] });
 process.on('exit', () => server.kill());
 const ok = async () => { try { return (await fetch(`${base}/health`)).ok; } catch { return false; } };
 for (let i = 0; i < 400 && !(await ok()); i++) await new Promise((r) => setTimeout(r, 250));

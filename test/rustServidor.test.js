@@ -1,6 +1,6 @@
 // El servidor de Rust con la sala de verdad y el cliente de Socket.IO de hoy: entrar, volver tras un corte, fichas de un
-// solo uso, tope de jugadores y mensajes solo para quien entró (los casos de test/connections.test.js; el del final que se
-// repite a quien vuelve está en el guion «relevo» de test/salaRust.test.js: un Resurgimiento dura minutos). Fase 2e de
+// solo uso, tope de jugadores y mensajes solo para quien entró (el del final
+// que se repite a quien vuelve está en las partidas congeladas de cocora-sala: un Resurgimiento dura minutos). Fase 2e de
 // docs/MIGRACION_RUST.md. Sin el binario (cargo build --release -p cocora-server --manifest-path rust/Cargo.toml) se salta.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';

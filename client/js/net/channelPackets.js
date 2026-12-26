@@ -19,7 +19,7 @@ export const TABLE_KEYS = Object.freeze(['pb', 'wb', 'vb', 'db']);
  */
 export const CHANNEL_OPTIONS = Object.freeze({ ordered: false, maxPacketLifeTime: 100 });
 
-/** Pasos que caben en un paquete (los mismos de PLAYER_INPUT en server/validation.js). */
+/** Pasos que caben en un paquete (los mismos de PLAYER_INPUT en rust/cocora-server/src/limpieza.rs). */
 export const MAX_STEPS = 12;
 
 const STATE_HEADER_BYTES = 12;

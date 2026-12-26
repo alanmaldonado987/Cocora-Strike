@@ -190,7 +190,7 @@ export function* generateCargueroSteps(seed) {
     // Se camina a varias alturas: el terreno no es el suelo (getGroundHeightAt)
     multiLevel: true,
     navRamps: shipNavRamps(CARGUERO_SEA_Y),
-    // Puertas de 1,3 m y escaleras de 1 m: con las celdas de 40 cm de siempre no pasaban (server/nav/navGeometry.js)
+    // Puertas de 1,3 m y escaleras de 1 m: con las celdas de 40 cm de siempre no pasaban (rust/cocora-bots/src/geometria.rs)
     navAgent: { cellSize: 0.2, cellHeight: 0.1, radius: 0.38 },
     biome: 'ocean',
     seaLevel: CARGUERO_SEA_Y,

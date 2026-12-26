@@ -17,7 +17,7 @@ pub enum Para {
 }
 
 impl Para {
-    /// Como lo escriben las pruebas (`tools/replay/replayMatch.mjs`): los ids con comas, con `!` delante si se excluyen.
+    /// Como se congelaron: los ids con comas, con `!` delante si se excluyen.
     pub fn texto(&self) -> Option<String> {
         match self {
             Para::Todos => None,

@@ -21,9 +21,9 @@
 //   GLB de los cuerpos (los de antes, para comparar).
 //   kind:'ab' (perfAB): ms por fotograma de varias variantes alternadas en el mismo proceso (mediana).
 import { chromium } from 'playwright';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { startGameServer } from './lib/gameServer.mjs';
 
 const out = process.argv[2] || 'fp_shots';
 const jobsArg = process.argv[3] || '[]';
@@ -36,9 +36,7 @@ fs.mkdirSync(out, { recursive: true });
 const health = async () => { try { return (await fetch(`http://localhost:${PORT}/health`)).ok; } catch { return false; } };
 let server = null;
 if (!(await health())) {
-  const env = { ...process.env, PORT: String(PORT) };
-  delete env.NO_COLOR;
-  server = spawn(process.execPath, ['server/index.js'], { env, stdio: 'ignore' });
+  server = startGameServer({ port: PORT });
   for (let i = 0; i < 80 && !(await health()); i++) await new Promise((r) => setTimeout(r, 250));
 }
 const harness = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), 'fp_harness.html'), 'utf8');

@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { register } from 'node:module';
-import { GameRoom } from '../server/gameRoom.js';
 import { WorldTickDecoder } from '../shared/snapshotCodec.js';
 import {
   StringTable,
@@ -18,6 +17,7 @@ import {
   unpackDeltaRows
 } from '../shared/snapshotBinary.js';
 import { TABLAS, flatFromJs, mensajesProto } from '../tools/rust/huellaProto.mjs';
+import { frozenTicks } from './helpers/ticksCongelados.mjs';
 
 register(new URL('../tools/perf/loader.mjs', import.meta.url).href);
 const { loadWasmSim } = await import('../client/js/net/wasmSim.js');
@@ -36,39 +36,9 @@ async function cargar() {
   return wasm;
 }
 
-/** Los `world_tick` de `n` ticks de una partida de verdad (un humano y bots en el Valle). */
-function partida(n) {
-  const ticks = [];
-  const io = {
-    emit(name, data) {
-      if (name === 'world_tick') ticks.push(data);
-    },
-    to() {
-      return io;
-    }
-  };
-  const realNow = Date.now;
-  let now = realNow();
-  Date.now = () => now;
-  try {
-    const room = new GameRoom(io);
-    clearInterval(room.tickInterval);
-    room.addHumanPlayer({ id: 'h1', emit() {} }, 'Tester');
-    room.configureBots({ botDifficulty: 'normal', botCount: 12 });
-    room.startGame({ autoFillBots: false, botCount: 12 });
-    for (let i = 0; i < n; i++) {
-      now += 50;
-      room.tick();
-    }
-  } finally {
-    Date.now = realNow;
-  }
-  assert.equal(ticks.length, n);
-  return ticks;
-}
-
+/** Los `world_tick` de 300 ticks de una partida de verdad (una persona y bots en el Valle). */
 let ticksCache = null;
-const ticksDePartida = () => (ticksCache ??= partida(300));
+const ticksDePartida = () => (ticksCache ??= frozenTicks());
 
 /** Como llega en Node: las tablas en un Buffer que no empieza en el byte 0 de su memoria. */
 function comoVistas(msg) {

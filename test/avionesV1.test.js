@@ -1,11 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {
-  CABIN_DISEMBARK_MS,
-  DEFAULT_MAP_SEED,
-  generateCocoraMap
-} from '../shared/mapData.js';
+import { DEFAULT_MAP_SEED, generateCocoraMap } from '../shared/mapData.js';
 import { buildAC130Transport } from '../Modelos 3D/ac130Transport.js';
 import { buildCH47Transport } from '../Modelos 3D/ch47Transport.js';
 import { buildAH64ApacheWreckSite } from '../Modelos 3D/ah64Wreck.js';
@@ -13,7 +9,6 @@ import {
   isSharedAircraftGeometry,
   isSharedAircraftMaterial
 } from '../Modelos 3D/avionesShared.js';
-import { GameRoom } from '../server/gameRoom.js';
 
 function assertValidAircraftHierarchy(root, label) {
   let meshCount = 0;
@@ -90,57 +85,4 @@ test('Aviones v1: AH-64D Apache siniestrado construye secciones, fragmentos, fue
   const rotBefore = wreckCtrl.rotorHead.rotation.y;
   wreckCtrl.update(0.1, 1.5);
   assert.ok(wreckCtrl.rotorHead.rotation.y > rotBefore, 'rotor dañado debe girar suavemente en update()');
-});
-
-test('Aviones v1: GameRoom alterna/selecciona aeronave y ejecuta secuencia sit -> stand -> walk_cabin -> ramp_jump -> skydiving', () => {
-  const events = [];
-  const io = {
-    emit(ev, data) {
-      events.push({ ev, data });
-    },
-    to() {
-      return io;
-    }
-  };
-
-  const room = new GameRoom(io);
-  clearInterval(room.tickInterval);
-
-  let fakeNow = 100000;
-  const realNow = Date.now;
-  Date.now = () => fakeNow;
-
-  try {
-    room.addHumanPlayer({ id: 'p1', emit() {} }, 'Piloto');
-    room.configureBots({ botCount: 2, botDifficulty: 'easy', aircraftType: 'ch47' });
-    room.startGame({ autoFillBots: false, botCount: 2, aircraftType: 'ch47' });
-
-    assert.equal(room.plane.aircraftType, 'ch47');
-    const p1 = room.players.get('p1');
-    assert.equal(p1.state, 'plane');
-    assert.equal(p1.moveMode, 'seated');
-
-    // Al pulsar saltar, inicia la secuencia dentro de la bodega antes de desacoplarse
-    room.handlePlayerJump('p1');
-    assert.equal(p1.state, 'plane');
-    assert.equal(p1.moveMode, 'stand');
-    assert.ok(events.some((e) => e.ev === 'player_cabin_disembark' && e.data.playerId === 'p1'));
-
-    fakeNow += Math.round(CABIN_DISEMBARK_MS * 0.55);
-    room.tick();
-    assert.equal(p1.state, 'plane');
-    assert.equal(p1.moveMode, 'walk_cabin');
-
-    fakeNow += Math.round(CABIN_DISEMBARK_MS * 0.35);
-    room.tick();
-    assert.equal(p1.state, 'plane');
-    assert.equal(p1.moveMode, 'ramp_jump');
-
-    fakeNow += Math.round(CABIN_DISEMBARK_MS * 0.20);
-    room.tick();
-    assert.equal(p1.state, 'skydiving');
-    assert.ok(events.some((e) => e.ev === 'player_jumped' && e.data.playerId === 'p1'));
-  } finally {
-    Date.now = realNow;
-  }
 });

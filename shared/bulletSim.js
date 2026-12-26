@@ -1,6 +1,6 @@
 // shared/bulletSim.js
 // Balas con tiempo de vuelo (docs/DISENO_BALISTICA_Y_ARMAS.md, 2.3 y 2.4). Módulo puro: no sabe de salas ni de
-// jugadores; quien lo usa (server/room/combat.js) le da un "trazador" que prueba cada tramo contra el mundo y los blancos.
+// jugadores; quien lo usa (rust/cocora-sala/src/combate.rs) le da un "trazador" que prueba cada tramo contra el mundo y los blancos.
 //
 // - BulletPool: capacidad fija y arrays planos (Float32Array / Int32Array). Lanzar y soltar una bala no asigna memoria:
 //   al soltar, la última ocupa su hueco (swap-remove, O(1)). Lo que no cabe en números (quién disparó, el arma) va en

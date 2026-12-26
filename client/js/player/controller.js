@@ -228,7 +228,7 @@ export class LocalPlayerController {
     // reconciliación (net/prediction.js), para medir con ?debug
     this.wasmSim = null;
     this.predStats = { corrections: 0 };
-    // Vehículo (server/room/vehicles.js): cuál, asiento (0 = conductor) y, conduciendo, su copia predicha
+    // Vehículo (rust/cocora-sala/src/vehiculos.rs): cuál, asiento (0 = conductor) y, conduciendo, su copia predicha
     this.vehicleId = null;
     this.seat = -1;
     this.vehiclePred = null;

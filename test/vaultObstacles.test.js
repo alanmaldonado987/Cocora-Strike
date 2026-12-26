@@ -6,7 +6,6 @@ import { generateMap, DEFAULT_MAP_SEED, findVaultableObstacle, VAULT_CLIMB_MAX, 
 import { stepPlayer, createPlayerKinematicState } from '../shared/physics/playerController.js';
 import { SIM_DT, PLAYER_STATE, MOVE_MODE, PLAYER_INPUT_BUTTONS, isVaultMoveMode } from '../shared/config.js';
 import { MALECON_VEHICLE_SPAWNS, VEHICLE_TYPES } from '../shared/vehicles.js';
-import { GameRoom } from '../server/gameRoom.js';
 
 const map = generateMap(DEFAULT_MAP_SEED, 'malecon_rio');
 const center = (c) => (c.type === 'cylinder' ? [c.x, c.z] : [(c.minX + c.maxX) / 2, (c.minZ + c.maxZ) / 2]);
@@ -124,63 +123,6 @@ test('salto: los carros se pasan por encima del capó (modo vault_hood); el tech
     break;
   }
   assert.ok(done, 'algún carro del malecón se salta por el capó');
-});
-
-test('salto: el servidor (cola de entradas, choques con vehículos) hace el mismo salto que la predicción', () => {
-  const io = { emit() {}, to() { return io; } };
-  const room = new GameRoom(io);
-  clearInterval(room.tickInterval);
-  room.map = map;
-  room.phase = 'playing';
-  room.resetVehicles();
-  const p = room.createFreshParticipant('p1', 'Saltador');
-  room.players.set('p1', p);
-  let seq = 1;
-  /** Coloca al jugador, corre W+Espacio por la sala (3 pasos por tick) y devuelve dónde quedó y los modos vistos. */
-  const serverRun = (start) => {
-    Object.assign(p, { alive: true, state: PLAYER_STATE.GROUND, x: start.x, y: start.y, z: start.z, yaw: start.yaw, onGround: true, isVaulting: false, vx: 0, vy: 0, vz: 0 });
-    p.inputQueue = [];
-    const fx = Math.sin(start.yaw);
-    const fz = Math.cos(start.yaw);
-    const modes = new Set();
-    for (let tick = 0; tick < 40; tick++) {
-      const stepsIn = [];
-      for (let i = 0; i < 3; i++) {
-        stepsIn.push({ seq: seq++, moveX: tick < 1 || p.isVaulting ? fx : 0, moveZ: tick < 1 || p.isVaulting ? fz : 0, yaw: start.yaw, pitch: 0, buttons: tick === 0 && i === 0 ? PLAYER_INPUT_BUTTONS.JUMP : 0 });
-      }
-      room.handlePlayerInput('p1', { yaw: start.yaw, pitch: 0, steps: stepsIn });
-      room.runQueuedInputSteps(p);
-      room.vehicleCollisions();
-      modes.add(p.moveMode);
-    }
-    return { modes, along: (p.x - start.x) * fx + (p.z - start.z) * fz };
-  };
-  const rail = findStart('railing', 'vault');
-  const r1 = serverRun(rail);
-  assert.ok(r1.modes.has(MOVE_MODE.VAULT) && r1.along > 1.3, `baranda en el servidor (${[...r1.modes]}, ${r1.along.toFixed(2)} m)`);
-  const fence = findStart('tall_fence', 'climb');
-  const r2 = serverRun(fence);
-  assert.ok(r2.modes.has(MOVE_MODE.VAULT_CLIMB) && r2.along > 1.3, `reja en el servidor (${[...r2.modes]}, ${r2.along.toFixed(2)} m)`);
-  // Un carro de la sala (asentado en el suelo, con su cabeceo y alabeo): por encima del capó, sin que el choque lo aparte
-  let hoodDone = false;
-  for (const veh of room.vehicles.values()) {
-    const t = VEHICLE_TYPES[veh.type];
-    if (t.category !== 'car') continue;
-    const h = veh.heading;
-    const rx = Math.cos(h);
-    const rz = -Math.sin(h);
-    const x = veh.x + Math.sin(h) * 1.3 + rx * (t.width / 2 + 0.75);
-    const z = veh.z + Math.cos(h) * 1.3 + rz * (t.width / 2 + 0.75);
-    const start = { x, y: map.getGroundHeightAt(x, z, veh.y + 0.5), z, yaw: Math.atan2(-rx, -rz) };
-    const v = findVaultableObstacle(map, start.x, start.y, start.z, start.yaw, room.vehicles);
-    if (!v || v.kind !== 'hood') continue;
-    const r3 = serverRun(start);
-    assert.ok(r3.modes.has(MOVE_MODE.VAULT_HOOD), `capó en el servidor (${[...r3.modes]})`);
-    assert.ok(r3.along > t.width + 0.6, `del otro lado del carro (${r3.along.toFixed(2)} m)`);
-    hoodDone = true;
-    break;
-  }
-  assert.ok(hoodDone, 'algún carro de la sala se salta por el capó');
 });
 
 test('salto: los muros altos no se saltan ni se trepan', () => {

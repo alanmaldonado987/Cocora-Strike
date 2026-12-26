@@ -5,9 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { GameRoom } from '../server/gameRoom.js';
 import { emoteBlocker, getEmote } from '../shared/emotes.js';
-import { MOVE_MODE } from '../shared/mapData.js';
 import {
   EMOTE_SUPPRESSED_LAYERS,
   emoteLayerTarget,
@@ -16,18 +14,6 @@ import {
 } from '../client/js/player/emoteLayers.js';
 
 const read = (rel) => fs.readFileSync(new URL(`../client/js/${rel}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-
-function roomOnGround() {
-  const io = { emit() {}, to() { return io; } };
-  const r = new GameRoom(io);
-  clearInterval(r.tickInterval);
-  r.addHumanPlayer({ id: 'h1', emit() {} }, 'Uno');
-  r.addHumanPlayer({ id: 'h2', emit() {} }, 'Dos');
-  r.startGame({ practice: true });
-  const me = r.players.get('h1');
-  Object.assign(me, { state: 'ground', x: 0, y: 0, z: 0, vx: 0, vz: 0, alive: true, isCrouching: false, isProne: false, isSliding: false });
-  return { r, me };
-}
 
 test('emoteBlocker: de pie, quieto y con las manos libres se puede bailar; cada acción lo impide con su motivo', () => {
   const free = { alive: true, ground: true };
@@ -47,78 +33,6 @@ test('emoteBlocker: de pie, quieto y con las manos libres se puede bailar; cada 
   for (const [reason, extra] of Object.entries(cases)) assert.equal(emoteBlocker({ ...free, ...extra }), reason);
   assert.equal(emoteBlocker({ alive: false, ground: true }), 'dead');
   assert.equal(emoteBlocker({ alive: true, ground: false }), 'air');
-});
-
-test('servidor: curándose, recargando, reanimando, emplazado o con un dron el baile se rechaza (no corta la curación)', () => {
-  const { r, me } = roomOnGround();
-  const now = Date.now();
-  const blocked = [
-    () => { me.healingUntil = now + 5000; },
-    () => { me.reloadingUntil = now + 2000; },
-    () => { me.reviving = { targetId: 'h2', startAt: now, endsAt: now + 4000 }; },
-    () => { me.moveMode = MOVE_MODE.DEPLOYED; },
-    () => { me.droneControl = 'drone_1'; },
-    () => { me.isProne = true; }
-  ];
-  for (const set of blocked) {
-    Object.assign(me, { healingUntil: 0, reloadingUntil: 0, reviving: null, moveMode: MOVE_MODE.IDLE, droneControl: null, isProne: false, emote: '' });
-    set();
-    r.handleEmote('h1', 'salsa');
-    assert.equal(me.emote, '', `rechazado: ${set}`);
-  }
-  // La curación sigue: empezar un baile no la cancela
-  Object.assign(me, { reloadingUntil: 0, reviving: null, moveMode: MOVE_MODE.IDLE, droneControl: null, isProne: false });
-  me.healingUntil = now + 5000;
-  r.handleEmote('h1', 'vallenato');
-  assert.ok(me.healingUntil > now, 'la curación no se corta');
-});
-
-test('servidor: curarse, recargar, reanimar, subirse a un vehículo o el detonador cortan el baile en curso', () => {
-  const { r, me } = roomOnGround();
-  const dance = () => {
-    Object.assign(me, { healingUntil: 0, reloadingUntil: 0, reviving: null, moveMode: MOVE_MODE.IDLE, state: 'ground' });
-    r.handleEmote('h1', 'caballito');
-    assert.match(me.emote, /^caballito#/);
-  };
-
-  dance();
-  me.hp = 50;
-  me.medkits = 1;
-  r.handleHeal('h1', 'medkit');
-  assert.ok(me.healingUntil > Date.now(), 'empezó a curarse');
-  assert.equal(me.emote, '', 'curarse corta el baile');
-
-  dance();
-  me.equipped = 'assault_rifle';
-  me.weapons.assault_rifle = { ...(me.weapons.assault_rifle || {}), unlocked: true, mag: 1 };
-  me.reserveAmmo = 90;
-  assert.ok(r.startReloadForPlayer(me), 'empezó a recargar');
-  assert.equal(me.emote, '', 'recargar corta el baile');
-
-  // Cualquier otro estado que lo impida lo corta en el tick (reanimar, el arma emplazada, el dron...)
-  dance();
-  me.reviving = { targetId: 'h2', startAt: Date.now(), endsAt: Date.now() + 4000 };
-  r.updateEmote(me, Date.now());
-  assert.equal(me.emote, '', 'reanimar corta el baile');
-
-  dance();
-  me.moveMode = MOVE_MODE.DEPLOYED;
-  r.updateEmote(me, Date.now());
-  assert.equal(me.emote, '', 'emplazar el arma corta el baile');
-
-  dance();
-  me.state = 'vehicle';
-  r.updateEmote(me, Date.now());
-  assert.equal(me.emote, '', 'en un vehículo no se baila');
-});
-
-test('servidor: el detonador y subirse al vehículo cortan el baile al pedirse', () => {
-  const src = fs.readFileSync(new URL('../server/room/placedExplosives.js', import.meta.url), 'utf8');
-  assert.match(src, /handleDetonate[\s\S]*?if \(p\.emote \|\| p\.emotePending\) this\.stopEmote\?\.\(p\);[\s\S]*?detonateChargesOf/);
-  const veh = fs.readFileSync(new URL('../server/room/vehicles.js', import.meta.url), 'utf8');
-  assert.match(veh, /handleVehicleEnter[\s\S]*?if \(p\.emote \|\| p\.emotePending\) this\.stopEmote\?\.\(p\);[\s\S]*?placeInSeat/);
-  const teams = fs.readFileSync(new URL('../server/room/teams.js', import.meta.url), 'utf8');
-  assert.match(teams, /startRevive[\s\S]*?if \(reviver\.emote \|\| reviver\.emotePending\) this\.stopEmote\(reviver\);/);
 });
 
 test('cliente: la misma regla (emoteBlocker) y cada acción con las manos llama a interruptEmote', () => {

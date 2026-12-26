@@ -2,26 +2,22 @@
 // El canal UDP del servidor de Rust (rust/cocora-server/src/canal.rs) con Chrome de verdad, en una página como la de la LAN.
 // Se salta sin el binario o sin Chrome.
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import dgram from 'node:dgram';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
-import { constants, gunzipSync, gzipSync } from 'node:zlib';
 import { after, before, describe, test } from 'node:test';
 import { WorldTickDecoder } from '../shared/snapshotCodec.js';
 import { createRNG } from '../shared/math.js';
 import { memoryMb, serverBinary, startServer } from '../tools/rust/pruebaSocket.mjs';
 import { startBadUdp } from '../tools/rust/redMalaUdp.mjs';
+import { replayInRust } from '../tools/rust/repetirGrabacion.mjs';
 import { launchChrome, openChannel, openPage } from './helpers/canalChrome.mjs';
 import { ChannelSocket } from './helpers/canalJugador.mjs';
 import { startAutoMatch } from './helpers/jugadorAutomatico.mjs';
 import { wait, withServer } from './helpers/servidorRust.mjs';
 
 const CHANNEL = { COCORA_CANAL: '1' };
-const REPLAY = fileURLToPath(new URL('../tools/replay/replayMatch.mjs', import.meta.url));
 /** Si el servidor no contesta, la prueba falla en vez de quedarse esperando. */
 const TIMED = { timeout: 30_000 };
 const browser = serverBinary() ? await launchChrome() : null;
@@ -176,13 +172,8 @@ describe('el estado del mundo por el canal', { skip: browser ? false : 'falta co
         await wait(5500); // el grabador vacía el archivo cada 5 s
       }, { env: { COCORA_GRABAR: '1', COCORA_GRABAR_DIR: dir } });
       const file = path.join(dir, (await readdir(dir))[0]);
-      // Al servidor se lo cerró de golpe: `repetir` no lee una grabación sin su final
-      await writeFile(file, gzipSync(gunzipSync(await readFile(file), { finishFlush: constants.Z_SYNC_FLUSH })));
-      const exe = fileURLToPath(new URL(`../rust/target/release/repetir${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
-      // Aparte: repetirla aquí congelaría a los clientes de las demás pruebas, y el servidor les soltaría el canal
-      const run = promisify(execFile);
-      const [node] = await Promise.all([run(process.execPath, [REPLAY, file]), run(exe, [file])]); // (terminan en 1 si difiere)
-      assert.doesNotMatch(node.stdout, /con errores/);
+      const { same, output } = await replayInRust(file);
+      assert.ok(same, output);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

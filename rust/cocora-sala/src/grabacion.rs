@@ -1,5 +1,5 @@
 //! Las grabaciones (`server/recording/matchRecorder.js`): un `.cocorarec.gz` con una línea de JSON por entrada y por tick.
-//! Las que escribe `Grabador` las repite Node (`npm run repetir`), y `Grabacion` lee las de cualquiera de los dos.
+//! `Grabador` las escribe y `Grabacion` las lee, también las que congeló el servidor de Node.
 
 use crate::resumen::resumen;
 use crate::sala::Sala;
@@ -43,6 +43,8 @@ pub enum Linea {
         /// `_emitWorldTick`: si le toca mandar la instantánea (tras un atasco, solo al último de los ticks seguidos).
         manda: bool,
         resumen: String,
+        /// La huella de los avisos (`av`), que solo traen las partidas congeladas.
+        avisos: Option<String>,
     },
 }
 
@@ -50,6 +52,8 @@ pub enum Linea {
 pub struct Grabacion {
     pub cabecera: Cabecera,
     pub lineas: Vec<Linea>,
+    /// `truncated`: le falta el final (el servidor se cerró de golpe) o lo que sigue a una línea ilegible.
+    pub cortada: bool,
 }
 
 fn numero(v: &Value, k: &str) -> Result<f64, String> {
@@ -81,22 +85,35 @@ fn cabecera(v: &Value) -> Result<Cabecera, String> {
     })
 }
 
+/// Las líneas de JSON de una grabación, sin leerlas, y si al gzip le falta el cierre.
+pub fn leer_lineas(archivo: &Path) -> Result<(Vec<String>, bool), String> {
+    let error = |e: std::io::Error| format!("{}: {e}", archivo.display());
+    let mut todo = Vec::new();
+    let mut gzip = GzDecoder::new(File::open(archivo).map_err(error)?);
+    let sin_cierre = match gzip.read_to_end(&mut todo) {
+        Ok(_) => false,
+        // Lo que alcanzó a leer queda en `todo`
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => true,
+        Err(e) => return Err(error(e)),
+    };
+    let todo = String::from_utf8_lossy(&todo);
+    let lineas = todo.lines().filter(|l| !l.is_empty());
+    Ok((lineas.map(str::to_string).collect(), sin_cierre))
+}
+
 impl Grabacion {
     pub fn leer(archivo: &Path) -> Result<Grabacion, String> {
-        let error = |e: std::io::Error| format!("{}: {e}", archivo.display());
-        let mut todo = String::new();
-        GzDecoder::new(std::fs::File::open(archivo).map_err(error)?)
-            .read_to_string(&mut todo)
-            .map_err(error)?;
-        let mut filas = todo
-            .lines()
-            .filter(|l| !l.is_empty())
-            .map(|l| serde_json::from_str::<Value>(l).map_err(|e| e.to_string()));
-        let primera = filas.next().ok_or("la grabación está vacía")??;
+        let (lineas, mut cortada) = leer_lineas(archivo)?;
+        let mut filas = { lineas.iter() }.map(|l| serde_json::from_str::<Value>(l));
+        let primera = filas.next().ok_or("la grabación está vacía")?;
+        let primera = primera.map_err(|e| e.to_string())?;
         let cabecera = cabecera(&primera)?;
         let mut lineas = Vec::new();
         for fila in filas {
-            let mut v = fila?;
+            let Ok(mut v) = fila else {
+                cortada = true; // a medias (la última) o dañada
+                break;
+            };
             match v["k"].as_str() {
                 Some("i") => lineas.push(Linea::Entrada {
                     ms: numero(&v, "ms")?,
@@ -113,11 +130,16 @@ impl Grabacion {
                         .as_bool()
                         .ok_or_else(|| format!("falta «em» en {v}"))?,
                     resumen: texto(&v, "dg")?,
+                    avisos: v["av"].as_str().map(str::to_string),
                 }),
                 _ => {}
             }
         }
-        Ok(Grabacion { cabecera, lineas })
+        Ok(Grabacion {
+            cabecera,
+            lineas,
+            cortada,
+        })
     }
 }
 
@@ -238,5 +260,41 @@ mod tests {
         assert_eq!(datos["name"], "Ana");
         assert_eq!((*t, *manda), (1.0, false));
         assert_eq!(*resumen, esperado);
+    }
+
+    /// Los casos que probaba `test/replayMatch.test.js`.
+    #[test]
+    fn una_cortada_o_con_una_linea_ilegible_se_lee_hasta_ahi() {
+        let carpeta = std::env::temp_dir().join(format!("cocora-corta-{}", std::process::id()));
+        std::fs::create_dir_all(&carpeta).unwrap();
+        let archivo = carpeta.join("una.cocorarec.gz");
+        let mut filas = vec![json!({
+            "k": "h", "v": VERSION, "seed": 1, "nextSeed": 2, "startMs": 0, "physics": "rapier",
+        })
+        .to_string()];
+        for t in 1..=400 {
+            let tick =
+                json!({ "k": "t", "t": t, "ms": t * 50, "em": true, "dg": format!("{t:08x}") });
+            filas.push(tick.to_string());
+        }
+        let gzip = |filas: &[String]| {
+            let mut g = GzEncoder::new(Vec::new(), Compression::default());
+            writeln!(g, "{}", filas.join("\n")).unwrap();
+            g.finish().unwrap()
+        };
+        let leer = |bytes: &[u8]| {
+            std::fs::write(&archivo, bytes).unwrap();
+            let g = Grabacion::leer(&archivo).unwrap();
+            (g.lineas.len(), g.cortada)
+        };
+        let entera = gzip(&filas);
+        assert_eq!(leer(&entera), (400, false));
+        assert_eq!(leer(&entera[..entera.len() - 8]), (400, true), "sin cierre");
+        let (ticks, cortada) = leer(&entera[..entera.len() / 2]);
+        assert!(cortada && 0 < ticks && ticks < 400, "a la mitad: {ticks}");
+        filas[101].truncate(20);
+        assert_eq!(leer(&gzip(&filas)), (100, true), "ilegible");
+        std::fs::remove_file(&archivo).unwrap();
+        std::fs::remove_dir(&carpeta).unwrap();
     }
 }

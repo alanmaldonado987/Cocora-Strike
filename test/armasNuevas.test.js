@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { WEAPONS, WEAPON_SLOTS, WEAPONS_AWAITING_MODEL, LOOT_TYPES, EXPLOSIVES } from '../shared/config.js';
+import { WEAPONS, WEAPON_SLOTS, LOOT_TYPES, EXPLOSIVES } from '../shared/config.js';
 import { WEAPON_VARIANTS } from '../shared/weaponVariants.js';
 import { weaponGroupOf } from '../shared/weaponGroups.js';
 import {
@@ -19,9 +19,6 @@ import {
   stepBurstTrigger,
   triangleDirs
 } from '../shared/fireModes.js';
-import { GameRoom } from '../server/gameRoom.js';
-import { S2C } from '../shared/protocol.js';
-import { catalogLootEntries } from '../server/room/loot.js';
 
 const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
 
@@ -47,26 +44,6 @@ test('AK-47 más lenta y con más daño que antes (y sigue siendo distinta de la
   assert.ok(awm.damage < 76 && awm.fireRateMs < 1150, 'AWM');
   assert.ok(awm.damage * awm.headshotMult >= 100, 'el AWM sigue tumbando de un tiro a la cabeza');
   assert.ok(awm.damage < 100, 'al cuerpo necesita dos');
-});
-
-test('armas nuevas: con su grupo, su balística y su modelo; se recogen y salen en el mapa', () => {
-  const expect = {
-    sawed_off: 'oneHand', burst_pistol: 'oneHand', rapid_pistol: 'oneHand',
-    burst_rifle: 'twoHand', battle_rifle: 'twoHand', drum_shotgun: 'twoHand', heavy_sniper: 'twoHand'
-  };
-  assert.deepEqual([...WEAPONS_AWAITING_MODEL], [], 'ya no queda ninguna sin modelo');
-  const loot = new Set(catalogLootEntries().map((e) => e.type));
-  for (const [id, group] of Object.entries(expect)) {
-    const w = WEAPONS[id];
-    assert.ok(w, id);
-    assert.equal(w.id, id);
-    assert.equal(weaponGroupOf(id), group, id);
-    assert.equal(w.slot, group === 'oneHand' ? 2 : 3, id);
-    assert.ok(w.recoilPattern && w.muzzleVelocity > 0 && w.falloffEnd > 0, `${id}: retroceso y balística`);
-    assert.equal(WEAPON_SLOTS.includes(id), true, `${id}: en el inventario`);
-    assert.equal(loot.has(id), true, `${id}: en el botín`);
-    assert.ok(LOOT_TYPES[id], `${id}: tipo de botín`);
-  }
 });
 
 test('armas nuevas: cada una cumple su papel', () => {
@@ -156,65 +133,12 @@ test('triángulo: tres balas a la misma distancia del centro, una arriba y dos a
   assert.deepEqual(shotRounds(WEAPONS.shotgun, true, 6), { rounds: 1, pellets: WEAPONS.shotgun.pellets }, 'sin disparo alterno, el normal');
 });
 
-/** Sala con un jugador que lleva un arma nueva (a mano: aún no está en el inventario). */
-function room(weapon, mag) {
-  const events = [];
-  const io = { emit(ev, d) { events.push([ev, d]); }, to() { return io; } };
-  const r = new GameRoom(io);
-  clearInterval(r.tickInterval);
-  r.phase = 'playing';
-  const p = r.createFreshParticipant('p1', 'Uno');
-  r.players.set('p1', p);
-  Object.assign(p, { x: 0, y: r.map.getTerrainHeightAt(0, 0), z: 0, state: 'ground', alive: true, yaw: 0, equipped: weapon });
-  p.weapons[weapon] = { unlocked: true, mag, reserve: 0 };
-  const shoot = (alt, at) => {
-    const real = Date.now;
-    Date.now = () => at;
-    try {
-      r.executeAuthoritativeShot(p, { x: 0, y: p.y + 1.6, z: 0 }, { x: 0, y: 0, z: 1 }, weapon, 1, null, null, 0, alt);
-    } finally {
-      Date.now = real;
-    }
-  };
-  return { r, p, events, shoot };
-}
-const shots = (events) => events.filter(([ev]) => ev === S2C.SHOT_FIRED).map(([, d]) => d);
-
-test('servidor: el disparo en triángulo de la pistola rápida gasta tres balas y saca tres trazadoras', () => {
-  const { p, events, shoot } = room('rapid_pistol', 21);
-  shoot(true, 100000);
-  const s = shots(events);
-  assert.equal(s.length, 1);
-  assert.equal(1 + s[0].extraEnds.length, 3, 'tres balas');
-  assert.equal(p.weapons.rapid_pistol.mag, 18);
-  // Otro triángulo antes de su cadencia: no
-  shoot(true, 100000 + 100);
-  assert.equal(shots(events).length, 1);
-  shoot(true, 100000 + WEAPONS.rapid_pistol.altFire.fireRateMs);
-  assert.equal(shots(events).length, 2);
-  // Un arma sin disparo alterno: el alt no cambia nada (una bala)
-  const n = room('pistol', 15);
-  n.p.weapons.pistol.unlocked = true;
-  n.shoot(false, 200000);
-  assert.equal(n.p.weapons.pistol.mag, 14);
-});
-
-test('servidor: la pistola de ráfagas acepta sus tres balas seguidas', () => {
-  const spec = WEAPONS.burst_pistol;
-  const { p, events, shoot } = room('burst_pistol', spec.magSize);
-  for (let i = 0; i < 4; i++) shoot(false, 300000 + i * spec.burstIntervalMs);
-  assert.equal(shots(events).length, 3, 'la cuarta seguida no');
-  assert.equal(p.weapons.burst_pistol.mag, spec.magSize - 3);
-});
-
 test('cliente: el clic derecho dispara con la pistola rápida y apunta con las demás; la petición lleva `alt`', () => {
   const input = fs.readFileSync(new URL('../client/js/core/input.js', import.meta.url), 'utf8');
   assert.match(input, /hasAltFire\(WEAPONS\[this\.equipped\]\)\) this\.pendingAltShot = true;\s*else this\.aimingZoom = true;/);
   const weapons = fs.readFileSync(new URL('../client/js/player/weapons.js', import.meta.url), 'utf8');
   assert.match(weapons, /slot\.alt = this\.fireAltShot === true;/);
   assert.match(weapons, /stepBurstTrigger\(st, nowMs, trigger, wSpec\)/);
-  const validation = fs.readFileSync(new URL('../server/validation.js', import.meta.url), 'utf8');
-  assert.match(validation, /alt: p\.alt === true/);
   // Teclas: 3 y 4 las principales, 5 las bombas
   assert.match(input, /code === 'Digit3'\) this\.selectPrimarySlot\(0\)/);
   assert.match(input, /code === 'Digit4'\) this\.selectPrimarySlot\(1\)/);

@@ -10,7 +10,6 @@
 #[rustfmt::skip]
 pub mod config_datos;
 pub mod asientos;
-pub mod bitacora;
 pub mod carroceria;
 pub mod cliente;
 pub mod cobertura;

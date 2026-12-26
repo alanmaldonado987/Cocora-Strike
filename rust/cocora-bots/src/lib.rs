@@ -1,4 +1,4 @@
-//! Navegación de los bots (`server/nav/`): la geometría del mapa como triángulos, la malla de Recast, las rutas y la
+//! Navegación de los bots (portada de `server/nav/`, en git hasta el commit `dcc2217`): la geometría del mapa como triángulos, la malla de Recast, las rutas y la
 //! multitud de Detour. Compila el mismo C++ que trae el WASM del juego (`recast/ORIGEN.md`), así que da lo mismo bit a
 //! bit. Va aparte de `cocora-sala` porque el puente con C++ necesita `unsafe`.
 //!

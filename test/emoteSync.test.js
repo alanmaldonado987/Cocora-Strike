@@ -6,156 +6,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { GameRoom } from '../server/gameRoom.js';
-import { sanitizers } from '../server/validation.js';
-import { C2S } from '../shared/protocol.js';
-import { PLAYER_INPUT_BUTTONS } from '../shared/config.js';
-import { EMOTE_START_GRACE_MS, EMOTE_PENDING_MAX_MS, EMOTE_CONFIRM_SAFETY_MS, emoteServerVerdict } from '../shared/emotes.js';
+import { EMOTE_CONFIRM_SAFETY_MS, emoteServerVerdict } from '../shared/emotes.js';
 
 const read = (rel) => fs.readFileSync(new URL(`../client/js/${rel}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-
-function withClock(fn) {
-  const realNow = Date.now;
-  const clock = { now: 1_000_000 };
-  Date.now = () => clock.now;
-  try {
-    return fn(clock);
-  } finally {
-    Date.now = realNow;
-  }
-}
-
-function roomOnGround() {
-  const io = { emit() {}, to() { return io; } };
-  const r = new GameRoom(io);
-  clearInterval(r.tickInterval);
-  r.addHumanPlayer({ id: 'h1', emit() {} }, 'Uno');
-  r.addHumanPlayer({ id: 'h2', emit() {} }, 'Dos');
-  r.startGame({ practice: true });
-  const me = r.players.get('h1');
-  // En tierra de verdad (los pasos de entrada se simulan con el terreno)
-  const y = r.map.getTerrainHeightAt(40, 10);
-  Object.assign(me, { state: 'ground', x: 40, y, z: 10, vx: 0, vy: 0, vz: 0, onGround: true, alive: true, isCrouching: false, isProne: false, isSliding: false, isSwimming: false });
-  return { r, me };
-}
-
-/** Pasos de entrada quietos (como los del cliente); en los de `press` se pulsa C (agacharse es un interruptor). */
-function steps(me, from, to, press = []) {
-  const out = [];
-  for (let seq = from; seq <= to; seq++) {
-    out.push({ seq, moveX: 0, moveZ: 0, yaw: me.yaw || 0, pitch: 0, buttons: press.includes(seq) ? PLAYER_INPUT_BUTTONS.CROUCH : 0, equipped: me.equipped });
-  }
-  return out;
-}
-
-test('servidor, cola atrasada: se pidió de pie tras agacharse; con 30 pasos en cola (más de 200 ms) el baile empieza al simular el paso', () => {
-  withClock((clock) => {
-    const { r, me } = roomOnGround();
-    const base = me.lastProcessedSeq || 0;
-    // Se agacha en el primer paso y se levanta en el 16 (medio segundo de pasos en cola, como con Wi-Fi); pide el baile
-    // con el último
-    r.handlePlayerInput('h1', { yaw: 0, pitch: 0, steps: steps(me, base + 1, base + 30, [base + 1, base + 16]) });
-    r.handleEmote('h1', 'salsa', base + 30);
-    assert.equal(me.emote, '');
-    assert.equal(me.emotePending?.seq, base + 30, 'espera al paso');
-    let sawCrouch = false;
-    let started = -1;
-    for (let i = 0; i < 20 && started < 0; i++) {
-      clock.now += 50;
-      r.tick();
-      if (me.isCrouching) sawCrouch = true;
-      if (me.emote) started = i;
-      if (!me.emote) assert.ok(me.emotePending, `sigue en espera en el tick ${i} (paso ${me.lastProcessedSeq})`);
-    }
-    assert.ok(sawCrouch, 'el servidor pasó por los pasos agachado');
-    assert.match(me.emote, /^salsa#\d+$/, 'empieza al llegar al paso');
-    assert.ok(me.lastProcessedSeq >= base + 30);
-    assert.ok((started + 1) * 50 > EMOTE_START_GRACE_MS, 'después de lo que daba la ventana de tiempo de antes');
-  });
-});
-
-test('servidor: si al llegar al paso algo lo impide, se descarta una vez (no se reintenta); el tope de seguridad lo quita', () => {
-  withClock((clock) => {
-    const { r, me } = roomOnGround();
-    const base = me.lastProcessedSeq || 0;
-    r.handlePlayerInput('h1', { yaw: 0, pitch: 0, steps: steps(me, base + 1, base + 6, [base + 1]) });
-    r.handleEmote('h1', 'salsa', base + 6);
-    for (let i = 0; i < 4; i++) {
-      clock.now += 50;
-      r.tick();
-    }
-    assert.equal(me.emote, '', 'agachado en ese paso: rechazado');
-    assert.equal(me.emotePending, null, 'decidido una sola vez');
-    // Paso que no llega nunca: tope de seguridad
-    r.handleEmote('h1', 'salsa', base + 500);
-    assert.ok(me.emotePending);
-    clock.now += EMOTE_PENDING_MAX_MS + 60;
-    r.tick();
-    assert.equal(me.emotePending, null);
-    assert.equal(me.emote, '');
-  });
-});
-
-test('servidor: paso ya simulado y nada lo impide, empieza ya; impedido, rechazado ya; cliente sin seq, la espera corta de antes', () => {
-  withClock((clock) => {
-    const { r, me } = roomOnGround();
-    me.lastProcessedSeq = 100;
-    r.handleEmote('h1', 'raya', 90);
-    assert.match(me.emote, /^raya#\d+$/);
-    r.handleEmote('h1', null);
-    me.isCrouching = true;
-    r.handleEmote('h1', 'raya', 100);
-    assert.equal(me.emote, '');
-    assert.equal(me.emotePending, null, 'rechazado sin espera');
-    // Cliente anterior (sin seq)
-    r.handleEmote('h1', 'salsa');
-    assert.equal(me.emotePending?.seq, null);
-    me.isCrouching = false;
-    clock.now += 50;
-    r.updateEmote(me, Date.now());
-    assert.match(me.emote, /^salsa#\d+$/);
-    r.handleEmote('h1', null);
-    me.isCrouching = true;
-    r.handleEmote('h1', 'salsa');
-    r.updateEmote(me, Date.now() + EMOTE_START_GRACE_MS + 10);
-    assert.equal(me.emotePending, null);
-  });
-});
-
-test('servidor: pedido al soltar W corriendo (aún frenando en ese paso), espera a que pare y no empieza para cortarse', () => {
-  withClock((clock) => {
-    const { r, me } = roomOnGround();
-    const base = me.lastProcessedSeq || 0;
-    const run = [];
-    for (let seq = base + 1; seq <= base + 20; seq++) {
-      run.push({ seq, moveX: 0, moveZ: 1, yaw: 0, pitch: 0, buttons: PLAYER_INPUT_BUTTONS.SPRINT, equipped: me.equipped });
-    }
-    r.handlePlayerInput('h1', { yaw: 0, pitch: 0, steps: [...run, ...steps(me, base + 21, base + 22)] });
-    for (let i = 0; i < 8; i++) {
-      clock.now += 50;
-      r.tick();
-    }
-    assert.equal(me.lastProcessedSeq, base + 22);
-    assert.ok(Math.hypot(me.vx, me.vz) > 1.2, `aún frena (${Math.hypot(me.vx, me.vz).toFixed(2)} m/s)`);
-    // Pedido con el paso ya simulado: no empieza todavía
-    r.handleEmote('h1', 'salsa', base + 22);
-    assert.equal(me.emote, '');
-    assert.ok(me.emotePending, 'espera a que pare');
-    // Siguen pasos quietos: empieza al parar y no se corta
-    r.handlePlayerInput('h1', { yaw: 0, pitch: 0, steps: steps(me, base + 23, base + 50) });
-    let began = false;
-    let cut = false;
-    for (let i = 0; i < 12; i++) {
-      clock.now += 50;
-      r.tick();
-      if (me.emote) began = true;
-      else if (began) cut = true;
-    }
-    assert.ok(began, 'empieza al parar');
-    assert.equal(cut, false, 'no se corta');
-    assert.match(me.emote, /^salsa#\d+$/);
-  });
-});
 
 test('cliente: canEmote no deja empezar moviéndose (estado predicho); el menú sí se abre', async () => {
   const { pl, sent } = fakeLocalPlayer(await loadEmoteMethods());
@@ -202,15 +55,6 @@ test('cliente: pedido al soltar W (aún frenando) no se pierde: espera y empieza
   c.pl.vx = 3;
   c.pl.keys.KeyW = true;
   assert.equal(c.pl.startEmote('salsa'), false);
-});
-
-test('validación: seq entero opcional', () => {
-  const s = sanitizers[C2S.PLAYER_EMOTE];
-  assert.deepEqual(s({ id: 'salsa', seq: 42 }), { id: 'salsa', seq: 42 });
-  assert.deepEqual(s({ id: 'salsa' }), { id: 'salsa' });
-  assert.deepEqual(s({ id: 'salsa', seq: 1.5 }), { id: 'salsa' });
-  assert.deepEqual(s({ id: 'salsa', seq: -3 }), { id: 'salsa' });
-  assert.deepEqual(s({ id: null, seq: 9 }), { id: null });
 });
 
 test('emoteServerVerdict: confirma con un valor nuevo; rechaza solo cuando el servidor pasó del paso en dos snapshots', () => {
@@ -292,6 +136,4 @@ test('cliente: la petición lleva el seq a la red y cada snapshot pasa lastSeq',
   assert.match(read('main.js'), /localPlayer\.syncEmoteFromServer\?\.\(me\.emote, me\.lastSeq\);/);
   assert.match(read('main.js'), /localPlayer\.onEmoteRequest = \(id, seq\) => net\.sendEmote\(id, seq\);/);
   assert.match(read('net/network.js'), /sendEmote\(id, seq\) \{\n\s*this\.socket\.emit\(C2S\.PLAYER_EMOTE, Number\.isFinite\(seq\) && id \? \{ id, seq \} : \{ id: id \?\? null \}\);/);
-  const idx = fs.readFileSync(new URL('../server/roomInputs.js', import.meta.url), 'utf8');
-  assert.match(idx, /room\.handleEmote\(id, data\?\.id \?\? null, data\?\.seq\)/);
 });

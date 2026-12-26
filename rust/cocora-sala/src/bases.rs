@@ -155,16 +155,16 @@ pub fn buscar_bases(
 mod pruebas {
     use super::*;
 
-    /// Los vectores de `tools/rust/vectoresEquipos.mjs`.
-    #[test]
-    fn las_mismas_bases_que_node() {
-        let esperado = include_str!("../tests/data/bases.txt");
-        for id in ["cocora", "malecon_rio"] {
-            let mut mapa = MapaJugable::generar(id, 7.0).expect("un mapa que se arma");
-            let plano = Plano::de(&mapa);
-            let lineas = { esperado.lines() }.filter(|l| l.starts_with(&format!("{id} ")));
-            let mut vistas = 0;
-            for linea in lineas {
+    /// Lo que dio Node (`server/room/teams.js`) antes de borrarlo.
+    const VECTORES: &str = include_str!("../tests/data/bases.txt");
+
+    /// Cada línea de los vectores de un mapa, con la que da hoy la búsqueda.
+    fn lineas(id: &str) -> Vec<(&'static str, String)> {
+        let mut mapa = MapaJugable::generar(id, 7.0).expect("un mapa que se arma");
+        let plano = Plano::de(&mapa);
+        let del_mapa = { VECTORES.lines() }.filter(|l| l.split(' ').next() == Some(id));
+        del_mapa
+            .map(|linea| {
                 let partes: Vec<&str> = linea.split(' ').collect();
                 let semilla: u32 = partes[2].parse().expect("una semilla");
                 let zona = zona_de_combate(&mapa, &plano, partes[1]);
@@ -182,10 +182,32 @@ mod pruebas {
                 ];
                 let bits = numeros.map(|n| format!("{:016x}", n.to_bits()));
                 let da = format!("{id} {} {semilla} {}", partes[1], bits.join(" "));
+                (linea, da)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn las_mismas_bases_que_node() {
+        for id in ["cocora", "malecon_rio"] {
+            let lineas = lineas(id);
+            assert_eq!(lineas.len(), 200, "{id}");
+            for (linea, da) in lineas {
                 assert_eq!(da, linea);
-                vistas += 1;
             }
-            assert_eq!(vistas, 200, "{id}");
         }
+    }
+
+    /// Si un mapa o la búsqueda cambian a propósito: `cargo test --release -p cocora-sala rehacer -- --ignored`.
+    #[test]
+    #[ignore = "reescribe los vectores"]
+    fn rehacer_las_bases() {
+        let nuevas = ["cocora", "malecon_rio"].map(|id| {
+            lineas(id)
+                .into_iter()
+                .map(|(_, da)| da + "\n")
+                .collect::<String>()
+        });
+        std::fs::write("tests/data/bases.txt", nuevas.concat()).unwrap();
     }
 }

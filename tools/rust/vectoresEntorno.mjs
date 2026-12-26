@@ -1,6 +1,6 @@
 // tools/rust/vectoresEntorno.mjs
-// Vectores del lector de .env (rust/cocora-server/src/entorno.rs): lo que saca `parseEnv` de Node, el de
-// process.loadEnvFile en server/index.js, de cada texto. Una línea JSON por caso: { texto, pares }.
+// Vectores del lector de .env (rust/cocora-server/src/entorno.rs): lo que saca `parseEnv` de Node, el mismo
+// de process.loadEnvFile, de cada texto. Una línea JSON por caso: { texto, pares }.
 // No se vuelven a sacar en el CI: dependen de la versión de Node (estos son de la 24), no de este repositorio.
 //
 //   node tools/rust/vectoresEntorno.mjs   → rust/cocora-server/tests/data/entorno.jsonl

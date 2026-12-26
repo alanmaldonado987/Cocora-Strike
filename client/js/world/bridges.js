@@ -1,5 +1,5 @@
 // client/js/world/bridges.js
-// Puentes destructibles en el cliente (shared/map/bridges.js, server/room/bridges.js): el modelo de cada puente se parte
+// Puentes destructibles en el cliente (shared/map/bridges.js, rust/cocora-sala/src/puentes.rs): el modelo de cada puente se parte
 // en sus tramos (los triángulos de cada malla por su posición a lo largo del puente); cuando el servidor avisa que cayó
 // un tramo, se esconde esa parte, sus tablones caen al río y en el mapa local se apaga su colisión y su piso.
 // Mixin de VoxelWorld (usa `this` como el mundo).

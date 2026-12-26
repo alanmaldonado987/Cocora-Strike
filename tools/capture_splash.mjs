@@ -1,6 +1,6 @@
 // tools/capture_splash.mjs
 // Servidor auxiliar para generar el arte de la pantalla de carga (client/assets/ui/splash.jpg) con los modelos
-// reales del juego: sirve el cliente igual que server/index.js y recibe la imagen que la página dibuja.
+// reales del juego: sirve el cliente igual que el servidor del juego y recibe la imagen que la página dibuja.
 //
 // Uso:
 //   node tools/capture_splash.mjs            (puerto 3002)

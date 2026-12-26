@@ -199,10 +199,10 @@ Mientras existe Node, cada prueba de paridad lo corre y compara. Al borrarlo hay
 - Consumes: los guiones de `test/helpers/*Scripts.mjs` y el resumen de `stateDigest.js`.
 - Produces: `cargo test -p cocora-sala --test partidas`, que repite cada partida guardada y dice el primer tick distinto; `repetir <archivo> --rehacer <salida>`, que la vuelve a grabar desde Rust cuando una regla cambia a propósito.
 
-- [ ] **Step 1:** Grabar en Node cada guion con sus semillas y medir cuánto pesan. Tope en git: 20 MB; si pasan, se guarda una semilla por guion.
-- [ ] **Step 2:** `partidas.rs` las repite todas con 0 diferencias, también los avisos.
-- [ ] **Step 3:** Mutación de control: tres cambios a mano (daño, botín y un bot) y que cada uno haga fallar al menos una partida.
-- [ ] **Step 4:** `--rehacer` sobre una partida sin cambios da el mismo contenido.
+- [x] **Step 1:** Grabar en Node cada guion con sus semillas y medir cuánto pesan. Tope en git: 20 MB; si pasan, se guarda una semilla por guion.
+- [x] **Step 2:** `partidas.rs` las repite todas con 0 diferencias, también los avisos.
+- [x] **Step 3:** Mutación de control: tres cambios a mano (daño, botín y un bot) y que cada uno haga fallar al menos una partida.
+- [x] **Step 4:** `--rehacer` sobre una partida sin cambios da el mismo contenido.
 
 ### Task 9: Qué pasa con las 113 pruebas
 
@@ -210,10 +210,10 @@ Mientras existe Node, cada prueba de paridad lo corre y compara. Al borrarlo hay
 - Create: `docs/EQUIVALENCIA_PRUEBAS.md`
 - Modify: las pruebas de `test/` que importan `server/`
 
-- [ ] **Step 1:** Listar cada `test()` de esos archivos con uno de tres destinos: **cubierta** (qué partida congelada o qué prueba de Rust la cubre, comprobado rompiendo la regla en Rust y viéndola fallar), **se lleva a Rust** o **es del cliente** y solo usaba `GameRoom` de apoyo.
-- [ ] **Step 2:** Llevar a Rust las del segundo grupo, con los mismos casos y valores.
-- [ ] **Step 3:** Reescribir las del tercero sin `server/`.
-- [ ] **Step 4:** Ninguna prueba se borra sin su fila. Al final, `grep` de `server/` en `test/` sale vacío.
+- [x] **Step 1:** Listar cada `test()` de esos archivos con uno de tres destinos: **cubierta** (qué partida congelada o qué prueba de Rust la cubre, comprobado rompiendo la regla en Rust y viéndola fallar), **se lleva a Rust** o **es del cliente** y solo usaba `GameRoom` de apoyo.
+- [x] **Step 2:** Llevar a Rust las del segundo grupo, con los mismos casos y valores.
+- [x] **Step 3:** Reescribir las del tercero sin `server/`.
+- [x] **Step 4:** Ninguna prueba se borra sin su fila. Al final, `grep` de `server/` en `test/` sale vacío: así quedó en el ensayo; en el repositorio se hace con el borrado.
 
 ### Task 10: Mover lo que se queda
 
@@ -221,16 +221,21 @@ Mientras existe Node, cada prueba de paridad lo corre y compara. Al borrarlo hay
 - Move: `server/admin/` → `panel/`; `server/lanAddresses.js` → `desktop/common/lanAddresses.js`
 - Modify: `rust/cocora-server/src/admin.rs`, los `electron-builder.*.json`, `tools/replay/readReports.mjs`, `tools/rust/vectores{Limpieza,Nav,Equipos}.mjs`, `tools/rust/escenaRecast.mjs`, `tools/lib/aimTestServer.mjs`, `package.json`, `.github/workflows/rust.yml`
 
-- [ ] **Step 1:** Los datos de las herramientas que comparaban con `server/` quedan en git como datos fijos y la herramienta se borra. Las que comparan con `shared/` siguen: el cliente todavía lo usa para predecir.
-- [ ] **Step 2:** `replayMatch.mjs` y `npm run repetir` pasan a llamar al `repetir` de Rust.
-- [ ] **Step 3:** De `package.json` salen `express`, `bufferutil` y `@recast-navigation/*`. `socket.io` se cambia por `socket.io-client`, de donde sale el archivo que carga el navegador, y se confirma que es la misma versión.
+- [x] **Step 1:** Los datos de las herramientas que comparaban con `server/` quedan en git como datos fijos y la herramienta se borra (con `server/`, en la tarea 11). Las que comparan con `shared/` siguen: el cliente todavía lo usa para predecir.
+- [x] **Step 2:** `npm run repetir` pasa a llamar al `repetir` de Rust. `replayMatch.mjs` queda en `npm run repetir:node` hasta la tarea 11.
+- [x] **Step 3:** (con la tarea 11) De `package.json` salen `bufferutil` y `@recast-navigation/*`, y `express` pasa a `devDependencies`: lo usa `tools/capture_splash.mjs`. `socket.io` se queda: de ahí sale el archivo que carga el navegador, y lo usa `test/socketTransport.test.js`.
 
 ### Task 11: Borrar `server/`
 
-- [ ] **Step 1:** Anotar en `docs/MIGRACION_RUST.md` el último commit que tuvo a Node, para poder consultarlo.
-- [ ] **Step 2:** Borrar `server/`, `start:node` y las ramas del CI que lo usaban.
-- [ ] **Step 3:** Todas las revisiones, el instalador en `win-unpacked` y una partida completa.
-- [ ] **Step 4:** Rehacer `CLAUDE.md` y las skills: la tabla «Si tocas esto, revisa esto otro» apunta a los módulos de Rust, y la regla de paridad queda solo para lo que el cliente predice.
+**Hecho el 26-12-2026, sin esperar la sesión con personas ni las dos semanas de la tarea 8:** lo decidió quien dirige el proyecto.
+
+- [x] **Step 1:** Anotar en `docs/MIGRACION_RUST.md` el último commit que tuvo a Node, para poder consultarlo.
+- [x] **Step 2:** Borrar `server/`, `start:node` y las ramas del CI que lo usaban.
+  - **Herramientas que se van:** en `tools/`, `aim_check.mjs`, `lib/aimTestServer.mjs`, `perf/tick_bench.mjs`, `perf/seed_random.mjs` y todo `replay/` menos `readReports.mjs`; en `tools/rust/`, `congelarPartidas`, `congelarRed`, `huellaAvisos`, `vectoresLimpieza`, `vectoresNav`, `vectoresEquipos`, `escenaRecast`, `startNodeServer` (`pruebaSocket.mjs`) y el modo `node` de `medirServidor.mjs`. También `repetir:node` y `repetir:rust` de `package.json`.
+  - **Pruebas:** 68 archivos se van enteros, 64 pierden las que corren `server/` y 236 quedan igual. `rustServidorPartidas`, `rustCanal` y `serverProcess` repiten la grabación con `tools/rust/repetirGrabacion.mjs`.
+  - **Ayudantes:** los `*Scripts.mjs`, `salaRust.mjs`, `scriptedMatch.mjs`, `lootContents.js` y `fixtures/roomSource.js`.
+- [x] **Step 3:** Todas las revisiones, el instalador en `win-unpacked` y una partida completa.
+- [x] **Step 4:** Rehacer `CLAUDE.md` y las skills: la tabla «Si tocas esto, revisa esto otro» apunta a los módulos de Rust, y la regla de paridad queda solo para lo que el cliente predice.
 
 ## Riesgos
 

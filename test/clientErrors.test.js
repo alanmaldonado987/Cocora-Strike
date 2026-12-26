@@ -1,13 +1,7 @@
-// Registro de errores: lo que avisa el navegador (client/js/core/errorLog.js) y lo que guarda el servidor (server/clientErrors.js)
+// Registro de errores: lo que avisa el navegador (client/js/core/errorLog.js) y lo que guarda el servidor (rust/cocora-server/src/registro.rs)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import http from 'node:http';
-import os from 'node:os';
-import path from 'node:path';
-import express from 'express';
 import { createErrorLog, shortStack, BEAT_MS, FREEZE_MS } from '../client/js/core/errorLog.js';
-import { captureServerErrors, createErrorFile, mountClientErrors, sanitizeClientError, MAX_PER_MINUTE } from '../server/clientErrors.js';
 
 function fakeStorage() {
   const m = new Map();
@@ -103,53 +97,6 @@ test('shortStack: quita el servidor, la versión y la consulta', () => {
   assert.equal(shortStack('at f (http://localhost:3100/v/a1/client/js/main.js?x=1:3:4)'), 'at f (client/js/main.js:3:4)');
 });
 
-test('sanitizeClientError: limpia lo que va a la terminal y descarta lo desconocido', () => {
-  assert.equal(sanitizeClientError(null), null);
-  assert.equal(sanitizeClientError({ kind: 'constructor', message: 'x' }), null);
-  const e = sanitizeClientError({ kind: 'error', message: 'a\u001b[31mb', stack: 'x\ny', ctx: { jugador: 'A\nERROR falso', apuntando: true, o: {} }, count: 1e12 });
-  assert.equal(e.message, 'a [31mb');
-  assert.equal(e.stack, 'x\ny');
-  assert.deepEqual(e.ctx, [['jugador', 'A ERROR falso'], ['apuntando', 'sí']]);
-  assert.equal(e.count, 1e6);
-});
-
-test('servidor: guarda el aviso en logs/, con tope por dirección, y también sus propios errores', async () => {
-  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cocora-err-')), 'logs');
-  fs.mkdirSync(dir);
-  fs.writeFileSync(path.join(dir, 'errores-2020-01-01.log'), 'viejo');
-  fs.writeFileSync(path.join(dir, 'apuntes.txt'), 'ajeno');
-  const file = createErrorFile({ dir });
-  const lines = [];
-  const app = express();
-  mountClientErrors(app, { json: express.json, file, ipOf: () => '192.168.1.9', log: (l) => lines.push(l) });
-  const server = http.createServer(app).listen(0, '127.0.0.1');
-  await new Promise((r) => server.once('listening', r));
-  const url = `http://127.0.0.1:${/** @type {any} */ (server.address()).port}/api/client-error`;
-  const post = (body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }).then((r) => r.status);
-  try {
-    assert.equal(await post(JSON.stringify({ kind: 'cierre', message: 'Se cerró', ctx: { jugador: 'Ana', mapa: 'carguero', apuntando: true } })), 204);
-    assert.equal(await post('{mal'), 400);
-    assert.equal(await post(JSON.stringify({ kind: 'error', message: 'x'.repeat(20000) })), 413);
-    for (let i = 3; i < MAX_PER_MINUTE; i++) await post('{}');
-    assert.equal(await post(JSON.stringify({ kind: 'error', message: 'de más' })), 429);
-    const con = { error() {} };
-    const handlers = {};
-    captureServerErrors(file, { con, proc: { on: (n, f) => { handlers[n] = f; } } });
-    con.error('falló el tick', new Error('interno'));
-    handlers.uncaughtExceptionMonitor(new Error('adiós'));
-    const files = fs.readdirSync(dir).sort();
-    assert.equal(files.length, 2, 'se quita el registro viejo y no lo ajeno');
-    const text = fs.readFileSync(path.join(dir, files[1]), 'utf8');
-    assert.match(text, /CIERRE DE GOLPE · Ana \(192\.168\.1\.9\)\n {4}Se cerró\n {4}mapa: carguero · apuntando: sí/);
-    assert.match(text, /SERVIDOR\n {4}falló el tick Error: interno/);
-    assert.match(text, /SERVIDOR CAÍDO\n {4}Error: adiós/);
-    assert.equal(lines.length, 1);
-  } finally {
-    server.close();
-    fs.rmSync(path.dirname(dir), { recursive: true, force: true });
-  }
-});
-
 test('errorLog: el informe de partida no se descarta por repetido ni por el tope de avisos de la página', () => {
   const { sent, fire, log } = fakePage();
   log.report('medida', 'Informe de partida', { ctx: { minutos: 2 } });
@@ -159,22 +106,4 @@ test('errorLog: el informe de partida no se descarta por repetido ni por el tope
   assert.equal(sent.length, 42, '40 errores como mucho, sin contar los informes');
   log.report('medida', 'Informe de partida', { ctx: { minutos: 4 } });
   assert.equal(sent.at(-1).ctx.minutos, 4);
-});
-
-test('servidor: el informe de partida sale como MEDIDA y las clases desconocidas se siguen rechazando', async () => {
-  const written = [];
-  const app = express();
-  mountClientErrors(app, { json: express.json, file: { write: (t) => written.push(t) }, ipOf: () => '192.168.1.9', log: () => {} });
-  const server = http.createServer(app).listen(0, '127.0.0.1');
-  await new Promise((r) => server.once('listening', r));
-  const url = `http://127.0.0.1:${/** @type {any} */ (server.address()).port}/api/client-error`;
-  const post = (body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.status);
-  try {
-    assert.equal(await post({ kind: 'medida', message: 'Informe de partida', ctx: { jugador: 'Ana', modo: 'sombra', minutos: 2, distintos: 0 } }), 204);
-    assert.equal(await post({ kind: 'medidas', message: 'x' }), 400);
-    assert.equal(written.length, 1);
-    assert.match(written[0], /^MEDIDA · Ana \(192\.168\.1\.9\)\n {4}Informe de partida\n {4}modo: sombra · minutos: 2 · distintos: 0$/);
-  } finally {
-    server.close();
-  }
 });

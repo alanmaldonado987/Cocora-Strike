@@ -1,12 +1,19 @@
-# Servidor de CocoraStrike en Rust (migración en curso)
+# Servidor de CocoraStrike en Rust
 
-Workspace de Cargo de la migración del servidor. Plan y estado de cada fase: [docs/MIGRACION_RUST.md](../docs/MIGRACION_RUST.md).
+Workspace de Cargo del servidor. Reemplazó al de Node, que está en git hasta el commit `dcc2217`: los comentarios que nombran
+`server/…js` dicen de qué archivo salió cada módulo. Cómo se hizo cada fase: [docs/MIGRACION_RUST.md](../docs/MIGRACION_RUST.md).
 
 | Crate | Qué es |
 | --- | --- |
 | `cocora-math` | Núcleo matemático compartido, comprobado bit a bit contra Node: el generador con semilla, `Math.*` de V8 (`js`), el ruido (`noise`), la rejilla (`grid`) y `distToSegment` (`geom`) de `shared/math.js` |
 | `cocora-map` | Mapas: el terreno base del Valle del Cocora (`shared/map/terrain.js`), el cauce del río (`shared/math.js`, `shared/map/bridges.js`), los índices espaciales (`shared/spatial.js`), las estructuras del Valle (`shared/map/buildings.js`, `eraStructures.js`, `destructibleHouses.js`), con `getGroundHeightAt`, los props (`shared/map/props.js`, con `rockShape.js` y `natureColliders.js`) y el mapa armado (`assembleMap` de `shared/mapGen.js`, con sus consultas y `resolveSlidingHorizontal`): `Mapa::generar(seed)` es `generateMap(seed, 'cocora')`. También los escenarios pequeños (`shared/map/scenarios/` y `shared/map/containers.js`): `Escenario::generar(id, seed)` es `generateMap(seed, 'pueblo_atomico' | 'carguero')`. Y los tres sectores del Gran Malecón (`src/malecon/`): `Sector::generar(id, seed)` es `generateMaleconMap(seed, 'malecon_central' | 'malecon_norte' | 'malecon_sur')`, con sus datos en `datos/malecon.bin` (`tools/rust/hornearMalecon.mjs`); la Zona Sur (`src/malecon/sur/`, de `maleconSouthLayout.js`) tiene su trazado, su suelo (`SueloSur`) y sus piezas de colisión. Y el mapa unido (`src/malecon/unido/`, de `maleconUnified.js` y `skatepark.js`): `MapaUnido::generar(seed)` es `generateMap(seed, 'malecon_rio')`, con los tres sectores colocados en sus tramos. Sus datos salen de `shared/` con `tools/rust/hornearValle.mjs`: los pequeños a `src/valle_datos.rs` y los de las estructuras a `datos/estructuras.bin` |
 | `cocora-sim` | Movimiento del jugador (`stepPlayer` de `shared/physics/playerController.js`, con `collision.js`, `vault.js` y `cover.js`): `paso_jugador` sobre cualquier mapa que implemente `MapaFisico` (`MapaJugable::generar(id, seed)` da los cuatro). Vehículos: `paso_vehiculo` (`vehiculo.rs`, `helicoptero.rs`) y la carrocería y los asientos (`carroceria.rs`); la Luna del Río en `rueda.rs`. Sus constantes y `VEHICLE_TYPES` salen de `shared/` con `tools/rust/hornearSim.mjs` a `src/config_datos.rs` |
+| `cocora-proto` | Las tablas binarias del `world_tick` (`shared/snapshotBinary.js`) |
+| `cocora-rules` y `cocora-rayos` | Reglas de armas, explosivos, botín y modos, y los rayos contra el mapa con Rapier |
+| `cocora-bots` | Navegación de los bots: malla, rutas y multitud, con Recast en C++ |
+| `cocora-sala` | La partida: entradas, tick, avisos e instantáneas. `repetir` repite una grabación |
+| `cocora-server` | El programa: red, archivos del juego, panel de administración y registro de errores |
+| `cocora-recast-paridad` | Compara Recast nativo con una escena guardada del WASM que usaba Node |
 | `cocora-rapier-paridad` | Compara Rapier nativo con el WASM de Rapier que usa el juego, rayo por rayo |
 | `cocora-wasm` | Funciones de `cocora-math`, `cocora-map` y `cocora-sim` para JavaScript (WASM), generadas en `shared/wasm/` con `npm run wasm` |
 

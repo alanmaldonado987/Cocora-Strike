@@ -1,5 +1,6 @@
-//! Geometría, malla, rutas y multitud de los bots, iguales a `server/nav/` (`node tools/rust/vectoresNav.mjs`). Con
-//! `--traza`, un bloque distinto dice su primera línea distinta.
+//! Geometría, malla, rutas y multitud de los bots, iguales a las que dio Node (`server/nav/`) antes de borrarlo.
+//! Si un mapa o la navegación cambian a propósito, `rehacer_los_vectores` los guarda con lo que dé la navegación de hoy:
+//! `cargo test --release -p cocora-bots --test nav_paridad -- --ignored`.
 
 use cocora_bots::{geometria, MultitudBots, Navegacion};
 use cocora_map::consultas::hx;
@@ -40,19 +41,17 @@ fn puntos(mapa: &str) -> Vec<[f64; 3]> {
         .collect()
 }
 
-/// Compara las líneas por bloques; si uno difiere, busca la línea en la traza.
+fn firma_bloque(bloque: &[String]) -> String {
+    sha_hex(bloque.join("\n").as_bytes())
+}
+
+/// Compara las líneas por bloques.
 fn comparar_bloques(nombre: &str, mapa: &str, lineas: &[String], n: usize) {
     let esperado = vector(nombre, mapa);
     assert_eq!(esperado.len(), lineas.len().div_ceil(n));
     for (i, (bloque, linea)) in lineas.chunks(n).zip(esperado).enumerate() {
-        if format!("{i} {}", sha_hex(bloque.join("\n").as_bytes())) == linea {
-            continue;
-        }
-        let inicio = format!("{nombre} {} ", mapa);
-        let traza = std::fs::read_to_string("tests/data/trazas/nav.txt").unwrap_or_default();
-        let node = traza.lines().filter_map(|l| l.strip_prefix(&inicio));
-        let distinta = node.zip(lineas).find(|(a, b)| a != b);
-        panic!("{inicio}: distinto en el bloque {i}: {distinta:#?} (sin línea: corre vectoresNav.mjs --traza)");
+        let da = format!("{i} {}", firma_bloque(bloque));
+        assert_eq!(da, linea, "{nombre} de {mapa}, bloque {i}");
     }
 }
 
@@ -69,7 +68,7 @@ struct Bot {
     congelado: u32,
 }
 
-/// Igual en `tools/rust/vectoresNav.mjs` (`recorrido`): si cambias uno, cambia el otro.
+/// El recorrido con el que se sacaron los vectores: no lo cambies sin cambiarlos.
 fn recorrido(nav: &Navegacion, puntos: &[[f64; 3]]) -> Vec<String> {
     let mut multitud = MultitudBots::nueva(nav.malla().clone());
     let mut rng = Mulberry32::new(99);
@@ -150,12 +149,27 @@ fn generar(id: &str, semilla: &str) -> MapaJugable {
     MapaJugable::generar(id, semilla.parse().unwrap()).unwrap()
 }
 
+fn firma_geometria(id: &str, semilla: &str) -> String {
+    let (v, i) = geometria(&mut generar(id, semilla));
+    let indices: Vec<u8> = i.iter().flat_map(|x| x.to_le_bytes()).collect();
+    format!("{} {}", sha_f32(&v), sha_hex(&indices))
+}
+
+fn rutas(nav: &mut Navegacion, puntos: &[[f64; 3]]) -> Vec<String> {
+    puntos
+        .windows(2)
+        .enumerate()
+        .map(|(i, p)| match nav.ruta(p[0], p[1]) {
+            Some(r) => format!("{i} {}", hs(r.as_flattened())),
+            None => format!("{i} sin ruta"),
+        })
+        .collect()
+}
+
 fn revisar(id: &str) {
     for linea in vector("geometria", id) {
         let (semilla, firma) = linea.split_once(' ').unwrap();
-        let (v, i) = geometria(&mut generar(id, semilla));
-        let indices: Vec<u8> = i.iter().flat_map(|x| x.to_le_bytes()).collect();
-        let propia = format!("{} {}", sha_f32(&v), sha_hex(&indices));
+        let propia = firma_geometria(id, semilla);
         assert_eq!(propia, firma, "geometría con la semilla {semilla}");
     }
     let mallas = vector("malla", id).into_iter().map(|malla| {
@@ -173,15 +187,7 @@ fn revisar(id: &str) {
     let mut nav = mallas.into_iter().next().unwrap();
 
     let puntos = puntos(id);
-    let rutas: Vec<String> = puntos
-        .windows(2)
-        .enumerate()
-        .map(|(i, p)| match nav.ruta(p[0], p[1]) {
-            Some(r) => format!("{i} {}", hs(r.as_flattened())),
-            None => format!("{i} sin ruta"),
-        })
-        .collect();
-    comparar_bloques("rutas", id, &rutas, RUTAS_BLOQUE);
+    comparar_bloques("rutas", id, &rutas(&mut nav, &puntos), RUTAS_BLOQUE);
     comparar_bloques("multitud", id, &recorrido(&nav, &puntos), TICKS_BLOQUE);
 }
 
@@ -203,4 +209,42 @@ fn malecon() {
 #[test]
 fn valle() {
     revisar("cocora");
+}
+
+/// Escribe `data/nav.txt` otra vez: los mismos mapas, semillas y puntos, con las firmas de hoy.
+#[test]
+#[ignore = "reescribe los vectores"]
+fn rehacer_los_vectores() {
+    let mut texto = String::new();
+    let (mut de_rutas, mut de_multitud) = (Vec::new(), Vec::new());
+    for linea in VECTORES.lines() {
+        let partes: Vec<&str> = linea.splitn(4, ' ').collect();
+        let (nombre, id, clave) = (partes[0], partes[1], partes[2]);
+        let firma = match nombre {
+            "geometria" => firma_geometria(id, clave),
+            "malla" => {
+                let mut nav = Navegacion::construir(&mut generar(id, clave)).unwrap();
+                // Las rutas y la multitud, en la primera
+                if vector("malla", id)[0].starts_with(&format!("{clave} ")) {
+                    let puntos = puntos(id);
+                    de_rutas = rutas(&mut nav, &puntos);
+                    de_multitud = recorrido(&nav, &puntos);
+                }
+                sha_hex(&nav.malla().exportar())
+            }
+            "rutas" | "multitud" => {
+                let (de, n) = match nombre {
+                    "rutas" => (&de_rutas, RUTAS_BLOQUE),
+                    _ => (&de_multitud, TICKS_BLOQUE),
+                };
+                firma_bloque(de.chunks(n).nth(clave.parse().unwrap()).unwrap())
+            }
+            _ => {
+                texto += &format!("{linea}\n");
+                continue;
+            }
+        };
+        texto += &format!("{nombre} {id} {clave} {firma}\n");
+    }
+    std::fs::write("tests/data/nav.txt", texto).unwrap();
 }

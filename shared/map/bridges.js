@@ -58,7 +58,7 @@ export function pinchRiverHalfWidth(wz, halfWidth) {
   return hw;
 }
 
-/** Tramos en que se divide cada puente a lo largo (X) para destruirlo por partes (server/room/bridges.js). */
+/** Tramos en que se divide cada puente a lo largo (X) para destruirlo por partes (rust/cocora-sala/src/puentes.rs). */
 export const BRIDGE_SECTIONS = 4;
 /** Vida de cada tramo: unos 3 cohetes o granadas; la BT-500 del Halcón tumba el puente entero. */
 export const BRIDGE_SECTION_HP = 320;

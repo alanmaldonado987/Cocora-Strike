@@ -1,20 +1,8 @@
 // Consola de la partida de práctica: escribir un comando hace aparecer un vehículo delante de uno (solo en práctica)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GameRoom } from '../server/gameRoom.js';
 import { parseDevCommand } from '../client/js/ui/devConsole.js';
 import { VEHICLE_TYPES } from '../shared/vehicles.js';
-
-function room(practice) {
-  const io = { emit() {}, to() { return io; } };
-  const r = new GameRoom(io);
-  clearInterval(r.tickInterval);
-  r.addHumanPlayer({ id: 'h1', emit() {} }, 'Uno');
-  r.startGame({ practice });
-  const me = r.players.get('h1');
-  Object.assign(me, { state: 'ground', x: 0, z: 0, yaw: 0, alive: true });
-  return { r, me };
-}
 
 test('consola: entiende helicóptero, carro y moto (con su tipo) y rechaza lo desconocido', () => {
   assert.equal(parseDevCommand('helicoptero'), 'helicopter');
@@ -28,47 +16,6 @@ test('consola: entiende helicóptero, carro y moto (con su tipo) y rechaza lo de
   for (const w of ['helicoptero', 'carro', 'moto', 'taxi', 'spark', 'tesla', 'swift', 'hummer', 'akt', 'gixxer', 'gsxr', 'boxer', 'bici']) {
     assert.ok(VEHICLE_TYPES[parseDevCommand(w)], `${w}: tipo existente`);
   }
-});
-
-test('consola: en práctica el vehículo aparece delante del jugador y se puede usar; fuera de práctica no', () => {
-  const { r, me } = room(true);
-  const before = r.vehicles.size;
-  r.handleDevSpawnVehicle('h1', 'helicopter');
-  assert.equal(r.vehicles.size, before + 1);
-  const heli = [...r.vehicles.values()].at(-1);
-  assert.equal(heli.type, 'helicopter');
-  // yaw 0 → adelante es +z
-  assert.ok(heli.z > me.z + 5 && Math.abs(heli.x - me.x) < 16, 'delante del jugador');
-  r.handleDevSpawnVehicle('h1', 'taxi_co');
-  const car = [...r.vehicles.values()].at(-1);
-  assert.equal(car.type, 'taxi_co');
-  assert.ok(car.occupants.every((o) => o === null), 'libre para subirse');
-  // Tipo inexistente: nada
-  r.handleDevSpawnVehicle('h1', 'avion');
-  assert.equal(r.vehicles.size, before + 2);
-  // Tope: no se llena el mapa de vehículos
-  for (let i = 0; i < 20; i++) r.handleDevSpawnVehicle('h1', 'moto');
-  assert.ok(r.vehicles.size <= before + 10);
-
-  const { r: br } = room(false);
-  const n = br.vehicles.size;
-  br.handleDevSpawnVehicle('h1', 'helicopter');
-  assert.equal(br.vehicles.size, n, 'en una partida normal no se puede');
-});
-
-test('consola: en el Gran Malecón el helicóptero aparece delante aunque se esté lejos del centro (vuela por todo el mapa)', () => {
-  const io = { emit() {}, to() { return io; } };
-  const r = new GameRoom(io);
-  clearInterval(r.tickInterval);
-  r.nextMapId = 'malecon_rio';
-  r.addHumanPlayer({ id: 'h1', emit() {} }, 'Uno');
-  r.startGame({ practice: true });
-  const me = r.players.get('h1');
-  Object.assign(me, { state: 'ground', x: -432.6, z: -432.6, yaw: 0.79, alive: true });
-  r.handleDevSpawnVehicle('h1', 'helicopter');
-  const h = [...r.vehicles.values()].at(-1);
-  assert.equal(h.type, 'helicopter');
-  assert.ok(Math.hypot(h.x - me.x, h.z - me.z) < 20, 'delante, no en el borde del valle');
 });
 
 test('consola: «subir» monta de una vez e «ir» lleva a un lugar del Gran Malecón', async () => {

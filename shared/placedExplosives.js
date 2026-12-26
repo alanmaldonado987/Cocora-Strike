@@ -1,6 +1,6 @@
 // shared/placedExplosives.js
 // Explosivos que se colocan (tarea 17): la Claymore plantada con su sensor y el C4 que se pega y se detona a distancia.
-// Lógica pura (sin three.js ni sala) que usan el servidor (server/room/placedExplosives.js) y el cliente
+// Lógica pura (sin three.js ni sala) que usan el servidor (rust/cocora-sala/src/colocados.rs) y el cliente
 // (world/explosivesFx.js dibuja el mismo sensor y la misma orientación):
 //   - plantSpot: dónde queda la Claymore delante del jugador (suelo firme, sin agua, sin cuesta fuerte ni pared en medio;
 //     si no hay sitio, a los pies);

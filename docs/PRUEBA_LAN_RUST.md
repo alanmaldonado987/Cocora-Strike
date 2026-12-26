@@ -1,8 +1,10 @@
 # Prueba en la LAN: movimiento y servidor en Rust
 
-Con esta sesión el equipo decide si cierra las fases 1 a 4 de la migración a Rust. Se juegan 5 partidas entre 5 y 7 personas para las fases 1 y 2: las dos primeras en el servidor anterior (Node) y las otras tres en el de Rust. Para la fase 3 son cuatro más, todas en el de Rust y con 7 personas o más («7. Las partidas de la fase 3»), y para la fase 4, dos («8. Las partidas de la fase 4»); pueden ser otro día. Se graban en el PC que hace de servidor, y cada navegador manda solo un resumen. Las tablas de decisión están en [MIGRACION_RUST.md](MIGRACION_RUST.md): «Cierre de la fase 1», «Tabla de salida de la fase 2» (en «Fase 2f»), «Tabla de salida de la fase 3» (en «Fase 3g») y «Tabla de salida de la fase 4» (en «Fase 4»).
+Con esta sesión el equipo decide si cierra las fases 1 a 4 de la migración a Rust. Se juegan 5 partidas entre 5 y 7 personas para las fases 1 y 2. Para la fase 3 son cuatro más, con 7 personas o más («7. Las partidas de la fase 3»), y para la fase 4, dos («8. Las partidas de la fase 4»); pueden ser otro día. Se graban en el PC que hace de servidor, y cada navegador manda solo un resumen. Las tablas de decisión están en [MIGRACION_RUST.md](MIGRACION_RUST.md): «Cierre de la fase 1», «Tabla de salida de la fase 2» (en «Fase 2f»), «Tabla de salida de la fase 3» (en «Fase 3g») y «Tabla de salida de la fase 4» (en «Fase 4»).
 
-Reserven unas dos horas para las cinco primeras, otra hora y media para las de la fase 3 y tres cuartos de hora para las de la fase 4: 5 partidas de entre 10 y 20 minutos, los cambios de servidor y la revisión, que se hace antes de que la gente se vaya.
+Reserven unas dos horas para las cinco primeras, otra hora y media para las de la fase 3 y tres cuartos de hora para las de la fase 4: 5 partidas de entre 10 y 20 minutos y la revisión, que se hace antes de que la gente se vaya.
+
+**Ya no hay con qué comparar.** El servidor de Node se borró el 26-12-2026, antes de esta sesión. Las filas de las tablas que pedían «no peor que con Node» se llenan con la medida y se juzgan jugando: ¿se siente bien? Quien quiera la comparación puede sacar el commit `dcc2217` en otra carpeta y correr ahí `npm run start:node`.
 
 **Privacidad.** Las grabaciones (`recordings/`) y el registro (`logs/`) tienen nombres de personas y direcciones de la red. Se quedan en el PC del servidor: no van a git, ni a un chat, ni a ningún servicio.
 
@@ -11,7 +13,6 @@ Reserven unas dos horas para las cinco primeras, otra hora y media para las de l
 - Un PC hace de servidor. Necesita Node y Rust instalados, y haber corrido `npm install` en la carpeta del juego.
 - Todos juegan **desde el navegador** (Chrome o Edge), no con la aplicación instalada.
 - No actualices el código (`git pull` ni ediciones) desde el paso 1 hasta terminar el paso 6: una grabación solo se repite bien con el mismo código, y los FPS se miden con el mismo que se jugó.
-- Los dos servidores van en el mismo PC, uno a la vez y en el mismo puerto (3000): así los enlaces son los mismos toda la sesión.
 - La sesión se juega con el código del 24-12-2026 o uno más nuevo (la unión con `main` y las grabaciones versión 5). Las grabaciones de antes no valen: guardaban menos datos y las armas eran otras. Al repetirlas sale `grabación de una versión anterior (v1): no se puede comparar`.
 - Los comandos son de PowerShell y se corren en la carpeta del juego.
 
@@ -39,16 +40,21 @@ No te saltes este paso aunque ya exista `shared\wasm` o el `.exe`: uno viejo no 
 
 ## 2. Comprobar que todos entran
 
-Se hace dos veces, una con cada servidor. Primero el de Node (`npm start` ya es el de Rust):
-
 ```powershell
-npm run start:node
+$env:HOST='0.0.0.0'; $env:PORT='3000'; .\rust\target\release\cocora-server.exe
 ```
 
-1. La consola muestra líneas `En tu Red Wi-Fi / LAN: http://<IP>:3000`. Esa es la dirección para los demás.
-2. Cada persona abre `http://<IP>:3000/?simwasm&protowasm&debug`, escribe su nombre (**el mismo toda la sesión y distinto del de los demás**) y entra.
-3. El anfitrión (el primero que entró, con la corona) inicia una partida de Battle Royale de prueba.
-4. Ya en la partida y después de caminar un poco, cada persona abre la consola del navegador (`F12`) y escribe:
+1. Si Windows pregunta si deja que `cocora-server` use la red, decide quien aloja; sin ese permiso los demás no entran. El permiso vale para un tipo de red, y tiene que ser el de la red en que están: mira cuál es con el comando de abajo. Si la pregunta no salió o alguien la canceló, búscalo en «Permitir una aplicación a través de Firewall de Windows» y marca esa misma columna («Privada» o «Pública»).
+
+   ```powershell
+   Get-NetConnectionProfile | Select-Object InterfaceAlias, NetworkCategory
+   ```
+
+   Si la red es de confianza y sale `Public`, lo mejor es cambiarla a privada (Configuración → Red e Internet → propiedades del Wi-Fi) y permitir el servidor solo en redes privadas.
+2. La consola muestra líneas `en la red local: http://<IP>:3000`. La primera es la buena para los demás; las de adaptadores virtuales salen al final.
+3. Cada persona abre `http://<IP>:3000/?simwasm&protowasm&debug`, escribe su nombre (**el mismo toda la sesión y distinto del de los demás**) y entra.
+4. El anfitrión (el primero que entró, con la corona) inicia una partida de Battle Royale de prueba.
+5. Ya en la partida y después de caminar un poco, cada persona abre la consola del navegador (`F12`) y escribe:
 
 ```js
 __cocoro.simWasm()
@@ -57,26 +63,9 @@ __cocoro.protoWasm()
 
 - **Va bien si** en la primera `stats.steps` es mayor que 0 y `stats.failures` es 0, y en la segunda `stats.tables` es mayor que 0.
 - **Si `stats` es `null`** o sale `[wasm] no se cargó el WASM`: repite el paso 1 y recarga con `F5`.
-- **Si alguien no entra:** debe estar en la misma red que el servidor. En el PC servidor, permite Node en el Firewall de Windows (cómo, en el paso del servidor de Rust, más abajo). Desde el otro equipo debe abrir `http://<IP>:3000/health`.
+- **Si alguien no entra:** debe estar en la misma red que el servidor. Revisa el permiso del firewall (punto 1). Desde el otro equipo debe abrir `http://<IP>:3000/health`.
 
-Al terminar, detén el servidor con `Ctrl+C`. Ahora el de Rust, en la misma consola:
-
-```powershell
-$env:HOST='0.0.0.0'; $env:PORT='3000'; .\rust\target\release\cocora-server.exe
-```
-
-1. La primera vez, Windows pregunta si deja que `cocora-server` use la red: acepta. Es un programa distinto de Node, así que el permiso de Node no le sirve. El permiso vale para un tipo de red, y tiene que ser el de la red en que están: mira cuál es con el comando de abajo. Si la pregunta no salió o alguien la canceló, búscalo en «Permitir una aplicación a través de Firewall de Windows» y marca esa misma columna («Privada» o «Pública»).
-
-   ```powershell
-   Get-NetConnectionProfile | Select-Object InterfaceAlias, NetworkCategory
-   ```
-
-   Si la red es de confianza y sale `Public`, lo mejor es cambiarla a privada (Configuración → Red e Internet → propiedades del Wi-Fi) y permitir el servidor solo en redes privadas.
-2. La consola muestra líneas `en la red local: http://<IP>:3000`. La primera es la buena; las de adaptadores virtuales salen al final.
-3. Todos cierran la pestaña anterior y abren el mismo enlace. El anfitrión elige **Resurgimiento** y juegan un minuto.
-4. Repitan la comprobación con `F12`. Los números buenos son los mismos.
-
-`HOST` y `PORT` quedan puestos mientras no cierres esa consola. A Node no le molestan: son los que usa siempre. Detén el servidor con `Ctrl+C`.
+`HOST` y `PORT` quedan puestos mientras no cierres esa consola. Detén el servidor con `Ctrl+C`.
 
 ## 3. Repartir los enlaces
 
@@ -89,30 +78,21 @@ Divide a las personas en dos grupos, A y B, lo más parejos posible. **El enlace
 
 ## 4. Jugar las 5 partidas grabadas
 
-| Partida | Servidor | Modo (botón «Cambiar») | Mapa | Bots |
-| --- | --- | --- | --- | --- |
-| 1 | Node | Battle Royale | Valle del Cocora | Sí |
-| 2 | Node | Battle Royale | Gran Malecón del Río | Sí |
-| 3 | Rust | Resurgimiento | Pueblo atómico | De relleno |
-| 4 | Rust | Resurgimiento | Pueblo atómico | De relleno |
-| 5 | Rust | Resurgimiento | Carguero | De relleno |
-| 6, si alcanza el tiempo | Node | Resurgimiento | Pueblo atómico | De relleno |
+| Partida | Modo (botón «Cambiar») | Mapa | Bots |
+| --- | --- | --- | --- |
+| 1 | Battle Royale | Valle del Cocora | Sí |
+| 2 | Battle Royale | Gran Malecón del Río | Sí |
+| 3 | Resurgimiento | Pueblo atómico | De relleno |
+| 4 | Resurgimiento | Pueblo atómico | De relleno |
+| 5 | Resurgimiento | Carguero | De relleno |
 
-La sexta es la misma partida que la 3 y la 4, en el otro servidor: es la única comparación directa entre los dos. Va con los enlaces de la partida 4.
-
-Si después de la sexta sobra tiempo, sigan con las de la fase 3 (paso 7). No cuentan para las tablas de las fases 1 y 2: al leer los informes de estas, déjalas por fuera con `--hasta`.
+Si después de la quinta sobra tiempo, sigan con las de la fase 3 (paso 7). No cuentan para las tablas de las fases 1 y 2: al leer los informes de estas, déjalas por fuera con `--hasta`.
 
 En Battle Royale, el mapa se elige en «Mapa y Clima» y la cantidad de bots en el botón **Sala** de arriba. En Resurgimiento, el escenario se elige en el panel que abre ese modo (o «Configurar escuadras»).
 
 Para **cada** partida:
 
-1. Arranca un servidor nuevo que graba (así queda un archivo por partida). En las partidas 1, 2 y 6:
-
-   ```powershell
-   $env:COCORA_GRABAR='1'; npm run start:node
-   ```
-
-   En las partidas 3, 4 y 5:
+1. Arranca un servidor nuevo que graba (así queda un archivo por partida):
 
    ```powershell
    $env:COCORA_GRABAR='1'; $env:HOST='0.0.0.0'; $env:PORT='3000'; .\rust\target\release\cocora-server.exe
@@ -124,13 +104,13 @@ Para **cada** partida:
    Una pestaña abierta vuelve a entrar sola al servidor nuevo, así que puede quedar de anfitrión cualquiera. La corona junto al nombre dice quién es. Si no la tiene el que organiza, quien la tenga abre el botón **Sala** y pulsa **Líder** junto a su nombre.
 3. El anfitrión elige modo, mapa y bots, y pulsa **JUGAR**. Anota la hora.
 4. Jueguen hasta el final, con la pestaña a la vista. Quien muera puede quedarse mirando.
-5. Cuando **todos** vean la pantalla final, detén el servidor con `Ctrl+C`. Debe salir `[grabación] guardada: ...`. En el de Rust sale también una línea `[ticks] ...`: cópiala, va en la tabla de la fase 2. Si lo detienes antes, se pierden los resúmenes. En la partida 5, antes de detenerlo, todos recargan (`F5`): si a alguien se le cayó la pestaña, el aviso llega cuando vuelve a entrar.
+5. Cuando **todos** vean la pantalla final, detén el servidor con `Ctrl+C`. Debe salir `[grabación] guardada: ...`. Sale también una línea `[ticks] ...`: cópiala, va en la tabla de la fase 2. Si lo detienes antes, se pierden los resúmenes. En la partida 5, antes de detenerlo, todos recargan (`F5`): si a alguien se le cayó la pestaña, el aviso llega cuando vuelve a entrar.
 
 Anota además a quién se le cortó la conexión y a qué hora (la consola muestra `[sala] se cortó <nombre>`), y a quién se le cerró el juego de golpe y por qué.
 
 Si la consola avisa `[errores] no se puede escribir` (también en el paso 6), desde ahí se pierden los resúmenes: detén el servidor, revisa el permiso y el espacio en disco de la carpeta `logs\` y repite la partida.
 
-Los dos servidores escriben en el mismo registro (`logs\errores-AAAA-MM-DD.log`). El nombre del archivo en `recordings\` puede decir otro mapa: guíate por la fecha y la hora.
+El registro de todas queda en `logs\errores-AAAA-MM-DD.log`. El nombre del archivo en `recordings\` puede decir otro mapa: guíate por la fecha y la hora.
 
 ## 5. Revisar
 
@@ -141,23 +121,12 @@ Hazlo antes de que la gente se vaya: puede que haya que repetir una partida (com
 Cambia `AAAA-MM-DD` por la fecha de la sesión:
 
 ```powershell
-Get-ChildItem recordings\AAAA-MM-DD_*.cocorarec.gz | ForEach-Object { $_.Name; node tools/replay/replayWithRust.mjs "$($_.FullName)" --nativo; "codigo: $LASTEXITCODE" }
+Get-ChildItem recordings\AAAA-MM-DD_*.cocorarec.gz | ForEach-Object { $_.Name; npm run --silent repetir -- "$($_.FullName)"; "codigo: $LASTEXITCODE" }
 ```
 
-Sirve igual para las de los dos servidores: Node las repite tick por tick y compara además cada paso del movimiento con el WASM y con Rust nativo. En las de Rust eso es la prueba principal, porque las repite el otro servidor. Necesita `cargo` (viene con Rust). La primera vez compila, y cada partida larga puede tardar varios minutos.
+Vuelve a jugar cada partida en la misma sala, sin red, y compara el estado en cada tick: si coincide, la grabación sirve para reproducir cualquier cosa que haya pasado. Necesita `cargo` (viene con Rust). La primera vez compila.
 
-**Va bien si** cada grabación muestra `mapa igual en Rust`, una línea como esta y `codigo: 0`:
-
-```
-OK: <N> pasos en <T> ticks: 0 distintos, 0 por JS, 0 fallos (<s> s); Rust nativo: <N> pasos iguales
-```
-
-| Sale | Qué significa | Qué hacer |
-| --- | --- | --- |
-| `OK`, código 0 | Pasa | Nada |
-| `FALLA` o `INCOMPLETA y FALLA`, código 1 | No pasa, o Rust nativo no se pudo usar, o el archivo no se puede leer | Guarda el archivo y copia la línea completa. No repitas la partida para taparlo |
-| `INCOMPLETA`, código 1 | La grabación está cortada o dañada: solo se probó una parte y no cuenta | Guarda el archivo y juega otra vez esa partida |
-| Código 2 | Comando mal escrito, archivo que no existe, grabación de una versión anterior, o WASM que falta o no carga | Revisa el comando o repite el paso 1. Una grabación de una versión anterior no sirve: hay que jugar otra vez |
+**Va bien si** cada grabación termina con `codigo: 0`. Con 1, un tick salió distinto o el archivo no se puede leer; con 2, el comando está mal escrito o la grabación es de una versión anterior. Si no da 0, guarda el archivo y copia la línea completa: no repitas la partida para taparlo.
 
 ### Los resúmenes de cada jugador
 
@@ -171,9 +140,9 @@ node tools/replay/readReports.mjs logs\errores-AAAA-MM-DD.log --desde 19:00 --ha
 
 Muestra una tabla con las líneas (un `-` es un dato que no vino), cuántas dejó cada persona en cada modo y en cada mapa, los otros avisos de su navegador (cierres, congelamientos y errores) y los dos resultados. `AVISO: le falta <mapa>` no impide aprobar: anota por qué (murió antes del minuto, no jugó).
 
-**Va bien si** dice `Predicción: PASA` y `Correcciones: PASA`. Si jugaron la partida 6, no la incluyas aquí: `--hasta` es la hora en que acabó la 5.
+**Va bien si** dice `Predicción: PASA` y `Correcciones: PASA`.
 
-Al final sale `Por mapa (medianas)`, con el ping y las correcciones. Copia esas líneas en la tabla de la fase 2: el Valle y el Malecón se jugaron en Node, y el Pueblo y el Carguero en Rust. Para la partida 6, corre otra vez el comando con `--desde` y `--hasta` de esa partida y mira solo la línea `pueblo_atomico` (`Predicción` y `Correcciones` no van a pasar, porque les faltan los otros mapas).
+Al final sale `Por mapa (medianas)`, con el ping y las correcciones. Copia esas líneas en la tabla de la fase 2.
 
 Busca también errores del servidor en el registro. **Va bien si** no muestra nada:
 
@@ -206,7 +175,7 @@ El corte solo aparta esa línea de **Correcciones**. El resultado muestra cuále
 
 ## 6. Medir los FPS (un portátil)
 
-Con el servidor de Node sin grabar (cierra la ventana anterior o corre `Remove-Item Env:COCORA_GRABAR`, y luego `npm run start:node`) y **solo el portátil conectado**. Ojalá no sea el PC del servidor.
+Con el servidor sin grabar (corre `Remove-Item Env:COCORA_GRABAR` y arráncalo como en el paso 2) y **solo el portátil conectado**. Ojalá no sea el PC del servidor.
 
 1. Abre `http://<IP>:3000/?protowasm&calidad=baja`, elige **Práctica** en el Valle del Cocora y pulsa **JUGAR**.
 2. Al aterrizar, haz un recorrido de 2 minutos fácil de repetir, sin minimizar ni cambiar de pestaña.
@@ -228,22 +197,22 @@ Con los resultados, llena la columna «Resultado» de las dos tablas en [MIGRACI
 
 ## 7. Las partidas de la fase 3
 
-Las cuatro van en el servidor de Rust, con 7 personas o más y bots. Si es otro día, repite antes los pasos 1 y 2, y juega también las partidas 1 y 2 en Node si el código cambió: con ellas se comparan la 7 y la 8.
+Las cuatro van con 7 personas o más y bots. Si es otro día, repite antes los pasos 1 y 2.
 
-| Partida | Modo | Mapa | Se compara con | Enlace del grupo A | Enlace del grupo B |
-| --- | --- | --- | --- | --- | --- |
-| 7 | Battle Royale | Valle del Cocora | Partida 1 (Node) | `?simwasm&protowasm` | `?simwasm=sombra&protowasm=sombra` |
-| 8 | Battle Royale | Gran Malecón del Río | Partida 2 (Node) | `?simwasm=sombra&protowasm=sombra` | `?simwasm&protowasm` |
-| 9 | Equipos, 4 contra 4 | Gran Malecón del Río | — | `?simwasm&protowasm` | `?simwasm=sombra&protowasm=sombra` |
-| 10 | Carrera de armas | Carguero | — | `?simwasm=sombra&protowasm=sombra` | `?simwasm&protowasm` |
+| Partida | Modo | Mapa | Enlace del grupo A | Enlace del grupo B |
+| --- | --- | --- | --- | --- |
+| 7 | Battle Royale | Valle del Cocora | `?simwasm&protowasm` | `?simwasm=sombra&protowasm=sombra` |
+| 8 | Battle Royale | Gran Malecón del Río | `?simwasm=sombra&protowasm=sombra` | `?simwasm&protowasm` |
+| 9 | Equipos, 4 contra 4 | Gran Malecón del Río | `?simwasm&protowasm` | `?simwasm=sombra&protowasm=sombra` |
+| 10 | Carrera de armas | Carguero | `?simwasm=sombra&protowasm=sombra` | `?simwasm&protowasm` |
 
-Cada una sigue los pasos de las partidas 3, 4 y 5 (paso 4), con su propio servidor que graba y la línea `[ticks]` copiada al cerrarlo. Además:
+Cada una sigue los pasos del paso 4, con su propio servidor que graba y la línea `[ticks]` copiada al cerrarlo. Además:
 
 - **En la 7 y la 8** pidan a alguien que conduzca con un pasajero, a otro que use un dron, y a uno que cierre la pestaña a la mitad y vuelva a entrar.
 - **En la 9,** que alguien caiga abatido y lo levanten.
 - **Con teléfonos, si los hay,** en la 7 o la 10. En su enlace agrega `&perf`: cada tres segundos sale en la consola del servidor un renglón `[perf]` con su nombre, sus FPS y su red. Anota si entra, si puede jugar hasta el final y si vuelve solo a la partida después de bloquear la pantalla unos segundos.
 
-**La 10, con el programa de escritorio.** Es el que van a usar después para alojar, y corre el mismo servidor de Rust. En vez del comando de siempre:
+**La 10, con el programa de escritorio.** Es el que van a usar después para alojar, y corre el mismo servidor. En vez del comando de siempre:
 
 ```powershell
 $env:COCORA_GRABAR='1'; npm run servidor
@@ -257,7 +226,7 @@ En el panel pon el puerto 3000 y el acceso para la red local e Internet, y enci�
 $env:ADMIN_PASSWORD='<la que elijas>'
 ```
 
-También sirve ponerla en el archivo `.env` de la carpeta del juego: los dos servidores lo leen.
+También sirve ponerla en el archivo `.env` de la carpeta del juego: el servidor lo lee.
 
 Al terminar, revisa las grabaciones como en el paso 5. Para los informes corre el comando una vez por partida, con su hora de inicio y de fin, y mira solo `Por mapa` y los avisos de los navegadores (`Correcciones` no va a pasar, porque le faltan los otros mapas):
 
@@ -265,11 +234,11 @@ Al terminar, revisa las grabaciones como en el paso 5. Para los informes corre e
 node tools/replay/readReports.mjs logs\errores-AAAA-MM-DD.log --desde 22:15 --hasta 22:35 --personas 7
 ```
 
-Las líneas de la 7 y la 8 van en la tabla de la fase 3 al lado de las de la 1 y la 2.
+Las líneas de la 7 y la 8 van en la tabla de la fase 3.
 
 ## 8. Las partidas de la fase 4
 
-Prueban el canal UDP: el estado del mundo y los pasos de cada jugador viajan sin esperar a que el Wi-Fi reponga lo perdido. Es la misma partida dos veces, en el servidor de Rust, con 7 personas o más y bots. Lo que importa es quién juega por Wi-Fi: anótalo.
+Prueban el canal UDP: el estado del mundo y los pasos de cada jugador viajan sin esperar a que el Wi-Fi reponga lo perdido. Es la misma partida dos veces, con 7 personas o más y bots. Lo que importa es quién juega por Wi-Fi: anótalo.
 
 | Partida | Modo | Mapa | Enlace de todos |
 | --- | --- | --- | --- |
@@ -298,4 +267,4 @@ En la tabla, la columna `transporte` dice por dónde terminó cada persona. En `
 
 ## Lo que ya se probó y lo que falta
 
-El 22-12-2026 se grabó un servidor real con 7 clientes automáticos (no personas) en 5 mapas, con reconexiones, pasajero, carrusel y bots: 0 diferencias. El 24-12-2026 se ensayaron las partidas de Rust: una completa en el Carguero con dos navegadores y cinco jugadores automáticos, con los mismos comandos y enlaces, también por la dirección de la red. El 25-12-2026 se ensayaron las partidas 7 a 10, de minuto y medio, con un navegador y seis jugadores automáticos en el mismo equipo, y la 11 y la 12, de la misma forma. Falta probar con personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas. En la partida 2, pidan a alguien que vaya de **pasajero** en un vehículo y que suba al **carrusel** del Malecón.
+El 22-12-2026 se grabó un servidor real con 7 clientes automáticos (no personas) en 5 mapas, con reconexiones, pasajero, carrusel y bots: 0 diferencias. El 24-12-2026 se ensayó una completa en el Carguero con dos navegadores y cinco jugadores automáticos, con los mismos comandos y enlaces, también por la dirección de la red. El 25-12-2026 se ensayaron las partidas 7 a 10, de minuto y medio, con un navegador y seis jugadores automáticos en el mismo equipo, y la 11 y la 12, de la misma forma. Falta probar con personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas. En la partida 2, pidan a alguien que vaya de **pasajero** en un vehículo y que suba al **carrusel** del Malecón.

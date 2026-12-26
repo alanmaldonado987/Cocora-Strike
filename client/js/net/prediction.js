@@ -51,7 +51,7 @@ export const predictionMethods = {
     const out = new Array(n);
     for (let i = 0; i < n; i++) {
       const s = this.pendingNetSteps[i];
-      // Solo lo que el servidor valida (server/validation.js): `equipped` no viaja en cada paso
+      // Solo lo que el servidor valida (rust/cocora-server/src/limpieza.rs): `equipped` no viaja en cada paso
       out[i] = { seq: s.seq, moveX: s.moveX, moveZ: s.moveZ, yaw: s.yaw, pitch: s.pitch, buttons: s.buttons };
     }
     this.pendingNetSteps.splice(0, n);

@@ -11,6 +11,7 @@ use cocora_map::valle_datos::SALENTO;
 use cocora_math::js;
 use cocora_proto::escribir::Celda;
 use cocora_rules::arma::Explosivo;
+use cocora_rules::equipos::son_aliados;
 use cocora_rules::rayos::V3;
 use cocora_sim::carroceria::{mundo_a_local, Pose};
 use cocora_sim::colision::deslizar;
@@ -699,7 +700,10 @@ impl Sala {
                 }
                 let medidas = (PLAYER_RADIUS, PLAYER_HEIGHT);
                 let dano = embestir(v, &mut p.cuerpo, &mut p.atropello, medidas, ahora);
-                if dano > 0.0 {
+                // A un compañero lo aparta, pero no lo atropella ni con fuego amigo
+                let quien = conductor.as_ref().filter(|_| self.partida.is_some());
+                let companero = quien.is_some_and(|a| son_aliados(a.ficha(), p.ficha()));
+                if dano > 0.0 && !companero {
                     let c = &v.cuerpo;
                     let golpe = Dano {
                         atacante: { conductor.clone() }.filter(|a| a.id != self.jugadores[j].id),

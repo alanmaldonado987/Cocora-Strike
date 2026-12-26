@@ -9,7 +9,7 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { serverBinary } from '../tools/rust/pruebaSocket.mjs';
-import { replayRecording } from '../tools/replay/replayMatch.mjs';
+import { replayInRust } from '../tools/rust/repetirGrabacion.mjs';
 import { startAutoMatch, startMode } from './helpers/jugadorAutomatico.mjs';
 import { join, wait, withServer } from './helpers/servidorRust.mjs';
 
@@ -23,15 +23,15 @@ const TICK_MS = 50;
  */
 const MAX_TICK_MS = 4 * TICK_MS;
 
-/** Node repite la única grabación de `dir` sin una sola diferencia. */
-async function sameInNode(dir) {
+/** La única grabación de `dir` se repite sin una sola diferencia. @returns {Promise<number>} cuántos ticks tiene */
+async function sameAgain(dir) {
   const [file] = await readdir(dir);
-  const r = await replayRecording(path.join(dir, file));
-  assert.equal(r.firstDivergence, null);
-  assert.equal(r.inputErrors + r.tickErrors, 0);
+  const { same, ticks, output } = await replayInRust(path.join(dir, file));
+  assert.ok(same, output);
+  return ticks;
 }
 
-describe('partidas por la red en el servidor de Rust, repetidas en Node', { skip: serverBinary() ? false : 'falta compilar cocora-server', concurrency: 4 }, () => {
+describe('partidas por la red en el servidor de Rust, que se repiten igual', { skip: serverBinary() ? false : 'falta compilar cocora-server', concurrency: 4 }, () => {
   for (const mapId of ['pueblo_atomico', 'carguero']) {
     test(mapId, async () => {
       const dir = await mkdtemp(path.join(tmpdir(), 'cocora-red-'));
@@ -69,12 +69,8 @@ describe('partidas por la red en el servidor de Rust, repetidas en Node', { skip
           assert.ok(lateMs.max < MAX_TICK_MS, `el tick más atrasado: ${lateMs.max} ms`);
         }
 
-        const [file] = await readdir(dir);
-        const r = await replayRecording(path.join(dir, file));
-        assert.equal(r.firstDivergence, null);
-        assert.equal(r.inputErrors, 0);
-        assert.equal(r.tickErrors, 0);
-        assert.ok(r.ticks > PLAY_MS / TICK_MS, `la grabación tiene ${r.ticks} ticks`);
+        const ticks = await sameAgain(dir);
+        assert.ok(ticks > PLAY_MS / TICK_MS, `la grabación tiene ${ticks} ticks`);
       } finally {
         await rm(dir, { recursive: true, force: true });
       }
@@ -95,7 +91,7 @@ describe('partidas por la red en el servidor de Rust, repetidas en Node', { skip
           assert.doesNotMatch(server.output(), /error/i);
         }, { env: { COCORA_GRABAR: '1', COCORA_GRABAR_DIR: dir } });
         for (const [ev, n] of Object.entries(seen)) assert.ok(n > 0, `nadie vio ${ev}`);
-        await sameInNode(dir);
+        await sameAgain(dir);
       } finally {
         await rm(dir, { recursive: true, force: true });
       }
@@ -126,7 +122,7 @@ describe('partidas por la red en el servidor de Rust, repetidas en Node', { skip
       const { tickMs } = seen.start;
       assert.ok(tickMs.max < MAX_TICK_MS, `el tick más largo al empezar: ${tickMs.max} ms`);
       for (const ev of ['player_eliminated', 'loot_picked', 'shot_fired']) assert.ok(seen[ev] > 0, `nadie vio ${ev}`);
-      await sameInNode(dir);
+      await sameAgain(dir);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -153,7 +149,7 @@ describe('partidas por la red en el servidor de Rust, repetidas en Node', { skip
         assert.doesNotMatch(server.output(), /error/i);
       }, { env: { COCORA_GRABAR: '1', COCORA_GRABAR_DIR: dir } });
       for (const ev of events) assert.ok(seen[ev] > 0, `nadie vio ${ev}`);
-      await sameInNode(dir);
+      await sameAgain(dir);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -186,7 +182,7 @@ describe('partidas por la red en el servidor de Rust, repetidas en Node', { skip
       const { bad, ...events } = seen;
       assert.ok(bad.every((r) => r.text.startsWith('Estás caído')), JSON.stringify(bad));
       for (const [ev, n] of Object.entries(events)) assert.ok(n > 0, `nadie vio ${ev}`);
-      await sameInNode(dir);
+      await sameAgain(dir);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -216,9 +212,8 @@ describe('partidas por la red en el servidor de Rust, repetidas en Node', { skip
         assert.doesNotMatch(server.output(), /error/i);
       }, { env: { COCORA_GRABAR: '1', COCORA_GRABAR_DIR: dir } });
       for (const file of await readdir(dir)) {
-        const r = await replayRecording(path.join(dir, file));
-        assert.equal(r.firstDivergence, null, file);
-        assert.equal(r.inputErrors + r.tickErrors, 0);
+        const { same, output } = await replayInRust(path.join(dir, file));
+        assert.ok(same, `${file}: ${output}`);
       }
     } finally {
       await rm(dir, { recursive: true, force: true });
@@ -252,7 +247,7 @@ describe('partidas por la red en el servidor de Rust, repetidas en Node', { skip
         await wait(FLUSH_MS);
         assert.doesNotMatch(server.output(), /error/i);
       }, { env: { COCORA_GRABAR: '1', COCORA_GRABAR_DIR: dir } });
-      await sameInNode(dir);
+      await sameAgain(dir);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

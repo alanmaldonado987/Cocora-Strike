@@ -45,7 +45,7 @@ test('servidor: guardar y leer el archivo', () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('servidor: variables de entorno para server/index.js', () => {
+test('servidor: variables de entorno para cocora-server', () => {
   const data = path.join('datos', 'del programa');
   const folders = { ERROR_LOG_DIR: path.join(data, 'logs'), COCORA_GRABAR_DIR: path.join(data, 'recordings') };
   assert.deepEqual(serverEnv(sanitizeServerSettings({}), data), {

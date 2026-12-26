@@ -38,13 +38,13 @@ Piezas principales:
 
 ### 1.2 Servidor
 
-- `server/validation.js`: la atracción `'bascule'` acepta las acciones `raise`, `lower` y `toggle`.
-- `server/room/interactables.js`, en `handleInteractAttraction`, rama `bascule`:
+- `rust/cocora-server/src/limpieza.rs`: la atracción `'bascule'` acepta las acciones `raise`, `lower` y `toggle`.
+- `rust/cocora-sala/src/atracciones.rs`, la parte del puente:
   - exige estar junto a la caseta (`nearBasculeCabin`), no ir montado en otra atracción y estar a 4.5 m o menos sobre el terreno;
   - ignora órdenes repetidas que llegan con menos de 0.5 s de diferencia (`south.basculeLastCmdAt`);
   - luego llama a `commandBascule`, a `map.updateSouthClock` (que activa o desactiva los colisionadores del tablero y del hueco) y emite `ATTRACTION_STATE`.
 - `serializeAttractionState` incluye `bascule: { phase, since, from }`. El jugador que entra a mitad de partida recibe ese estado y queda sincronizado.
-- `server/room/lobby.js` reinicia `southContext.bascule` en cada mapa nuevo.
+- `rust/cocora-sala/src/malecon.rs` reinicia `southContext.bascule` en cada mapa nuevo.
 - Si alguien está sobre el tablero cuando sube, pierde el suelo y **cae al canal**. Lo hacen las colisiones reales: `basculeColliders` y `basculePassable`.
 
 ### 1.3 Cliente

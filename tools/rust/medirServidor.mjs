@@ -1,26 +1,25 @@
 // tools/rust/medirServidor.mjs
-// Cuánto le cuesta la misma partida a cada servidor, y si aguanta a la gente con mala red: jugadores automáticos en
+// Cuánto le cuesta una partida al servidor, y si aguanta a la gente con mala red: jugadores automáticos en
 // Resurgimiento (o en otro modo, con --modo), grabando como en una sesión de verdad, con el tick completo (con sus instantáneas), su retraso, la memoria,
 // lo que baja cada cliente y los ticks que recibió. Fases 2e y 2f de docs/MIGRACION_RUST.md.
 //
-//   node tools/rust/medirServidor.mjs rust|node [--mapa pueblo_atomico] [--segundos 60] [--personas 4]
+//   node tools/rust/medirServidor.mjs [--mapa pueblo_atomico] [--segundos 60] [--personas 4]
 //     [--modo royale|equipos|carrera|practica] [--bots hard] [--red-mala | --perdida 1|3|5] [--repetir]
 //
 // En Resurgimiento y Equipos los bandos se completan con bots hasta 4 contra 4, y en Carrera de armas hasta 8; en Battle
 // Royale hay siempre 8 bots, y en Práctica solo muñecos. La medida se corta si la partida termina antes. Con --red-mala, la mitad de las personas tiene 80 ± 40 ms en cada
 // sentido, una pausa de 300 ms cada 5 s y, a la mitad, una de 10 s; con --perdida, 30 ± 10 ms y ese porcentaje de trozos
-// perdidos (redMala.mjs). Con --repetir, Node repite la grabación al final.
-// Sale con 1 si alguien con buena red se desconecta o recibe menos del 98 % de sus ticks, o si la repetición difiere. Los dos
-// servidores no van a la vez: cada uno le quitaría tiempo al otro.
+// perdidos (redMala.mjs). Con --repetir, repite la grabación al final.
+// Sale con 1 si alguien con buena red se desconecta o recibe menos del 98 % de sus ticks, o si la repetición difiere.
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { startAutoMatch } from '../../test/helpers/jugadorAutomatico.mjs';
-import { replayRecording } from '../replay/replayMatch.mjs';
-import { connect, memoryMb, startNodeServer, startServer } from './pruebaSocket.mjs';
+import { connect, memoryMb, startServer } from './pruebaSocket.mjs';
 import { startBadNetwork } from './redMala.mjs';
+import { replayInRust } from './repetirGrabacion.mjs';
 
 const TICK_MS = 50;
 const BAD_NETWORK = { delayMs: 80, jitterMs: 40, pauseMs: 300, pauseEveryMs: 5000 };
@@ -39,14 +38,12 @@ const MODES = {
   practica: { mode: 'practice', config: {} }
 };
 
-const { positionals: [which], values } = parseArgs({
-  allowPositionals: true,
+const { values } = parseArgs({
   options: {
     mapa: { type: 'string', default: 'pueblo_atomico' }, segundos: { type: 'string', default: '60' }, personas: { type: 'string', default: '4' },
     modo: { type: 'string', default: 'resurgimiento' }, bots: { type: 'string', default: 'normal' }, 'red-mala': { type: 'boolean', default: false }, perdida: { type: 'string', default: '0' }, repetir: { type: 'boolean', default: false }
   }
 });
-if (!['rust', 'node'].includes(which)) throw new Error('uso: node tools/rust/medirServidor.mjs rust|node [opciones] (están al principio del archivo)');
 if (!Object.hasOwn(MODES, values.modo)) throw new Error(`modo desconocido: ${values.modo}`);
 const seconds = Number(values.segundos);
 const people = Number(values.personas);
@@ -54,7 +51,7 @@ const lossPct = Number(values.perdida);
 
 const dir = await mkdtemp(path.join(tmpdir(), 'cocora-medir-'));
 const env = { LOG_CONNECTIONS: '0', COCORA_GRABAR: '1', COCORA_GRABAR_DIR: dir, MAX_PLAYERS: String(people) };
-const server = which === 'rust' ? await startServer([], { env }) : await startNodeServer({ env });
+const server = await startServer([], { env });
 const network = lossPct ? { ...LOSSY_NETWORK, lossPct } : values['red-mala'] ? BAD_NETWORK : null;
 const badNetwork = network && await startBadNetwork(server.url, network);
 let players = [];
@@ -100,7 +97,7 @@ try {
     desconectados: list.filter((c) => c.dropped).map((c) => c.dropped)
   });
   console.log(JSON.stringify({
-    servidor: which, modo: values.modo, mapa: values.mapa, personas: people, perdida: lossPct || undefined, segundos: Math.round(elapsed / 1000), tickMs: tick.tickMs, retrasoMs: tick.lateMs, recuperaciones: tick.catchups,
+    modo: values.modo, mapa: values.mapa, personas: people, perdida: lossPct || undefined, segundos: Math.round(elapsed / 1000), tickMs: tick.tickMs, retrasoMs: tick.lateMs, recuperaciones: tick.catchups,
     memoriaMb: { sinPartida: Math.round(idleMb), jugando: Math.round(mb) },
     sanos: group(healthy), malaRed: badNetwork ? group(clients.filter((c) => c.bad)) : undefined, pasa: passed
   }));
@@ -112,9 +109,9 @@ try {
   server.stop();
 }
 if (values.repetir) {
-  const r = await replayRecording(path.join(dir, (await readdir(dir))[0]));
-  passed &&= !r.firstDivergence && !r.inputErrors && !r.tickErrors;
-  console.log(JSON.stringify({ repeticion: { ticks: r.ticks, diferencia: r.firstDivergence, errores: r.inputErrors + r.tickErrors } }));
+  const { same, ticks, output } = await replayInRust(path.join(dir, (await readdir(dir))[0]));
+  passed &&= same;
+  console.log(JSON.stringify({ repeticion: same ? { ticks } : output.trim() }));
 }
 await wait(300); // que el servidor suelte el archivo
 await rm(dir, { recursive: true, force: true });

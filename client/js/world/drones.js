@@ -1,5 +1,5 @@
 // client/js/world/drones.js
-// Drones en el aire (shared/drones.js, server/room/drones.js): el modelo de cada uno (client/assets/models/vehicles,
+// Drones en el aire (shared/drones.js, rust/cocora-sala/src/drones.rs): el modelo de cada uno (client/assets/models/vehicles,
 // npm run drones), con las hélices girando, el movimiento suavizado entre ticks y, en el Halcón, los misiles y bombas
 // que ya disparó escondidos. Las piezas que se mueven vienen del horneado con nombre "<grupo>__<pieza>".
 // Cada modelo (115-128 nodos, 18-34 materiales) se prepara una vez (createDroneModel): las piezas fijas fundidas por

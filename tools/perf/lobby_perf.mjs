@@ -6,8 +6,8 @@
 // CPU frenada ×4 (LOBBY_PERF_CPU).
 // Uso: PORT=3220 node tools/perf/lobby_perf.mjs <salida.json> [etiqueta]   (LOBBY_PERF_ROOT=<otra copia> para comparar)
 import { chromium } from '@playwright/test';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import { startGameServer } from '../lib/gameServer.mjs';
 
 const out = process.argv[2] || 'lobby_perf.json';
 const label = process.argv[3] || '';
@@ -18,9 +18,7 @@ const CPU = Number(process.env.LOBBY_PERF_CPU || (MOBILE ? 4 : 1));
 const health = async () => { try { return (await fetch(`http://localhost:${PORT}/health`)).ok; } catch { return false; } };
 let server = null;
 if (!(await health())) {
-  const env = { ...process.env, PORT: String(PORT) };
-  delete env.NO_COLOR;
-  server = spawn(process.execPath, ['server/index.js'], { env, stdio: 'ignore', cwd: process.env.LOBBY_PERF_ROOT || undefined });
+  server = startGameServer({ port: PORT, root: process.env.LOBBY_PERF_ROOT || undefined });
   for (let i = 0; i < 200 && !(await health()); i++) await new Promise((r) => setTimeout(r, 250));
 }
 const pct = (xs) => {

@@ -3,7 +3,6 @@
 // (shared/spread.js) y los bots, que siguen acertando lo de antes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GameRoom } from '../server/gameRoom.js';
 import { PLAYER_STATE, MOVE_MODE, WEAPONS } from '../shared/config.js';
 import { HITBOX_POSES, hitboxPoseOf, rayCapsule, rayHitsBody, zoneDamageMult, bodyPoint } from '../shared/hitbox.js';
 import { shotSpread } from '../shared/spread.js';
@@ -79,59 +78,6 @@ test('daño por zona: brazos y piernas menos, el abdomen algo menos que el pecho
   assert.ok(zoneDamageMult('stomach', ak) < zoneDamageMult('chest', ak), 'el abdomen ya no pega más que el pecho');
   assert.equal(zoneDamageMult('head', ak), ak.headshotMult);
   assert.ok(WEAPONS.sniper.damage * zoneDamageMult('head', WEAPONS.sniper) >= 100);
-});
-
-function duel() {
-  const sent = [];
-  const io = { emit: (ev, data) => sent.push({ ev, data }), to: () => ({ emit() {} }) };
-  const room = new GameRoom(io);
-  for (const id of ['a', 'b']) room.addHumanPlayer({ id, emit() {} }, id);
-  room.startGame({ autoFillBots: false, botCount: 0 });
-  clearInterval(room.tickInterval);
-  const [a, b] = ['a', 'b'].map((id) => room.players.get(id));
-  // Muy por encima del mapa: nada en medio
-  for (const [p, z, yaw] of [[a, 0, 0], [b, 20, Math.PI]]) Object.assign(p, { state: PLAYER_STATE.GROUND, alive: true, hp: 100, armor: 0, shield: 0, x: 0, y: 150, z, yaw, pitch: 0, moveMode: MOVE_MODE.IDLE, onGround: true });
-  a.equipped = 'assault_rifle';
-  a.weapons.assault_rifle = { unlocked: true, mag: 30 };
-  const fire = (dx, y) => {
-    a.lastShotAt = 0;
-    b.hp = 100;
-    const o = { x: a.x, y: a.y + 1.64, z: a.z };
-    const d = { x: b.x + dx - o.x, y: b.y + y - o.y, z: b.z - o.z };
-    const l = Math.hypot(d.x, d.y, d.z);
-    room.executeAuthoritativeShot(a, o, { x: d.x / l, y: d.y / l, z: d.z / l }, a.equipped);
-    return 100 - b.hp;
-  };
-  return { room, a, b, fire, sent };
-}
-
-test('en la partida: cada zona quita lo suyo y un tiro al lado no quita nada', () => {
-  const { b, fire, sent } = duel();
-  const m4 = WEAPONS.assault_rifle;
-  assert.equal(fire(0, 1.65), Math.round(m4.damage * m4.headshotMult), 'cabeza');
-  assert.equal(sent.findLast((m) => m.ev === 'player_damaged').data.zone, 'head');
-  assert.equal(fire(0, 1.2), m4.damage, 'pecho');
-  assert.equal(fire(-0.06, 0.35), Math.round(m4.damage * 0.72), 'pierna');
-  for (const side of [-0.5, 0.5]) assert.equal(fire(side, 1.2), 0, 'antes un tiro a medio metro del centro daba');
-  b.isProne = true;
-  assert.equal(fire(0, 1.2), 0, 'tumbado, por encima');
-});
-
-test('rebobinado: cuenta la postura y el giro que tenía cuando se le disparó', () => {
-  const { room, a, b } = duel();
-  const t = Date.now();
-  room.recordPositionHistory(t - 100);
-  b.isProne = true;
-  room.recordPositionHistory(t);
-  const o = { x: 0, y: b.y + 1.65, z: 0 };
-  const shot = (viewTime) => {
-    a.lastShotAt = 0;
-    b.hp = 100;
-    room.executeAuthoritativeShot(a, o, { x: 0, y: 0, z: 1 }, 'assault_rifle', 1, viewTime);
-    return b.hp < 100;
-  };
-  assert.equal(shot(t - 100), true, 'lo vio de pie');
-  assert.equal(shot(t), false, 'ya estaba en el suelo');
 });
 
 test('puntería: quieto < andando < corriendo < saltando; agachado y apuntando mejor; el subfusil se mueve mejor', () => {

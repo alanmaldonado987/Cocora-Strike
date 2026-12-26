@@ -68,7 +68,7 @@ const PLAYER_BOOL_FIELDS = new Set([
 ]);
 
 /**
- * Vehículos (server/room/vehicles.js). occupants: ids por asiento unidos con ',' ('' = vacío);
+ * Vehículos (rust/cocora-sala/src/vehiculos.rs). occupants: ids por asiento unidos con ',' ('' = vacío);
  * flags: bit0 motor, bit1 volcado, bit2 destruido, bit3 en el suelo; rotor: régimen del rotor del helicóptero en
  * un byte (0..250).
  */
@@ -83,7 +83,7 @@ export const WILDLIFE_FIELDS = Object.freeze([
 ]);
 
 /**
- * Drones en el aire (server/room/drones.js): lo que cambia en cada tick, en binario; lo demás (tipo, dueño, vida máxima y,
+ * Drones en el aire (rust/cocora-sala/src/drones.rs): lo que cambia en cada tick, en binario; lo demás (tipo, dueño, vida máxima y,
  * en el Halcón, munición, armas ya lanzadas y si se va) en `dc`, solo al cambiar.
  */
 export const DRONE_HOT_FIELDS = Object.freeze(['id', 'x', 'y', 'z', 'yaw', 'pitch', 'hp', 'aimYaw']);

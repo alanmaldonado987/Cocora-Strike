@@ -6,7 +6,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildDeathCrateContents, takeFromCrate, crateEntryLabel, CRATE_CARRY_LIMITS } from '../shared/crate.js';
 import { createWeaponInventory } from '../shared/weapons.js';
-import { findOpenField } from './helpers/mapSpots.js';
 
 function player(over = {}) {
   return { weapons: createWeaponInventory(), reserveAmmo: 0, medkits: 0, bandages: 0, throwables: {}, weaponSkins: {}, equipped: 'fists', ...over };
@@ -66,52 +65,4 @@ test('arma repetida: su munición pasa a la reserva; tomar todo deja lo que no c
     { kind: 'bandage', count: 2 },
     { kind: 'throwable', variant: 'v2:molotov', count: 2 }
   ]);
-});
-
-test('servidor: al morir suelta una caja con todo y el otro jugador la saquea', async () => {
-  const { GameRoom } = await import('../server/gameRoom.js');
-  const { S2C } = await import('../shared/protocol.js');
-  const events = [];
-  const io = { emit(ev, d) { events.push([ev, d]); }, to() { return io; } };
-  const r = new GameRoom(io);
-  clearInterval(r.tickInterval);
-  r.addHumanPlayer({ id: 'a', emit() {} }, 'Ana');
-  r.addHumanPlayer({ id: 'b', emit() {} }, 'Beto');
-  r.startGame({});
-  const a = r.players.get('a');
-  const b = r.players.get('b');
-  // En campo abierto (el centro del mapa es el cráter con el helicóptero estrellado)
-  const open = findOpenField(r.map, { len: 4, halfW: 3 });
-  for (const p of [a, b]) Object.assign(p, { state: 'ground', x: open.x, z: open.z, y: r.map.getFloorBelowY(open.x, 200, open.z) });
-  b.x = open.x + 1;
-  a.weapons.smg.unlocked = true;
-  a.weapons.smg.mag = 20;
-  Object.assign(a, { reserveAmmo: 60, medkits: 1, bandages: 0, throwables: {} });
-  const lootBefore = r.loot.size;
-  r.damagePlayer(a, 999, b, 'smg');
-  const spawned = events.filter(([ev]) => ev === S2C.LOOT_SPAWNED).map(([, d]) => d.items).flat();
-  const crate = spawned.find((it) => it.type === 'crate');
-  assert.ok(crate, 'apareció una caja');
-  assert.equal(crate.ownerName, 'Ana');
-  assert.equal(r.loot.size, lootBefore + 1, 'solo la caja (ya no caen sueltos arma y botiquín)');
-  assert.deepEqual(crate.contents.map((e) => e.kind), ['weapon', 'ammo', 'medkit']);
-
-  // Lejos no se puede
-  b.x = 30;
-  r.handleCrateTake('b', crate.id, 'all');
-  assert.equal(r.loot.get(crate.id).contents.length, 3);
-  b.x = crate.x + 0.5;
-  b.z = crate.z;
-  b.y = crate.y;
-  r.handleCrateTake('b', crate.id, 0);
-  assert.equal(b.weapons.smg.unlocked, true);
-  assert.equal(r.loot.get(crate.id).contents.length, 2);
-  r.handleCrateTake('b', crate.id, 'all');
-  assert.ok(!r.loot.has(crate.id), 'vacía: desaparece');
-  const all = events.filter(([ev]) => ev === S2C.CRATE_TAKEN).map(([, d]) => d);
-  const taken = all.filter((d) => d.weapons);
-  assert.equal(taken.length, 2);
-  assert.equal(all.length, 4, 'los demás también, pero sin el inventario de quien tomó');
-  assert.deepEqual(taken.at(-1).contents, []);
-  assert.equal(taken.at(-1).playerId, 'b');
 });

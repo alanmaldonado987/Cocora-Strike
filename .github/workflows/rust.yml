@@ -20,18 +20,17 @@ on:
             'shared/map/malecon*.js', 'shared/map/skatepark*.js', 'shared/map/ferrisRide.js', 'shared/fruitTrees.js',
             'client/js/net/wasmSim.js', 'shared/physics/reconcile.js', 'test/wasmSim.test.js', 'client/js/net/prediction.js',
             'tools/perf/loader.mjs',
-            'shared/snapshot*.js', 'client/js/net/wasmProto.js', 'tools/replay/**', 'server/room/**',
-            'shared/emotes.js', 'shared/pings.js', 'shared/drones.js', 'test/salaRust*.test.js',
-            'test/wasmProto.test.js', 'test/replayRust.test.js', 'test/helpers/*.mjs',
-            'client/js/net/network.js', 'shared/protocol.js', 'server/gameRoom.js', 'server/roomInputs.js', 'server/validation.js',
-            'server/recording/**', 'client/js/main.js', 'client/js/net/wasmReport.js',
-            'server/clientErrors.js', 'server/lanAddresses.js', 'client/js/core/errorLog.js', 'client/js/net/pingMeter.js',
+            'shared/snapshot*.js', 'client/js/net/wasmProto.js', 'tools/replay/readReports.mjs',
+            'shared/emotes.js', 'shared/pings.js', 'shared/drones.js',
+            'test/wasmProto.test.js', 'test/helpers/*.mjs', 'test/fixtures/**',
+            'client/js/net/network.js', 'shared/protocol.js',
+            'client/js/main.js', 'client/js/net/wasmReport.js',
+            'desktop/common/lanAddresses.js', 'client/js/core/errorLog.js', 'client/js/net/pingMeter.js',
             'test/readReports.test.js', 'test/wasmReport.test.js', 'test/clientErrors.test.js',
-            'server/nav/**', 'package-lock.json', 'test/rustSocket.test.js', 'test/rustServidor*.test.js',
+            'package-lock.json', 'test/rustSocket.test.js', 'test/rustServidor*.test.js',
             'test/rustCanal.test.js', 'test/channelPackets.test.js', 'test/worldChannel.test.js', 'test/redMalaUdp.test.js',
             'client/js/net/channelPackets.js', 'client/js/net/worldChannel.js', 'client/js/net/rtcChannel.js',
-            'server/connections.js', 'server/staticFiles.js', 'server/buildId.js', 'server/index.js', 'server/adminWeb.js',
-            'server/admin/**', 'server/perfReport.js',
+            'panel/**',
             'shared/text.js', 'shared/loadout.js', 'shared/testField.js', 'shared/gunGameMode.js',
             'desktop/server/**', 'desktop/common/**', 'electron-builder.servidor.json', 'package.json', 'test/desktopServer.test.js',
             'test/serverProcess.test.js', 'test/arrancarRust.test.js',
@@ -54,18 +53,17 @@ on:
             'shared/map/malecon*.js', 'shared/map/skatepark*.js', 'shared/map/ferrisRide.js', 'shared/fruitTrees.js',
             'client/js/net/wasmSim.js', 'shared/physics/reconcile.js', 'test/wasmSim.test.js', 'client/js/net/prediction.js',
             'tools/perf/loader.mjs',
-            'shared/snapshot*.js', 'client/js/net/wasmProto.js', 'tools/replay/**', 'server/room/**',
-            'shared/emotes.js', 'shared/pings.js', 'shared/drones.js', 'test/salaRust*.test.js',
-            'test/wasmProto.test.js', 'test/replayRust.test.js', 'test/helpers/*.mjs',
-            'client/js/net/network.js', 'shared/protocol.js', 'server/gameRoom.js', 'server/roomInputs.js', 'server/validation.js',
-            'server/recording/**', 'client/js/main.js', 'client/js/net/wasmReport.js',
-            'server/clientErrors.js', 'server/lanAddresses.js', 'client/js/core/errorLog.js', 'client/js/net/pingMeter.js',
+            'shared/snapshot*.js', 'client/js/net/wasmProto.js', 'tools/replay/readReports.mjs',
+            'shared/emotes.js', 'shared/pings.js', 'shared/drones.js',
+            'test/wasmProto.test.js', 'test/helpers/*.mjs', 'test/fixtures/**',
+            'client/js/net/network.js', 'shared/protocol.js',
+            'client/js/main.js', 'client/js/net/wasmReport.js',
+            'desktop/common/lanAddresses.js', 'client/js/core/errorLog.js', 'client/js/net/pingMeter.js',
             'test/readReports.test.js', 'test/wasmReport.test.js', 'test/clientErrors.test.js',
-            'server/nav/**', 'package-lock.json', 'test/rustSocket.test.js', 'test/rustServidor*.test.js',
+            'package-lock.json', 'test/rustSocket.test.js', 'test/rustServidor*.test.js',
             'test/rustCanal.test.js', 'test/channelPackets.test.js', 'test/worldChannel.test.js', 'test/redMalaUdp.test.js',
             'client/js/net/channelPackets.js', 'client/js/net/worldChannel.js', 'client/js/net/rtcChannel.js',
-            'server/connections.js', 'server/staticFiles.js', 'server/buildId.js', 'server/index.js', 'server/adminWeb.js',
-            'server/admin/**', 'server/perfReport.js',
+            'panel/**',
             'shared/text.js', 'shared/loadout.js', 'shared/testField.js', 'shared/gunGameMode.js',
             'desktop/server/**', 'desktop/common/**', 'electron-builder.servidor.json', 'package.json', 'test/desktopServer.test.js',
             'test/serverProcess.test.js', 'test/arrancarRust.test.js',
@@ -132,7 +130,7 @@ jobs:
       - run: node --test ../test/cocoraWasm.test.js
       # La predicción del cliente con ese WASM (client/js/net/wasmSim.js, ?simwasm) da lo mismo que stepPlayer
       - run: node --test ../test/wasmSim.test.js
-      # Las pruebas siguientes cargan el servidor, que pide las dependencias de npm (sin las de desarrollo)
+      # Lo que sigue pide las dependencias de npm (sin las de desarrollo)
       - run: npm ci --omit=dev --ignore-scripts
         working-directory: .
       # Las mallas de choque de las edificaciones del Valle y del campo de pruebas (cocora-rayos), sacadas de los .glb con Rapier
@@ -141,43 +139,18 @@ jobs:
       # cambian, alguien tocó una regla en JS sin volver a generar los vectores ni portarla a Rust
       - run: node ../tools/rust/vectoresReglas.mjs
       - run: git diff --exit-code -- cocora-rules/tests/data cocora-rayos/tests/data
-      # La navegación de los bots (cocora-bots): la geometría, la malla, las rutas y la multitud de los cuatro mapas
-      - run: node ../tools/rust/vectoresNav.mjs
-      - run: git diff --exit-code -- cocora-bots/tests/data
-      # Lo que el servidor acepta de cada mensaje y sus límites (cocora-server), vuelto a sacar de server/validation.js, y los
-      # paquetes del canal UDP, de client/js/net/channelPackets.js
-      - run: node ../tools/rust/vectoresLimpieza.mjs
+      # Los paquetes del canal UDP (cocora-server), vueltos a sacar de client/js/net/channelPackets.js
       - run: node ../tools/rust/vectoresCanal.mjs
       - run: git diff --exit-code -- cocora-server/tests/data
-      # Las bases de cada bando y la orilla más cercana (cocora-sala), vueltas a sacar de server/room/teams.js
-      - run: node ../tools/rust/vectoresEquipos.mjs
-      - run: git diff --exit-code -- cocora-sala/tests/data
       # El decodificador con ese WASM (?protowasm) lee lo mismo que shared/snapshotBinary.js
       - run: node --test ../test/wasmProto.test.js
       # Los informes de la sesión en la LAN: el que arma cada navegador, el registro y quien decide (npm run informes)
       - run: node --test ../test/readReports.test.js ../test/wasmReport.test.js ../test/clientErrors.test.js
-      # Las grabaciones en Rust (npm run repetir:rust): partidas guionizadas con el WASM y, como hay cargo, también con
-      # Rust nativo (--nativo)
-      - run: node --test ../test/replayRust.test.js
-      # La sala sin red (cocora-sala): graba partidas de todos los modos en Node, con bots y sin ellos, en
-      # los escenarios pequeños, el Valle y el Gran Malecón; las repite en Rust y compara el estado y los avisos de
-      # cada tick. Si alguien cambia server/room/ o server/nav/ sin portarlo, falla aquí
-      - run: cargo build --release --locked -p cocora-sala
-      - run: node --test ../test/salaRust.test.js ../test/salaRustPartidas.test.js ../test/salaRustBots.test.js ../test/salaRustBotsPartidas.test.js
-      - run: node --test ../test/salaRustRoyale.test.js ../test/salaRustRoyalePartidas.test.js
-      - run: node --test ../test/salaRustValle.test.js ../test/salaRustVallePartidas.test.js ../test/salaRustVehiculos.test.js
-      - run: node --test ../test/salaRustBotsValle.test.js ../test/salaRustBotsVallePartidas.test.js ../test/salaRustBotsValleAzar.test.js
-      - run: node --test ../test/salaRustMalecon.test.js ../test/salaRustBotsMalecon.test.js ../test/salaRustMaleconPartidas.test.js
-      # Equipos, Carrera de armas y Práctica en los cuatro mapas, y los cinco modos seguidos en la misma sala
-      - run: node --test ../test/salaRustEquipos.test.js ../test/salaRustEquiposMapas.test.js ../test/salaRustEquiposBots.test.js
-      - run: node --test ../test/salaRustCarrera.test.js ../test/salaRustPractica.test.js ../test/salaRustModosPartidas.test.js ../test/salaRustModosAzar.test.js
-      # El campo de pruebas: los 16 comandos de su consola, la reaparición por piso, la tormenta y la vuelta a la sala
-      - run: node --test ../test/salaRustCampo.test.js
       # El cliente de Socket.IO del navegador contra el servidor de Rust
-      - run: cargo build --release --locked -p cocora-server -p cocora-recast-paridad
+      - run: cargo build --release --locked -p cocora-server -p cocora-sala
       - run: node --test ../test/rustSocket.test.js
-      # El servidor completo: conexiones, archivos del juego, registro de errores, panel /admin y un minuto de partida con bots que Node
-      # repite sin diferencias
+      # El servidor completo: conexiones, archivos del juego, registro de errores, panel /admin y un minuto de partida con bots,
+      # que se graba y se repite sin diferencias
       - run: node --test ../test/rustServidor.test.js ../test/rustServidorHttp.test.js ../test/rustServidorRegistro.test.js ../test/rustServidorAdmin.test.js ../test/rustServidorEntorno.test.js
       # El servidor manejado por el programa de escritorio y por npm start
       - run: node --test ../test/serverProcess.test.js ../test/desktopServer.test.js ../test/arrancarRust.test.js
@@ -188,9 +161,6 @@ jobs:
         working-directory: .
       - run: node --test ../test/channelPackets.test.js ../test/worldChannel.test.js ../test/redMalaUdp.test.js
       - run: node --test ../test/rustCanal.test.js
-      # Recast nativo da lo mismo que el WASM del paquete instalado (avisa si se actualizó sin traer su C++)
-      - run: node ../tools/rust/escenaRecast.mjs carguero
-      - run: ./target/release/cocora-recast-paridad cocora-recast-paridad/escenas/carguero.bin.gz
 
   # El ejecutable que se juega es el de Windows: lo que toca el sistema (red, archivos, procesos) se prueba también allí
   windows:

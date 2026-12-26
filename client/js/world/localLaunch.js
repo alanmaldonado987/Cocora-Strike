@@ -3,7 +3,7 @@
 // El servidor decide la trayectoria y la manda en los ticks del mundo, pero ese proyectil llega a la pantalla un viaje
 // de red y un retardo de interpolación después: la granada desaparecía de la mano y aparecía metros más allá. Aquí:
 //  - en el fotograma en que la mano suelta (o el cohete sale del tubo) se calcula la salida que va a usar el servidor
-//    (misma fórmula que server/room/explosives.js throwExplosive / launchHeavyProjectile: no cambia ninguna regla);
+//    (misma fórmula que rust/cocora-sala/src/explosivos.rs throwExplosive / launchHeavyProjectile: no cambia ninguna regla);
 //  - un "fantasma" arranca de la mano (o del cohete del tubo) y en convergeS se pone sobre esa trayectoria;
 //  - cuando llega el proyectil del servidor (mismo tipo, cerca de la trayectoria y a tiempo) se le entrega EN EL TIEMPO:
 //    el del servidor se dibuja con retardo (interpolación + latencia), es decir más joven por la misma trayectoria; se
@@ -34,7 +34,7 @@ export const LAUNCH_HANDOFF = Object.freeze({ convergeS: 0.12, blendS: 0.22, mat
 export const createLaunch = () => ({ active: false, type: '', x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, g: 0, fromX: 0, fromY: 0, fromZ: 0, motor: null, dx: 0, dy: 0, dz: 0 });
 
 /**
- * Salida de un lanzable como en server/room/explosives.js throwExplosive (sin blanco: tiro de jugador).
+ * Salida de un lanzable como en rust/cocora-sala/src/explosivos.rs throwExplosive (sin blanco: tiro de jugador).
  * @param {{x:number,y:number,z:number}} origin origen que se manda (ojo)
  * @param {{x:number,y:number,z:number}} dir dirección que se manda (unitaria)
  * @param {{ throwSpeed: number }} cfg EXPLOSIVES[tipo]

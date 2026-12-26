@@ -132,26 +132,6 @@ function launchServer(args, env, port = 0) {
   });
 }
 
-const NODE_PORT = 3977;
-
-/**
- * Arranca el servidor de Node, para compararlo, y espera a que termine de cargar.
- * @param {{ env?: Record<string, string> }} [opts]
- * @returns {Promise<{ url: string, pid: number, stop: () => void }>}
- */
-export async function startNodeServer({ env } = {}) {
-  const child = spawn(process.execPath, ['server/index.js'], {
-    cwd: ROOT, env: { ...process.env, PORT: String(NODE_PORT), HOST: '127.0.0.1', ERROR_LOG_DIR: TEST_LOG_DIR, ...env }, stdio: ['ignore', 'ignore', 'inherit']
-  });
-  const url = `http://127.0.0.1:${NODE_PORT}`;
-  for (let i = 0; i < 240; i++) {
-    if (await fetch(`${url}/health`).then((r) => r.ok, () => false)) return { url, pid: child.pid, stop: () => child.kill() };
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  child.kill();
-  throw new Error('el servidor de Node no arrancó');
-}
-
 /**
  * Cliente conectado.
  * @param {string} url

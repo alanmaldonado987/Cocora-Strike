@@ -88,7 +88,7 @@ export function emoteServerVerdict(local, value, lastSeq, now) {
 
 /**
  * Lo que impide empezar un gesto o lo corta si ya está en curso, con la misma regla en el cliente (player/emotes.js) y
- * en el servidor (server/room/playerActions.js): como moverse o disparar, curarse, reanimar, recargar, el arma
+ * en el servidor (rust/cocora-sala/src/acciones.rs): como moverse o disparar, curarse, reanimar, recargar, el arma
  * emplazada (mortero, tatuco, M2), lanzar o poner un explosivo y manejar un dron cortan el baile y no dejan empezarlo.
  * Devuelve el motivo o null si se puede bailar.
  * @param {{ alive?: boolean, ground?: boolean, swimming?: boolean, sliding?: boolean, crouching?: boolean,

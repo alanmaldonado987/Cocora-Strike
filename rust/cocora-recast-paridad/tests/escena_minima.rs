@@ -1,10 +1,6 @@
 //! El barco del Carguero (varios pisos, celdas finas) con 60 rutas y 300 pasos de 14 bots hechos en el WASM del juego da
-//! lo mismo, bit a bit, en Recast nativo. La escena sale de:
-//!
-//! ```text
-//! node tools/rust/escenaRecast.mjs carguero --pasos 300 --rutas 60 \
-//!   --salida rust/cocora-recast-paridad/tests/data/escena_minima.bin.gz
-//! ```
+//! lo mismo, bit a bit, en Recast nativo. La escena se guardó
+//! antes de borrar el servidor de Node: ya no se puede sacar otra.
 
 use cocora_recast_paridad::{comparar, leer_escena, Escena, Malla};
 

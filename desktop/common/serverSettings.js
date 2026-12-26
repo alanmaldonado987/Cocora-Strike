@@ -4,7 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-export { lanAddressesFrom, shareAddresses } from '../../server/lanAddresses.js';
+export { lanAddressesFrom, shareAddresses } from './lanAddresses.js';
 
 export const ACCESS_MODES = Object.freeze(['all', 'local']);
 

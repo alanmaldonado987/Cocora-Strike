@@ -10,8 +10,8 @@
 //   desde Node que entra primero, empieza y termina las partidas): la página es un segundo PC que solo se une (cliente).
 // En cada sala: oyentes de window/document y temporizadores vivos (envolviendo add/removeEventListener y setInterval).
 import { chromium } from '@playwright/test';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import { startGameServer } from '../lib/gameServer.mjs';
 
 const out = process.argv[2] || 'match_audit.json';
 const PORT = Number(process.env.PORT || 3220);
@@ -24,9 +24,7 @@ const health = async () => { try { return (await fetch(`http://localhost:${PORT}
 let server = null;
 const serverLog = [];
 if (!(await health())) {
-  const env = { ...process.env, PORT: String(PORT) };
-  delete env.NO_COLOR;
-  server = spawn(process.execPath, ['server/index.js'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  server = startGameServer({ port: PORT, stdio: ['ignore', 'pipe', 'pipe'] });
   const keep = (d) => { for (const l of String(d).split('\n')) if (/error|warn|exception|unhandled/i.test(l)) serverLog.push(l.slice(0, 300)); };
   server.stdout.on('data', keep);
   server.stderr.on('data', keep);

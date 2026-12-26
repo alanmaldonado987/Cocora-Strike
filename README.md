@@ -59,8 +59,7 @@ npm run dev               # igual, y se compila y reinicia solo al cambiar el c�
 La primera compilación tarda unos 3 minutos en un PC de escritorio y ocupa cerca de 1 GB en `rust/target/`; si no cambió
 nada, menos de un segundo. La primera vez, Windows pregunta si deja que `cocora-server` use la red.
 
-El servidor anterior, en Node, sigue a mano por si algo falla o no hay Rust: `npm run start:node` (y `npm run dev:node`).
-Cómo volver y qué falta para retirarlo: [docs/CORTE_RUST.md](docs/CORTE_RUST.md).
+Node.js solo se usa para las herramientas, las pruebas y para arrancar el servidor con `npm start`.
 
 **Con los ejecutables de escritorio** (ver [Compilar los ejecutables](#compilar-los-ejecutables-de-windows)):
 
@@ -151,9 +150,6 @@ Se leen al arrancar, del sistema o de un archivo `.env` en la raíz (las del sis
 | `COCORA_GRABAR` | `0` | `1` graba las partidas en `recordings/` (o en `COCORA_GRABAR_DIR`) |
 | `ERROR_LOG_DIR` | `logs` | Carpeta del registro de errores |
 
-El servidor de Node (`npm run start:node`) lee las mismas, menos `COCORA_CANAL`, y además `PHYSICS=legacy` y `NAV=0`, que
-apagan las colisiones de Rapier y la malla de los bots (solo para diagnóstico).
-
 #### Administración web (`/admin/`)
 
 Con `ADMIN_PASSWORD` definida, `https://tu-servidor/admin/` muestra el mismo panel que el ejecutable del servidor:
@@ -214,21 +210,15 @@ npm run test:e2e    # pruebas de navegador (Playwright; arranca su propio servid
 
 - Tiempo real con **Socket.IO 4** sobre WebSocket (con respaldo por sondeo HTTP si la red no deja pasar WebSocket),
   sin compresión por mensaje (las instantáneas ya van en binario) y recuperación del estado tras cortes breves (15 s).
-- **`bufferutil`** (dependencia opcional): extensión nativa que `ws` usa para desenmascarar los mensajes que llegan de
-  los clientes. En este equipo: ~4 GB/s frente a ~0.56 GB/s en JavaScript con mensajes de 256 B, y ~38 GB/s frente a
-  ~0.95 GB/s con 4 KB. Los mensajes de menos de 32 B siguen por JavaScript (así lo decide `ws`), así que la ganancia
-  se nota sobre todo con muchos jugadores y mensajes medianos o grandes. Si su binario no se puede instalar, el servidor
-  funciona igual sin ella.
-- `utf-8-validate` **no** se instala: con Node 18.14 o superior `ws` valida UTF-8 con `buffer.isUtf8`, integrado en Node.
-- Para muchos más jugadores por servidor, el siguiente paso sería Socket.IO sobre uWebSockets.js (`io.attachApp`) y
-  servir modelos y texturas desde nginx o un CDN.
+- El servidor simula en un hilo aparte del de la red (`rust/cocora-server`). Cuánto cuesta una partida se mide con
+  `node tools/rust/medirServidor.mjs --personas 24`.
+- Para muchos más jugadores, el siguiente paso sería servir modelos y texturas desde nginx o un CDN.
 
 ## Scripts útiles
 
 | Script | Qué hace |
 | --- | --- |
 | `npm start` / `npm run dev` | Servidor (dev: se compila y reinicia al cambiar el código de `rust/`) |
-| `npm run start:node` / `npm run dev:node` | El servidor anterior, en Node |
 | `npm run servidor` / `npm run cliente` | Apps de escritorio desde el código (el servidor pide `npm run compilar:servidor` antes) |
 | `npm run dist:win` | Instaladores de Windows del servidor y del cliente |
 | `npm run check` | Lint + tipos + pruebas |

@@ -1,15 +1,7 @@
 // Códec compacto de world_tick: ida y vuelta exacta, envío diferencial de lo frío e interés de la fauna
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  WorldTickEncoder,
-  WorldTickDecoder,
-  KEYFRAME_TICKS,
-  PLAYER_PRIVATE_FIELDS,
-  WILDLIFE_INTEREST_RADIUS
-} from '../shared/snapshotCodec.js';
-import { GameRoom } from '../server/gameRoom.js';
-import { PLAYER_STATE, PLAYER_INPUT_BUTTONS } from '../shared/config.js';
+import { WorldTickEncoder, WorldTickDecoder, KEYFRAME_TICKS, WILDLIFE_INTEREST_RADIUS } from '../shared/snapshotCodec.js';
 
 /** Bytes en el cable: JSON (socket.io pone un marcador por cada adjunto binario) + los adjuntos binarios. */
 function wireBytes(msg) {
@@ -104,27 +96,6 @@ test('códec: la fauna lejana de todos los humanos no se envía', () => {
   assert.equal(msg.pl, null);
 });
 
-test('códec: una partida real con 2 humanos + 2 bots cabe holgadamente en 30 KB/s', () => {
-  let bytes = 0;
-  let ticks = 0;
-  const io = { emit(ev, d) { if (ev === 'world_tick') { bytes += wireBytes(d); ticks++; } }, to() { return io; } };
-  const room = new GameRoom(io);
-  clearInterval(room.tickInterval);
-  room.addHumanPlayer({ id: 'h1', emit() {} }, 'Uno');
-  room.addHumanPlayer({ id: 'h2', emit() {} }, 'Dos');
-  room.startGame({ autoFillBots: false, botCount: 2 });
-  const realNow = Date.now;
-  let t = realNow();
-  Date.now = () => t;
-  try {
-    for (let i = 0; i < 20 * 30; i++) { t += 50; room.tick(); }
-  } finally {
-    Date.now = realNow;
-  }
-  const kbps = bytes / 1024 / (ticks / 20);
-  assert.ok(kbps < 20, `world_tick ocupa ${kbps.toFixed(2)} KB/s (antes ~160 KB/s)`);
-});
-
 test('códec binario: valores fuera de columna (null, decimales de más, enteros enormes, >255 cadenas) viajan exactos', () => {
   const enc = new WorldTickEncoder();
   const dec = new WorldTickDecoder();
@@ -159,40 +130,6 @@ test('códec binario: sin tabla de ids un cliente nuevo espera al fotograma clav
   let snap = null;
   for (let i = 1; i < KEYFRAME_TICKS; i++) snap = late.decode(frame());
   assert.deepEqual(Object.keys(snap.players), ['a']);
-});
-
-test('códec binario: en una partida real reconstruye lo mismo que JSON en cada tick y ocupa menos', () => {
-  const room = new GameRoom({ emit() {}, to() { return this; } });
-  clearInterval(room.tickInterval);
-  room.addHumanPlayer({ id: 'h1', emit() {} }, 'Uno');
-  room.startGame({ autoFillBots: true, botCount: 6 });
-  const json = new WorldTickEncoder({ binary: false });
-  const jsonDec = new WorldTickDecoder();
-  const binDec = new WorldTickDecoder();
-  const encodeBin = room.tickEncoder.encode.bind(room.tickEncoder);
-  let compared = 0;
-  let jsonBytes = 0;
-  let binBytes = 0;
-  room.tickEncoder.encode = (full) => {
-    const copy = JSON.parse(JSON.stringify(full));
-    const jm = json.encode(copy);
-    const bm = encodeBin(full);
-    jsonBytes += wireBytes(jm);
-    binBytes += wireBytes(bm);
-    assert.deepStrictEqual(binDec.decode(bm), jsonDec.decode(JSON.parse(JSON.stringify(jm))));
-    compared++;
-    return bm;
-  };
-  const realNow = Date.now;
-  let t = realNow();
-  Date.now = () => t;
-  try {
-    for (let i = 0; i < 20 * 40; i++) { t += 50; room.tick(); }
-  } finally {
-    Date.now = realNow;
-  }
-  assert.ok(compared > 700, `ticks comparados: ${compared}`);
-  assert.ok(binBytes < jsonBytes * 0.6, `binario ${binBytes} B vs JSON ${jsonBytes} B`);
 });
 
 test('códec binario: solo viajan los campos que cambian y un tick perdido nunca produce valores viejos', () => {
@@ -260,42 +197,6 @@ test('vehículos: 14 en marcha y 20 jugadores caben en menos de 1.5 KB por tick'
     max = Math.max(max, wireBytes(enc.encode({ t: 2 + k, players, wildlife: [], plane: null, storm, aliveCount: 20, vehicles })));
   }
   assert.ok(max < 1.5 * 1024, `tick de ${max} bytes`);
-});
-
-test('códec: apuntar viaja en cada tick (un byte, solo al cambiar) y lo decide el servidor con el botón del paso', () => {
-  const enc = new WorldTickEncoder();
-  const dec = new WorldTickDecoder();
-  const p = fullPlayer('a', { ads: false });
-  const tick = () => {
-    const msg = enc.encode({ t: 0, players: { a: p }, wildlife: [], plane: null, storm, aliveCount: 1 });
-    return { bytes: wireBytes(msg), ads: dec.decode(msg).players.a.ads };
-  };
-  assert.equal(tick().ads, false);
-  const still = tick().bytes;
-  p.ads = true;
-  const changed = tick();
-  assert.equal(changed.ads, true);
-  assert.ok(changed.bytes - still <= 1, `${changed.bytes - still} bytes de más`);
-
-  const io = { emit() {}, to() { return io; } };
-  const room = new GameRoom(io);
-  clearInterval(room.tickInterval);
-  const h = room.addHumanPlayer({ id: 'h1', emit() {} }, 'Uno') || room.players.get('h1');
-  room.startGame({ autoFillBots: false, botCount: 0 });
-  Object.assign(h, { alive: true, state: PLAYER_STATE.GROUND, onGround: true, equipped: 'assault_rifle', reloadingUntil: 0, healingUntil: 0 });
-  const step = (buttons) => {
-    h.inputQueue = [{ seq: (h.lastProcessedSeq || 0) + 1, moveX: 0, moveZ: 0, yaw: 0, buttons, equipped: 'assault_rifle' }];
-    room.runQueuedInputSteps(h);
-    return room.serializePlayers()[h.id].ads;
-  };
-  assert.equal(step(PLAYER_INPUT_BUTTONS.ADS), true);
-  h.reloadingUntil = Date.now() + 5000;
-  assert.equal(room.serializePlayers()[h.id].ads, false, 'recargando no apunta');
-  h.reloadingUntil = 0;
-  assert.equal(step(0), false);
-  step(PLAYER_INPUT_BUTTONS.ADS);
-  h.equipped = 'fists';
-  assert.equal(room.serializePlayers()[h.id].ads, false, 'sin arma no apunta');
 });
 
 // ---------------- Solo lo que cambia, fotograma clave a pedido, drones y lo privado ----------------
@@ -375,32 +276,4 @@ test('códec: los drones viajan en binario, lo fijo solo al cambiar, y al quedar
   assert.deepEqual(send([atlas, halcon]).s.drones, [atlas, halcon]);
   assert.deepEqual(send([]).s.drones, []);
   assert.equal(send([]).s.drones, undefined);
-});
-
-test('sala: la munición de reserva, las curas y los explosivos solo llegan a su dueño', () => {
-  const sent = [];
-  const io = { emit: (ev, d) => sent.push({ to: null, ev, d }), to: (to) => ({ emit: (ev, d) => sent.push({ to, ev, d }) }) };
-  const room = new GameRoom(io);
-  clearInterval(room.tickInterval);
-  room.addHumanPlayer({ id: 'h1', emit() {} }, 'Uno');
-  room.addHumanPlayer({ id: 'h2', emit() {} }, 'Dos');
-  room.startGame({ botCount: 0 });
-  const self = sent.filter((e) => e.ev === 'self_state');
-  assert.deepEqual(self.map((e) => e.to), ['h1', 'h2']);
-  for (const e of sent.filter((x) => x.to === null && (x.ev === 'game_started' || x.ev === 'world_tick'))) {
-    for (const p of Object.values(e.d.players || {})) for (const k of PLAYER_PRIVATE_FIELDS) assert.equal(p[k], undefined, k);
-  }
-  sent.length = 0;
-  room.tick();
-  assert.equal(sent.filter((e) => e.ev === 'self_state').length, 0, 'sin cambios no se repite');
-  room.players.get('h2').medkits = 3;
-  room.tick();
-  const again = sent.filter((e) => e.ev === 'self_state');
-  assert.deepEqual(again.map((e) => [e.to, e.d.medkits]), [['h2', 3]]);
-  const dec = new WorldTickDecoder();
-  dec.setSelf('h2', again[0].d);
-  const key = room.tickEncoder.encodeKeyframe({ t: 0, players: room.serializePlayers(), wildlife: null, plane: null, storm, aliveCount: 2 });
-  const snap = dec.decode(key);
-  assert.equal(snap.players.h2.medkits, 3);
-  assert.ok(!snap.players.h1.medkits);
 });

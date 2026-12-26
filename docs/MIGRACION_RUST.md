@@ -2,7 +2,7 @@
 
 17 de diciembre de 2026 · Dairo Carrasquilla · Documento vivo: https://claude.ai/artifact/DUNrDjnRSUs4uELK3D4w8C
 
-**Estado (26-12-2026):** fase 0 terminada (código en `dev-dairo`, commit `9ee1f16`); falta su prueba de salida con las 5 partidas grabadas en la LAN. Fase 1a (riesgos y matemáticas) hecha: Rapier nativo da los mismos rayos que el WASM del juego, así que el servidor de Node sigue en JavaScript hasta la fase 2. Como `sin`, `cos`, `pow` y `atan2` de V8 no se pueden reproducir con `libm`, `shared/` usa desde el 19-12 sus propias versiones (`shared/detMath.js`, opción B en «Fase 1a»), iguales bit a bit a las de Rust. Fase 1b (terreno base del Valle) hecha el 19-12: `rust/cocora-map` genera la misma malla que Node en cinco semillas, 3 veces más rápido. Fase 1c-1 (estructuras del Valle) hecha el 19-12: cuevas, puentes, plaza, edificaciones de época, casas destructibles, colisiones, botín y `getGroundHeightAt` iguales bit a bit en cinco semillas. Fase 1c-2 (props y mapa armado) hecha el 19-12: el mapa completo del Valle tiene el mismo hash que `generateMap(seed, 'cocora')` en cinco semillas, contando 3.500 respuestas de sus consultas; con eso la fase 1c queda cerrada. Fase 1d-1 (escenarios pequeños) hecha el 19-12: Pueblo atómico y Carguero tienen el mismo hash que `generateMap` en cinco semillas. La 1d-2 (Malecón) se partió en tres; la 1d-2a (datos del Malecón y sectores Central y Norte) quedó hecha el 20-12: `generateMaleconMap` de los dos sectores tiene el mismo hash en cinco semillas, contando el reloj de la Luna del Río y del carrusel. La 1d-2b (Zona Sur) se partió en dos, y las dos quedaron hechas el 20-12: la 1d-2b-1 (trazado y suelo) y la 1d-2b-2 (colisionadores y piezas móviles). Con ellas, `generateMaleconMap(seed, 'malecon_sur')` tiene el mismo hash en cinco semillas, contando el reloj del parque y la secuencia del puente levadizo. La 1d-2c (mapa unido) también se partió en dos, y las dos quedaron hechas el 20-12: la 1d-2c-1 (datos y piezas del mapa unido que se calculan sin armarlo) y la 1d-2c-2 (el ensamblado). Con ellas, `generateMap(seed, 'malecon_rio')` tiene el mismo hash en cinco semillas, contando sus 3.391 consultas, y la fase 1d queda cerrada: todos los mapas de `generateMap` tienen puerto. La 1e (`cocora-sim`) se partió en dos. La 1e-1 (movimiento a pie) quedó hecha el 20-12: `paso_jugador` da, paso a paso, el mismo estado y los mismos eventos que `stepPlayer` en 10.000 pasos por mapa, en los cuatro mapas jugables, entre 2 y 5 veces más rápido. La 1e-2 (vehículos y Luna del Río) quedó hecha el 20-12: `stepVehicle` (con el helicóptero) y `stepPlayer` al volante, de pasajero, saltando carros y en la rueda dan lo mismo paso a paso en los cuatro mapas, unas 2 veces más rápido; con ella `stepPlayer` queda completo en Rust. La 1f (predicción del cliente con el WASM y decodificador de `cocora-proto`) se partió en dos. La 1f-1 quedó hecha el 22-12: con `?simwasm` el cliente predice y re-simula con `paso_jugador` compilado a WASM, sin pérdida de FPS en calidad baja y sin más correcciones que en JS en el Valle y el Malecón (contadas antes de acotar `syncMap`; después no se contaron); falta la sesión en la LAN con `?simwasm=sombra`. La 1f-2 (decodificador) tiene el código hecho el 22-12: `cocora-proto` lee las cuatro tablas binarias del `world_tick` igual que JS y el cliente la usa con `?protowasm`, apagado por defecto porque no da FPS. También quedaron listas las herramientas del cierre (`npm run repetir:rust` y el informe de cada jugador). **La fase 1 sigue abierta**: falta la sesión en la LAN ([PRUEBA_LAN_RUST.md](PRUEBA_LAN_RUST.md)) y llenar la tabla de «Cierre de la fase 1». La fase 2 se partió en 2a–2f y empezó sin esperar la sesión, por decisión del usuario. La 2a quedó hecha el 24-12: la rama está unida con `main`, las grabaciones guardan más estado, y Socket.IO y Recast funcionan en Rust (Recast, igual bit a bit). La 2b también quedó hecha el 24-12: las reglas de combate, el inventario y los modos están en `cocora-rules`, y los rayos contra el mapa en `cocora-rayos`, iguales bit a bit. La 2c (la sala), la 2d (los bots a pie) y la 2e (el servidor con red) quedaron hechas el mismo día: `cocora-server` abre el juego en el navegador y se juega Resurgimiento con bots en los dos escenarios. La 2f tiene el código hecho el mismo día (registro en `logs/`, sala llena, red mala y una hora seguida). **La fase 2 sigue abierta**: falta la sesión en la LAN, que cierra también la fase 1. La fase 3 se partió en 3a–3g; están hechas las siete: todos los modos en sus mapas, con vehículos y bots, menos el campo de pruebas; el panel de administración, y la carga con 30 personas. **La fase 3 también sigue abierta** por la misma sesión en la LAN. La fase 4 tiene el código hecho el 25-12: con `COCORA_CANAL=1`, el estado del mundo y los pasos van por UDP (WebRTC, no WebTransport: el motivo está en «Fase 4»). **También queda abierta** hasta la sesión, que cierra las cuatro. La fase 5 (el corte) va en tres etapas: la 5a quedó hecha el 26-12, con el campo de pruebas, el `.env` y el programa de escritorio en Rust. La 5b, el mismo día: `npm start` ya es Rust, sin esperar la sesión, por decisión de quien dirige el proyecto. Falta que se cumplan las dos semanas de [CORTE_RUST.md](CORTE_RUST.md) para la 5c, que borra `server/`.
+**Estado (26-12-2026):** fase 0 terminada (código en `dev-dairo`, commit `9ee1f16`); falta su prueba de salida con las 5 partidas grabadas en la LAN. Fase 1a (riesgos y matemáticas) hecha: Rapier nativo da los mismos rayos que el WASM del juego, así que el servidor de Node sigue en JavaScript hasta la fase 2. Como `sin`, `cos`, `pow` y `atan2` de V8 no se pueden reproducir con `libm`, `shared/` usa desde el 19-12 sus propias versiones (`shared/detMath.js`, opción B en «Fase 1a»), iguales bit a bit a las de Rust. Fase 1b (terreno base del Valle) hecha el 19-12: `rust/cocora-map` genera la misma malla que Node en cinco semillas, 3 veces más rápido. Fase 1c-1 (estructuras del Valle) hecha el 19-12: cuevas, puentes, plaza, edificaciones de época, casas destructibles, colisiones, botín y `getGroundHeightAt` iguales bit a bit en cinco semillas. Fase 1c-2 (props y mapa armado) hecha el 19-12: el mapa completo del Valle tiene el mismo hash que `generateMap(seed, 'cocora')` en cinco semillas, contando 3.500 respuestas de sus consultas; con eso la fase 1c queda cerrada. Fase 1d-1 (escenarios pequeños) hecha el 19-12: Pueblo atómico y Carguero tienen el mismo hash que `generateMap` en cinco semillas. La 1d-2 (Malecón) se partió en tres; la 1d-2a (datos del Malecón y sectores Central y Norte) quedó hecha el 20-12: `generateMaleconMap` de los dos sectores tiene el mismo hash en cinco semillas, contando el reloj de la Luna del Río y del carrusel. La 1d-2b (Zona Sur) se partió en dos, y las dos quedaron hechas el 20-12: la 1d-2b-1 (trazado y suelo) y la 1d-2b-2 (colisionadores y piezas móviles). Con ellas, `generateMaleconMap(seed, 'malecon_sur')` tiene el mismo hash en cinco semillas, contando el reloj del parque y la secuencia del puente levadizo. La 1d-2c (mapa unido) también se partió en dos, y las dos quedaron hechas el 20-12: la 1d-2c-1 (datos y piezas del mapa unido que se calculan sin armarlo) y la 1d-2c-2 (el ensamblado). Con ellas, `generateMap(seed, 'malecon_rio')` tiene el mismo hash en cinco semillas, contando sus 3.391 consultas, y la fase 1d queda cerrada: todos los mapas de `generateMap` tienen puerto. La 1e (`cocora-sim`) se partió en dos. La 1e-1 (movimiento a pie) quedó hecha el 20-12: `paso_jugador` da, paso a paso, el mismo estado y los mismos eventos que `stepPlayer` en 10.000 pasos por mapa, en los cuatro mapas jugables, entre 2 y 5 veces más rápido. La 1e-2 (vehículos y Luna del Río) quedó hecha el 20-12: `stepVehicle` (con el helicóptero) y `stepPlayer` al volante, de pasajero, saltando carros y en la rueda dan lo mismo paso a paso en los cuatro mapas, unas 2 veces más rápido; con ella `stepPlayer` queda completo en Rust. La 1f (predicción del cliente con el WASM y decodificador de `cocora-proto`) se partió en dos. La 1f-1 quedó hecha el 22-12: con `?simwasm` el cliente predice y re-simula con `paso_jugador` compilado a WASM, sin pérdida de FPS en calidad baja y sin más correcciones que en JS en el Valle y el Malecón (contadas antes de acotar `syncMap`; después no se contaron); falta la sesión en la LAN con `?simwasm=sombra`. La 1f-2 (decodificador) tiene el código hecho el 22-12: `cocora-proto` lee las cuatro tablas binarias del `world_tick` igual que JS y el cliente la usa con `?protowasm`, apagado por defecto porque no da FPS. También quedaron listas las herramientas del cierre (`npm run repetir:rust` y el informe de cada jugador). **La fase 1 sigue abierta**: falta la sesión en la LAN ([PRUEBA_LAN_RUST.md](PRUEBA_LAN_RUST.md)) y llenar la tabla de «Cierre de la fase 1». La fase 2 se partió en 2a–2f y empezó sin esperar la sesión, por decisión del usuario. La 2a quedó hecha el 24-12: la rama está unida con `main`, las grabaciones guardan más estado, y Socket.IO y Recast funcionan en Rust (Recast, igual bit a bit). La 2b también quedó hecha el 24-12: las reglas de combate, el inventario y los modos están en `cocora-rules`, y los rayos contra el mapa en `cocora-rayos`, iguales bit a bit. La 2c (la sala), la 2d (los bots a pie) y la 2e (el servidor con red) quedaron hechas el mismo día: `cocora-server` abre el juego en el navegador y se juega Resurgimiento con bots en los dos escenarios. La 2f tiene el código hecho el mismo día (registro en `logs/`, sala llena, red mala y una hora seguida). **La fase 2 sigue abierta**: falta la sesión en la LAN, que cierra también la fase 1. La fase 3 se partió en 3a–3g; están hechas las siete: todos los modos en sus mapas, con vehículos y bots, menos el campo de pruebas; el panel de administración, y la carga con 30 personas. **La fase 3 también sigue abierta** por la misma sesión en la LAN. La fase 4 tiene el código hecho el 25-12: con `COCORA_CANAL=1`, el estado del mundo y los pasos van por UDP (WebRTC, no WebTransport: el motivo está en «Fase 4»). **También queda abierta** hasta la sesión, que cierra las cuatro. La fase 5 (el corte) va en tres etapas: la 5a quedó hecha el 26-12, con el campo de pruebas, el `.env` y el programa de escritorio en Rust. La 5b, el mismo día: `npm start` ya es Rust, sin esperar la sesión, por decisión de quien dirige el proyecto. La 5c también, el mismo día: `server/` se borró sin esperar la sesión con personas ni las dos semanas de uso, por decisión de quien dirige el proyecto. El último commit con Node es `dcc2217`.
 
 ## Fases atendidas
 
@@ -15,7 +15,7 @@
 | Reloj de sala (la lógica ya no llama a `Date.now()`); la hora queda fija durante cada tick y cada mensaje | Hecho | `room.now()`, `room.setClock()`, `room.input()` |
 | Tabla mensaje → acción de la sala, compartida por las conexiones y el reproductor | Hecho | `server/roomInputs.js` |
 | Grabador de partidas (sesión completa del servidor) | Hecho | `COCORA_GRABAR=1` (o `COCORA_GRABAR_DIR`) → `recordings/*.cocorarec.gz`; `server/recording/` |
-| Reproductor de partidas | Hecho | `npm run repetir -- <archivo>`; `tools/replay/replayMatch.mjs` |
+| Reproductor de partidas | Hecho | `npm run repetir:node -- <archivo>`; `tools/replay/replayMatch.mjs`. Desde la 5c, `npm run repetir` es el de Rust |
 | Workspace de Cargo, `cocora-math` (generador de Node bit a bit, compila a WASM) y CI | Hecho | `rust/`, `tools/rust/vectoresRng.mjs`, `.github/workflows/rust.yml` |
 | Horneado de los datos de mapas a binario | Movido a la fase 1 | Su formato lo decide `cocora-map` |
 | Prueba de salida: 5 partidas reales grabadas en la LAN que se repiten igual | Pendiente (equipo) | 2 Battle Royale con bots, 2 Resurgimiento pueblo, 1 carguero |
@@ -24,7 +24,7 @@
 
 **Decisiones tomadas en la fase:** se graba la sesión completa del servidor (el estado de la sala de espera también sale del azar); la sala se crea con semilla cuando se graba; las fichas de reanudación no se graban; la prueba «bots en el Malecón: 40 s de paseo» es inestable también sin estos cambios.
 
-**Cómo grabar y repetir (Windows, PowerShell):** `$env:COCORA_GRABAR=1; npm start` y al terminar `npm run repetir -- recordings\<archivo>.cocorarec.gz`, que debe decir `OK`.
+**Cómo grabar y repetir (Windows, PowerShell):** `$env:COCORA_GRABAR=1; npm start` y al terminar `npm run repetir -- recordings\<archivo>.cocorarec.gz`, que debe decir cuántos ticks salieron iguales.
 
 ### Fase 1a · Riesgos y matemáticas — 19-12-2026
 
@@ -1155,7 +1155,7 @@ Plan: [docs/superpowers/plans/2026-12-25-fase5-corte-node.md](superpowers/plans/
 
 **Falta ver correr el trabajo de Windows del CI:** solo corre en GitHub, al subir la rama.
 
-La herramienta de carga mata el servidor de golpe y la grabación queda con el gzip sin cerrar. `npm run repetir` la lee así, pero el `repetir` de Rust no: hay que volver a comprimirla.
+La herramienta de carga mata el servidor de golpe y la grabación queda con el gzip sin cerrar. Desde la 5c, el `repetir` de Rust también la lee hasta donde llega.
 
 ```bash
 node --test test/salaRustCampo.test.js test/rustServidorEntorno.test.js test/serverProcess.test.js test/desktopServer.test.js test/arrancarRust.test.js
@@ -1163,7 +1163,7 @@ node --test test/salaRustCampo.test.js test/rustServidorEntorno.test.js test/ser
 
 ### Fase 5b · `npm start` es Rust — 26-12-2026
 
-`npm start` compila y arranca `cocora-server` en el puerto 3000, abierto a la red. `npm run start:node` vuelve al de Node. La tabla de las dos semanas está en [CORTE_RUST.md](CORTE_RUST.md).
+`npm start` compila y arranca `cocora-server` en el puerto 3000, abierto a la red. (`npm run start:node`, que volvía al de Node, duró hasta la etapa 5c.) La tabla de las sesiones está en [CORTE_RUST.md](CORTE_RUST.md).
 
 **Se hizo sin la puerta.** El plan pedía antes la sesión de [PRUEBA_LAN_RUST.md](PRUEBA_LAN_RUST.md) con 7 personas o más, y no se ha jugado.
 
@@ -1181,6 +1181,59 @@ node --test test/salaRustCampo.test.js test/rustServidorEntorno.test.js test/ser
 
 ```bash
 node --test test/vigilarFuentes.test.js test/arrancarRust.test.js test/puertoCanal.test.js test/rustServidorEntorno.test.js
+```
+
+### Fase 5c · Sin el servidor de Node — 26-12-2026
+
+**`server/` ya no está en el repositorio.** El último commit que lo tiene es `dcc2217`: ahí se puede consultar cualquier `server/…js` que nombren este documento o los comentarios de `rust/`.
+
+**Se borró antes de la sesión con personas,** por decisión de quien dirige el proyecto. El plan pedía primero esa sesión y dos semanas de uso ([CORTE_RUST.md](CORTE_RUST.md)). Las filas de las tablas de salida de las fases 2 y 3 que comparan con Node ya no se pueden decidir así: se llenan con la medida.
+
+**La referencia ya no necesita a Node corriendo:**
+
+| Qué se guardó | Dónde | Quién lo compara |
+| --- | --- | --- |
+| 80 partidas de guion, con el resumen de cada tick y la huella de sus avisos (19,7 MB) | `rust/cocora-sala/tests/data/partidas/` | `cargo test -p cocora-sala --test partidas` |
+| Lo que responde el panel de administración (43 respuestas) y lo que escribe el registro de errores (21 avisos) | `test/fixtures/respuestasNode.json` | `rustServidorAdmin`, `rustServidorRegistro`, `readReports` |
+| 300 `world_tick` de una partida del Valle | `test/fixtures/ticksValle.jsonl.gz` | `wasmProto`, `channelPackets` y los vectores del canal |
+
+**Las 80 partidas** salen de las 366 que corren las pruebas `salaRust*`: se eligieron porque entre todas pasan por las mismas líneas de `cocora-sala`.
+
+**¿Detectan un error?** Se invirtieron una por una 1.028 condiciones de la sala, y las partidas vieron 997 (el 97 %). De las otras 31, las pruebas de reglas ven 10; el resto son atajos o casos en los que el resultado sale igual.
+
+**Pruebas.** [EQUIVALENCIA_PRUEBAS.md](EQUIVALENCIA_PRUEBAS.md) dice qué reemplazó a cada una de las que usaban `server/`. Las reglas que ninguna partida ejercitaba tienen ahora prueba en `rust/cocora-sala/src/pruebas/`.
+
+**Un error de paridad corregido:** con «fuego amigo», un vehículo atropellaba en Rust a los compañeros del conductor. En Node solo los aparta, y ahora en Rust también (`vehiculos.rs`).
+
+**Lo que se movió o cambió de servidor:**
+
+- Las páginas del panel están en `panel/`, y `lanAddresses.js`, en `desktop/common/`.
+- Las herramientas de capturas y de rendimiento arrancan el servidor de Rust (`tools/lib/gameServer.mjs`). `cocora-server --semilla <n>` repite el azar de la sala.
+- `npm run repetir` es el de Rust, y lee una grabación cortada hasta donde llega.
+
+**Qué se borró, además de `server/`:**
+
+- **Pruebas:** 68 archivos enteros; otros 64 perdieron la parte que corría Node, y 236 quedaron igual.
+- **Herramientas:** `aim_check.mjs`, `tick_bench.mjs`, las que repetían grabaciones en Node y en el WASM (`npm run repetir:node` y `repetir:rust`, con la bitácora de `cocora-sim`) y las que sacaban vectores de `server/` (`vectoresLimpieza`, `vectoresNav`, `vectoresEquipos`, `escenaRecast`, `congelarPartidas` y `congelarRed`). Sus datos se quedan en git, como referencia fija.
+- **Paquetes de npm:** `bufferutil` y `@recast-navigation/*`. `express` pasa a dependencia de desarrollo. `socket.io` se queda: trae el archivo que carga el navegador.
+- **CI:** los pasos que corrían Node como servidor. Siguen los que comparan `shared/` con Rust.
+
+**Lo que se perdió:** volver a Node con un comando y comparar una regla con Node en vivo. Una regla de la sala se prueba ahora en `rust/cocora-sala/src/pruebas/`, y las partidas congeladas dicen si cambió algo más; si el cambio era a propósito, `npm run repetir -- <archivo> --rehacer <salida>` las rehace.
+
+**Los vectores que daba Node se pueden rehacer desde Rust.** `cocora-bots/tests/data/nav.txt` y `cocora-sala/tests/data/{bases,orillas}.txt` cambian si cambia un mapa, y su herramienta corría `server/`. Ahora los reescriben las pruebas `rehacer_*`, que solo corren con `-- --ignored`.
+
+**Revisado después de borrar,** en este equipo:
+
+- **Pruebas:** 196 de Rust, con las 80 partidas congeladas, y las de Node que quedan. De esas solo falla la de triángulos del pibe, que ya fallaba.
+- **Con dos navegadores:** Battle Royale y Resurgimiento.
+- **Programa de escritorio armado sin instalador:** no lleva `server/`, abre, enciende el servidor y al cerrarlo no deja nada corriendo.
+- **Partidas hasta el final** con jugadores automáticos contra ese programa: Battle Royale, Carrera de armas y Resurgimiento. Vuelven a la sala, y sus grabaciones se repiten iguales.
+
+**Sin revisar:** el CI en GitHub, el instalador `Setup.exe` (este equipo lo bloquea) y una sesión con personas.
+
+```bash
+cargo test --release --locked -p cocora-sala --manifest-path rust/Cargo.toml
+node --test test/rustServidorAdmin.test.js test/rustServidorRegistro.test.js test/channelPackets.test.js test/wasmProto.test.js
 ```
 
 ## Resumen

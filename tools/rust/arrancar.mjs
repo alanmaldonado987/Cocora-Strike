@@ -9,7 +9,6 @@ import { findServerExe, startServerProcess } from '../../desktop/server/serverPr
 import { watchSources } from './vigilar.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
-const MEANWHILE = 'Mientras tanto se juega con: npm run start:node';
 const BUILD = ['build', '--release', '--locked', '-p', 'cocora-server',
   '--manifest-path', path.join(ROOT, 'rust', 'Cargo.toml'), '--target-dir', path.join(ROOT, 'rust', 'target')];
 
@@ -31,7 +30,7 @@ async function launch() {
   const problem = await build();
   const exe = findServerExe(ROOT);
   if (problem || !exe) {
-    console.error(`\n${problem ?? 'No se encontró el servidor compilado.'}\n${MEANWHILE}`);
+    console.error(`\n${problem ?? 'No se encontró el servidor compilado.'}`);
     return;
   }
   server = startServerProcess({

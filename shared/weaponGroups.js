@@ -5,7 +5,7 @@
 //   3 y 4. Dos armas principales (dos manos / pesada): escopetas, subfusil, fusiles, francotiradores, ametralladoras,
 //      lanzacohetes y Javelin. Cada una se queda en la tecla en que entró (orden de recogida: syncPrimaries).
 //   5. Bombas: cualquier tipo de explosivo lanzable, cada uno hasta su maxCarry (shared/config.js EXPLOSIVES).
-// Recoger a mano un arma de un grupo lleno suelta una de las que se llevaban (server/room/loot.js); al pasar por
+// Recoger a mano un arma de un grupo lleno suelta una de las que se llevaban (rust/cocora-sala/src/botin.rs); al pasar por
 // encima no se cambia. La práctica y el modo por equipos con «Arsenal completo» dan todas las armas (p.fullArsenal) y no tienen
 // esta regla.
 // @ts-check

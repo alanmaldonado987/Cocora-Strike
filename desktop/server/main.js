@@ -2,7 +2,7 @@
 // Cocora Strike Servidor (Electron): servidor dedicado con un panel para encenderlo, apagarlo y configurarlo.
 // - El servidor del juego (rust/cocora-server) corre en su propio proceso y manda su estado al panel cada segundo, sin abrir
 //   nada en la red (serverProcess.js): jugadores conectados, fase, memoria.
-// - El panel (server/admin/, el mismo de la administración web /admin) configura puerto, acceso (red local e Internet o solo este equipo), dirección pública
+// - El panel (panel/, el mismo de la administración web /admin) configura puerto, acceso (red local e Internet o solo este equipo), dirección pública
 //   (WAN, DDNS o la URL de un proxy/túnel), proxy inverso y registro; muestra las direcciones para dar a los jugadores.
 // - Los jugadores entran con el cliente (desktop/client) o con el navegador en http://IP:puerto.
 
@@ -302,8 +302,8 @@ function createWindow() {
   win.on('closed', () => {
     win = null;
   });
-  // Mismo panel que la administración web (/admin): server/admin/
-  win.loadFile(path.join(ROOT, 'server', 'admin', 'index.html'));
+  // Mismo panel que la administración web (/admin): panel/
+  win.loadFile(path.join(ROOT, 'panel', 'index.html'));
 }
 
 app.on('second-instance', () => {

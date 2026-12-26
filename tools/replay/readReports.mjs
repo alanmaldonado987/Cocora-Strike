@@ -1,5 +1,5 @@
 // tools/replay/readReports.mjs
-// Lee lo que dejan los jugadores en el registro (server/clientErrors.js lo escribe): las líneas MEDIDA, que arma
+// Lee lo que dejan los jugadores en el registro (lo escribe rust/cocora-server/src/registro.rs): las líneas MEDIDA, que arma
 // client/js/net/wasmReport.js, y los avisos de client/js/core/errorLog.js. Decide tres criterios de la tabla de la fase 1
 // (docs/MIGRACION_RUST.md): Predicción, Correcciones y FPS. Ante la duda no aprueba: un campo que falta nunca vale 0, una
 // pestaña que se cayó no dejó su MEDIDA, y con el registro lleno o una línea ilegible no pasa nada.
@@ -16,8 +16,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { MAX_FILE_BYTES } from '../../server/clientErrors.js';
 
+/** Cuando el registro pasa de esto, el servidor no escribe más en él (rust/cocora-server/src/registro.rs). */
+export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 /** Parte de los pasos que se admite que dé JS. */
 const MAX_FALLBACK_SHARE = 0.001;
 /** Correcciones por minuto que `wasm` puede pasar de `sombra`, en promedio de los mapas. */

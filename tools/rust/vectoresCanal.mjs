@@ -5,14 +5,13 @@
 //   node tools/rust/vectoresCanal.mjs
 //
 // Cada línea es `["entrada", paquete en hexadecimal, {number, matchId, ack, input}]`, con `input` como llega por Socket.IO,
-// o `["cuerpo", world_tick en hexadecimal]`, de una partida del Valle con su recorrido de siempre.
+// o `["cuerpo", world_tick en hexadecimal]`, de la partida del Valle de test/helpers/ticksCongelados.mjs.
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { MAX_STEPS, TABLE_KEYS, writeInputPacket } from '../../client/js/net/channelPackets.js';
 import { createRNG } from '../../shared/math.js';
+import { frozenTicks } from '../../test/helpers/ticksCongelados.mjs';
 
 const DATOS = fileURLToPath(new URL('../../rust/cocora-server/tests/data/', import.meta.url));
 const SEMILLA = 7;
@@ -50,19 +49,6 @@ export function statePacket({ matchId, echo, heldMs, ticks }) {
   return new Uint8Array(Buffer.concat([cabeza, ...partes])).buffer;
 }
 
-/** Los world_tick de una partida guionizada, como los manda Node. */
-export async function matchTicks(cuantos, mapId = 'cocora') {
-  const { recordScriptedMatch } = await import('../../test/helpers/scriptedMatch.mjs');
-  const dir = mkdtempSync(path.join(tmpdir(), 'cocora-canal-'));
-  const ticks = [];
-  try {
-    await recordScriptedMatch(dir, { mapId, ticks: cuantos + 60, onEmit: (_tick, _a, ev, data) => { if (ev === 'world_tick') ticks.push(data); } });
-  } finally {
-    rmSync(dir, { recursive: true, force: true }); // (la carpeta recién creada aquí)
-  }
-  return ticks.slice(0, cuantos);
-}
-
 /** Paquetes de entrada con los valores raros que un cliente de verdad puede mandar. */
 export function inputPackets(cuantos, semilla = SEMILLA) {
   const rng = createRNG(semilla);
@@ -79,7 +65,7 @@ export function inputPackets(cuantos, semilla = SEMILLA) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const lineas = inputPackets(ENTRADAS).map((p) => JSON.stringify(['entrada', Buffer.from(writeInputPacket(p)).toString('hex'), p]));
-  for (const msg of await matchTicks(CUERPOS)) lineas.push(JSON.stringify(['cuerpo', bodyOf(msg).toString('hex')]));
+  for (const msg of frozenTicks().slice(0, CUERPOS)) lineas.push(JSON.stringify(['cuerpo', bodyOf(msg).toString('hex')]));
   mkdirSync(DATOS, { recursive: true });
   const texto = lineas.join('\n') + '\n';
   writeFileSync(`${DATOS}canal.jsonl`, texto);

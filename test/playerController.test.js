@@ -9,7 +9,6 @@ import {
   createPlayerKinematicState,
   stepPlayer
 } from '../shared/mapData.js';
-import { GameRoom } from '../server/gameRoom.js';
 
 const map = generateCocoraMap(DEFAULT_MAP_SEED);
 
@@ -105,67 +104,6 @@ test('stepPlayer: conserva el impulso horizontal al saltar y limita la aceleraci
   });
   stepPlayer(airFromRest, { moveX: 1, moveZ: 0, yaw: 0, pitch: 0, buttons: 0 }, SIM_DT, map);
   assert.ok(Math.abs(airFromRest.vx - MOVEMENT_CONFIG.airAccel * SIM_DT) < 0.02);
-});
-
-test('stepPlayer: cliente y servidor convergen con 0.000m de desincronización bajo secuencia idéntica', () => {
-  const io = { emit() {}, to() { return io; } };
-  const room = new GameRoom(io);
-  clearInterval(room.tickInterval);
-  room.phase = 'playing';
-
-  const serverPlayer = room.createFreshParticipant('p1', 'LocalTest');
-  Object.assign(serverPlayer, {
-    alive: true,
-    state: 'ground',
-    x: PLAZA_X,
-    y: PLAZA_Y,
-    z: PLAZA_Z,
-    onGround: true,
-    airPeakY: PLAZA_Y,
-    fallPeakY: PLAZA_Y
-  });
-  room.players.set('p1', serverPlayer);
-
-  const clientState = createPlayerKinematicState({
-    x: PLAZA_X,
-    y: PLAZA_Y,
-    z: PLAZA_Z,
-    onGround: true,
-    airPeakY: PLAZA_Y,
-    state: 'ground'
-  });
-
-  const batch = [];
-  for (let seq = 1; seq <= 45; seq++) {
-    const buttons =
-      seq === 18
-        ? PLAYER_INPUT_BUTTONS.SPRINT | PLAYER_INPUT_BUTTONS.JUMP
-        : seq < 32
-        ? PLAYER_INPUT_BUTTONS.SPRINT
-        : 0;
-    const cmd = {
-      seq,
-      moveX: Math.cos(seq * 0.06),
-      moveZ: Math.sin(seq * 0.06),
-      yaw: seq * 0.04,
-      pitch: -0.1,
-      buttons
-    };
-    stepPlayer(clientState, cmd, SIM_DT, room.map);
-    batch.push(cmd);
-    if (batch.length === 3) {
-      room.handlePlayerInput('p1', { yaw: cmd.yaw, pitch: cmd.pitch, steps: batch.splice(0, batch.length) });
-      // El servidor encola los pasos y los consume en el tick (3 por tick de 50 ms)
-      room.runQueuedInputSteps(serverPlayer);
-    }
-  }
-
-  const desync = Math.hypot(
-    clientState.x - serverPlayer.x,
-    clientState.y - serverPlayer.y,
-    clientState.z - serverPlayer.z
-  );
-  assert.ok(desync < 1e-6, `desincronización cliente-servidor debe ser 0, actual=${desync}`);
 });
 
 test('stepPlayer: caída libre planea hacia donde mira la cámara y alterna entre planeo horizontal y picada vertical según pitch', () => {

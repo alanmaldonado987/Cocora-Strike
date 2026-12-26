@@ -7,10 +7,10 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Registro de errores del juego (server/clientErrors.js)
+# Registro de errores del juego (rust/cocora-server/src/registro.rs)
 logs/
 
-# Partidas grabadas con COCORA_GRABAR=1 (server/recording)
+# Partidas grabadas con COCORA_GRABAR=1 (npm run repetir)
 recordings/
 
 # Playwright
@@ -36,7 +36,7 @@ dist/
 
 # Escenas grandes de la paridad de Rapier (se regeneran con tools/rust/escenaRapier.mjs)
 rust/cocora-rapier-paridad/escenas/
-# Lo mismo para la de Recast (tools/rust/escenaRecast.mjs)
+# Las que se sacaron de Recast para comparar con el WASM
 rust/cocora-recast-paridad/escenas/
 # Módulo WASM del núcleo de Rust (npm run wasm)
 shared/wasm/

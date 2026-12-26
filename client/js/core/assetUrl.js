@@ -1,5 +1,5 @@
 // client/js/core/assetUrl.js
-// Direcciones con versión de los recursos (server/staticFiles.js): la página trae window.__assetBase ('/v/<versión>') y el
+// Direcciones con versión de los recursos (rust/cocora-server/src/archivos.rs): la página trae window.__assetBase ('/v/<versión>') y el
 // navegador guarda un año lo que se pide bajo ella, sin volver a preguntar. Sin ella (pruebas, otro servidor) quedan igual.
 
 /**

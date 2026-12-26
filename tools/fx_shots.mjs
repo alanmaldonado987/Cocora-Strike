@@ -5,9 +5,9 @@
 // Uso: node tools/fx_shots.mjs <carpeta> [tipo:radio,...]   p. ej. node tools/fx_shots.mjs fx frag:5,frag:8,fire:4
 // Tipos: frag, fire, mine (explosiones), area_fire, area_smoke, area_green (áreas), rocket:0 (estela). TIMES=0.5,2 cambia los momentos.
 import { chromium } from 'playwright';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { startGameServer } from './lib/gameServer.mjs';
 
 const out = process.argv[2] || 'fx_shots';
 const cases = (process.argv[3] || 'frag:5,frag:8,fire:4,mine:6').split(',').map((s) => s.split(':'));
@@ -17,7 +17,7 @@ fs.mkdirSync(out, { recursive: true });
 const health = async () => { try { return (await fetch(`http://localhost:${PORT}/health`)).ok; } catch { return false; } };
 let server = null;
 if (!(await health())) {
-  server = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(PORT) }, stdio: 'ignore' });
+  server = startGameServer({ port: PORT });
   for (let i = 0; i < 80 && !(await health()); i++) await new Promise((r) => setTimeout(r, 250));
 }
 const html = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), 'fx_preview.html'), 'utf8');

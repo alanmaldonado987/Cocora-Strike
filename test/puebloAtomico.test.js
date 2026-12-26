@@ -9,8 +9,6 @@ import { resolveSlidingHorizontal } from '../shared/physics/collision.js';
 import { stepGrenade } from '../shared/grenade.js';
 import { placeBoxes } from '../shared/map/scenarios/scenarioBase.js';
 import { PUEBLO_ATOMICO_MODELS } from '../shared/map/scenarios/puebloAtomico.data.js';
-import { propBoxes } from '../shared/map/scenarios/puebloProps.js';
-import { teamSpawnSlots } from '../server/room/teams.js';
 
 const pueblo = generateMap(7, 'pueblo_atomico');
 const inBounds = (b, x, z, m = 0) => x >= b.minX + m && x <= b.maxX - m && z >= b.minZ + m && z <= b.maxZ - m;
@@ -101,35 +99,6 @@ test('puebloAtomico: arena de desierto, calles de concreto y pasto solo en los j
   assert.equal(s(-36, -8), SURFACE.GRASS_VALLEY, 'jardín de una casa');
   for (const [x, z] of [[0, 66], [0, -66], [-75, 0], [75, 60], [-48, 41], [100, 0], [0, -115]]) {
     assert.equal(s(x, z), SURFACE.RIVER_SAND, `arena en ${x},${z}`);
-  }
-});
-
-/** Cajas que estorban a alguien de pie en (x, z). */
-const blocking = (x, z, r) => pueblo.colliders.queryNear(x, z, r).filter((c) =>
-  c.tag !== 'bounds' && c.maxY > PUEBLO_GROUND_Y + 0.35 && c.minY < PUEBLO_GROUND_Y + 2 &&
-  Math.hypot(Math.max(c.minX - x, 0, x - c.maxX), Math.max(c.minZ - z, 0, z - c.maxZ)) < r);
-
-test('puebloAtomico: los objetos nuevos no tapan salidas, filas de equipos ni botín, y van donde deben', () => {
-  const kinds = (k) => pueblo.scenarioProps.filter((p) => p.kind === k);
-  const patios = pueblo.scenarioPieces.filter((p) => p.model === 'fence-2x3');
-  assert.equal(patios.length, 6);
-  for (const y of patios) {
-    const near = pueblo.scenarioProps.filter((p) => ['picnic', 'crates'].includes(p.kind) && Math.hypot(p.x - y.x, p.z - y.z) < 6);
-    assert.equal(near.length, 1, `patio ${y.x},${y.z}`);
-  }
-  assert.equal(kinds('tower').length, 4);
-  for (const t of kinds('tower')) assert.ok(Math.abs(t.x) > PUEBLO_HALF && Math.abs(t.z) > PUEBLO_HALF, 'las torres, por fuera de la reja');
-  assert.ok(kinds('bus')[0].z < -52 && kinds('sedan')[0].z > 52, 'un vehículo por lado');
-  for (const p of pueblo.spawnPoints) assert.equal(blocking(p.x, p.z, 0.7).length, 0, `salida ${p.x},${p.z}`);
-  const { A, B } = pueblo.teamBases;
-  for (const [base, enemy] of [[A, B], [B, A]]) {
-    for (const s of teamSpawnSlots(base, enemy, 12)) assert.equal(blocking(s.x, s.z, 0.5).length, 0, `puesto ${s.x},${s.z}`);
-  }
-  const boxes = pueblo.scenarioProps.flatMap((p) => propBoxes(p));
-  for (let seed = 1; seed < 60; seed++) {
-    for (const l of generateMap(seed, 'pueblo_atomico').lootSpawns) {
-      assert.ok(!boxes.some(([x0, , z0, x1, , z1]) => l.x > x0 && l.x < x1 && l.z > z0 && l.z < z1), `botín dentro de un objeto en ${l.x},${l.z}`);
-    }
   }
 });
 

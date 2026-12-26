@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { findServerExe, lineReader, startServerProcess } from '../desktop/server/serverProcess.js';
 import { connect, serverBinary } from '../tools/rust/pruebaSocket.mjs';
-import { replayRecording } from '../tools/replay/replayMatch.mjs';
+import { replayInRust } from '../tools/rust/repetirGrabacion.mjs';
 import { startAutoMatch } from './helpers/jugadorAutomatico.mjs';
 import { freePort, wait, withGameFolder, withServer } from './helpers/servidorRust.mjs';
 
@@ -98,8 +98,8 @@ describe('servidor de Rust para el programa de escritorio', { skip: serverBinary
       assert.ok(lines.some((l) => l.includes('[grabación] guardada:')), lines.join('\n'));
       assert.ok(lines.every((l) => !l.includes('@estado')));
       const [file] = await readdir(dir);
-      const r = await replayRecording(path.join(dir, file));
-      assert.deepEqual([r.truncated, r.firstDivergence, r.inputErrors + r.tickErrors], [false, null, 0]);
+      const { same, truncated, output } = await replayInRust(path.join(dir, file));
+      assert.deepEqual([same, truncated], [true, false], output);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

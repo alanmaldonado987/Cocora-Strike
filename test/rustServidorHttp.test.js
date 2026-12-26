@@ -1,6 +1,6 @@
 // test/rustServidorHttp.test.js
-// Lo que el servidor de Rust da por HTTP: los archivos del juego en las mismas direcciones que server/index.js, nada fuera de
-// sus carpetas (los casos de test/staticFiles.test.js), /health, la semilla que viene y los errores de los navegadores.
+// Lo que el servidor de Rust da por HTTP: los archivos del juego en las mismas direcciones que el de Node, nada fuera de
+// sus carpetas, /health, la semilla que viene y los errores de los navegadores.
 // Fases 2e y 3g de docs/MIGRACION_RUST.md. Sin el binario (cargo build --release -p cocora-server --manifest-path rust/Cargo.toml)
 // se salta.
 import { describe, test } from 'node:test';
@@ -11,8 +11,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
-import { computeBuildId } from '../server/buildId.js';
-import { serverBinary, startNodeServer } from '../tools/rust/pruebaSocket.mjs';
+import { serverBinary } from '../tools/rust/pruebaSocket.mjs';
 import { wait, withServer } from './helpers/servidorRust.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -34,7 +33,7 @@ function request(server, url, { method = 'GET', headers = {}, body, from } = {})
   });
 }
 
-/** De cada carpeta que monta server/index.js, un archivo: [dirección, archivo, tipo]. */
+/** De cada carpeta que se sirve, un archivo: [dirección, archivo, tipo]. */
 const JS = 'text/javascript; charset=utf-8';
 const FILES = [
   ['/client/index.html', 'client/index.html', 'text/html; charset=utf-8'],
@@ -50,6 +49,25 @@ const FILES = [
 
 /** Un import escrito a trozos: test/importGraph.test.js revisa los de verdad, también en las pruebas. */
 const imp = (names, from) => `import ${names}'${from}';\n`;
+
+/** La versión y la página que daba Node con el juego de mentira de withSite, con /v/VERSION en las direcciones. */
+const NODE_BUILD_ID = '368c09e323be';
+const NODE_FOLDERS = [
+  '/vendor/robust-predicates/', '/vendor/three-mesh-bvh/', '/vendor/postprocessing/', '/vendor/three-addons/', '/vendor/three.quarks/',
+  '/vendor/quarks.core/', '/vendor/delaunator/', '/vendor/animouse/', '/vendor/ferrsign/', '/vendor/rapier/', '/vendor/three/', '/Modelos%203D/',
+  '/shared/'
+];
+const NODE_PAGE = '<link rel="stylesheet" href="/v/VERSION/client/style.css" /><script>window.__assetBase="/v/VERSION"</script>\n' +
+  `  <script type="importmap">${JSON.stringify({
+    imports: {
+      lib: '/v/VERSION/vendor/three/lib.js',
+      'mas/': '/v/VERSION/vendor/three/',
+      ...Object.fromEntries(NODE_FOLDERS.map((url) => [url, `/v/VERSION${url}`])),
+      '/js/': '/v/VERSION/client/js/'
+    }
+  })}</script>\n  ` +
+  ['client/js/a.js', 'client/js/deep/c.js', 'client/js/main.js', 'shared/b.js', 'vendor/three/d.js', 'vendor/three/lib.js'].map((f) => `<link rel="modulepreload" href="/v/VERSION/${f}">`).join('') +
+  '<script type="module" src="/v/VERSION/client/js/main.js"></script>';
 
 /** Un juego de mentira, con archivos de hace un minuto. put(archivo, texto, hace): cambiar uno. */
 async function withSite(run) {
@@ -106,23 +124,26 @@ describe('HTTP del servidor de Rust', { skip: serverBinary() ? false : 'falta co
     });
   });
 
-  test('la página es la misma que arma Node, con todo en direcciones con versión', async () => {
-    const node = await startNodeServer({ env: { ADMIN_PASSWORD: '' } });
-    try {
-      const plain = (html) => String(html).replaceAll(/\/v\/[\w-]{12}/g, '/v/VERSION');
-      const expected = await request(node, '/');
-      await withServer([], async ({ server }) => {
-        for (const url of ['/', '/index.html']) {
-          const r = await request(server, url);
-          assert.deepEqual([r.status, r.h['cache-control'], r.h['content-type']], [200, 'no-cache', expected.h['content-type']]);
-          assert.equal(plain(r.body), plain(expected.body));
-          assert.equal((await request(server, url, { headers: { 'if-none-match': r.h.etag } })).status, 304);
-        }
-        assert.ok(plain(expected.body).split('modulepreload').length > 200);
-      });
-    } finally {
-      node.stop();
-    }
+  test('la página y la versión son las que armaba Node, con todo en direcciones con versión', async () => {
+    const plain = (html) => String(html).replaceAll(/\/v\/[\w-]{12}/g, '/v/VERSION');
+    await withSite(async ({ get }) => {
+      for (const url of ['/', '/index.html']) {
+        const r = await get(url);
+        assert.deepEqual([r.status, r.h['cache-control'], r.h['content-type']], [200, 'no-cache', 'text/html; charset=utf-8']);
+        assert.equal(plain(r.body), NODE_PAGE);
+        assert.equal((await get(url, { 'if-none-match': r.h.etag })).status, 304);
+      }
+      assert.equal(JSON.parse(String((await get('/health')).body)).buildId, NODE_BUILD_ID);
+    });
+  });
+
+  test('la página del juego pide por adelantado sus módulos, y todos están', async () => {
+    await withServer([], async ({ server }) => {
+      const html = String((await request(server, '/')).body);
+      const modules = [...html.matchAll(/modulepreload" href="([^"]+)"/g)].map((m) => m[1]);
+      assert.ok(modules.length > 200, `${modules.length} módulos`);
+      for (const url of modules) assert.equal((await request(server, url, { method: 'HEAD' })).status, 200, url);
+    });
   });
 
   test('con la versión de ahora vale un año; con otra, o si cambió después, se sirve sin guardarlo', async () => {
@@ -239,7 +260,7 @@ describe('HTTP del servidor de Rust', { skip: serverBinary() ? false : 'falta co
     await withServer([], async ({ server, client, health }) => {
       const { status, phase, players, botDifficulty, lanUrls, publicUrl, buildId } = await health();
       assert.deepEqual({ status, phase, players, botDifficulty, lanUrls, publicUrl }, { status: 'ok', phase: 'lobby', players: 0, botDifficulty: 'easy', lanUrls: [], publicUrl: null });
-      assert.equal(buildId, computeBuildId(ROOT), 'la misma versión que da Node: la página no se recarga sola');
+      assert.match(buildId, /^[0-9a-f]{12}$/);
       const s = await client();
       if (!s.log.some((e) => e.ev === 'lobby_state')) await s.next('lobby_state');
       assert.equal(s.all('network_info')[0].buildId, buildId);

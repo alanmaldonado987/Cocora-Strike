@@ -11,10 +11,10 @@ La regla es usar primero lo que ya está. Una librería nueva hay que servirla a
 
 | Necesidad | Librería | Dónde |
 |---|---|---|
-| Servidor HTTP y archivos estáticos | `express` | `server/index.js`, `server/staticFiles.js` |
-| Red en tiempo real | `socket.io` (y `bufferutil` opcional) | `server/connections.js`, `client/js/net/socketTransport.js` |
+| Servidor HTTP y archivos estáticos | `axum` y `tokio` (crates) | `rust/cocora-server/src/{web,archivos}.rs`. `express` queda solo para `tools/capture_splash.mjs` |
+| Red en tiempo real | `socketioxide` (crate) en el servidor; el paquete `socket.io` trae el cliente del navegador y el de las pruebas | `rust/cocora-server/src/red.rs`, `client/js/net/socketTransport.js` |
 | Física y rayos deterministas | `@dimforge/rapier3d-deterministic-compat`, versión **fija** | `shared/physics/` |
-| Navegación de bots | `@recast-navigation/core`, `@recast-navigation/generators` | `server/nav/` |
+| Navegación de bots | Recast y Detour en C++, copiados en el repositorio | `rust/cocora-bots/recast/` |
 | Dibujo 3D | `three` (incluye `three/webgpu`, `three/tsl` y `three/examples/jsm`) | `client/js/` |
 | Rayos rápidos sobre mallas | `three-mesh-bvh` | cliente |
 | Partículas y explosiones | `three.quarks` | `client/js/world/quarksExplosions.js` |
@@ -36,8 +36,9 @@ Pasa estas preguntas, en orden:
 2. **¿Vale la pena?** Si son menos de unas 50 líneas claras y probables, escríbelas tú. Si es un problema difícil y conocido (parsers, formatos, criptografía, compresión, navegación, física), usa una librería consolidada: no lo reinventes.
 3. **¿Es consolidada?** Que esté mantenida (con versiones del último año), que sea muy usada, con licencia MIT, BSD, Apache o ISC, sin dependencias pesadas, y que tenga ESM.
 4. **¿Dónde corre?**
-   - En `server/` o `tools/`: basta instalarla.
-   - En `client/`: no hay empaquetador. Hay que servirla con un `vendor(...)` en `server/index.js` y agregarla al import map de `client/index.html`. Debe traer una versión ESM lista para el navegador.
+   - En `tools/` o `test/`: basta instalarla con `-D`.
+   - En el servidor: es una crate, en el `Cargo.toml` de la que la usa.
+   - En `client/`: no hay empaquetador. Hay que servirla desde `rust/cocora-server/src/archivos.rs` (y en `extraResources` de `electron-builder.servidor.json`) y agregarla al import map de `client/index.html`. Debe traer una versión ESM lista para el navegador.
    - En `shared/`: corre en los dos lados y debe ser **determinista**, sin `Math.random`, sin trigonometría nativa y sin depender del motor. Casi siempre la respuesta es no; si es sí, pide revisión.
 5. **¿Afecta a Electron?** Revisa `electron-builder.*.json` si el paquete tiene binarios nativos.
 

@@ -1,4 +1,4 @@
-//! Las direcciones de este equipo para dar a los demás (`server/lanAddresses.js`): primero las de los adaptadores reales y
+//! Las direcciones de este equipo para dar a los demás (`desktop/common/lanAddresses.js`): primero las de los adaptadores reales y
 //! al final las de los virtuales, que no sirven a otros equipos de la red. También, a qué direcciones se deja entrar al panel.
 
 use if_addrs::{get_if_addrs, IfOperStatus, Interface};

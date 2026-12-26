@@ -7,28 +7,6 @@ import assert from 'node:assert/strict';
 import { WEAPONS } from '../shared/config.js';
 import { planReload, RELOAD_SPECS, MAG_RELOAD_PHASES } from '../shared/reloadPlan.js';
 import { sampleReloadMotion, createReloadSample } from '../client/js/player/reloadMotion.js';
-import { GameRoom } from '../server/gameRoom.js';
-
-function makeRoom() {
-  const events = [];
-  const io = { emit() {}, to: () => ({ emit() {} }) };
-  const room = new GameRoom(io);
-  room.addHumanPlayer({ id: 'p1', emit(ev, payload) { events.push({ ev, payload }); } }, 'Tester');
-  room.startGame({ autoFillBots: false, botCount: 0 });
-  clearInterval(room.tickInterval);
-  const p = room.players.get('p1');
-  p.state = 'ground';
-  p.onGround = true;
-  room.io = { emit() {}, to: () => ({ emit: (ev, payload) => events.push({ ev, payload }) }) };
-  return { room, p, events };
-}
-
-function arm(p, id, mag, reserve = 90) {
-  p.weapons[id].unlocked = true;
-  p.weapons[id].mag = mag;
-  p.equipped = id;
-  p.reserveAmmo = reserve;
-}
 
 test('plan: táctica si queda bala en la recámara, en vacío más larga; la munición entra con el cargador', () => {
   for (const [id, spec] of Object.entries(RELOAD_SPECS)) {
@@ -77,43 +55,4 @@ test('coreografía: la táctica no toca la manija y la vacía sí (mano en el ce
   const sg = planReload('shotgun', 4, 2);
   const hEnd = sampleReloadMotion('shotgun', (sg.endFrac + 1) / 2, fg, muzzle, createReloadSample(), sg).hand;
   assert.ok(hEnd.z > fg.z - 0.12, 'no bombea con cartucho en la recámara');
-});
-
-test('servidor: la munición entra al meter el cargador y se conserva si la recarga se corta después', () => {
-  const { room, p, events } = makeRoom();
-  arm(p, 'assault_rifle', 0, 60);
-  room.startReloadForPlayer(p);
-  assert.equal(p.reloadKind, 'empty');
-  const t0 = p.reloadingUntil - planReload('assault_rifle', 0, 30).durationMs;
-  const magInAt = t0 + MAG_RELOAD_PHASES.empty.magIn * (p.reloadingUntil - t0);
-  room.advanceReload(p, magInAt - 5);
-  assert.equal(p.weapons.assault_rifle.mag, 0, 'antes del cargador, nada');
-  room.advanceReload(p, magInAt + 5);
-  assert.equal(p.weapons.assault_rifle.mag, 30, 'con el cargador dentro, munición');
-  assert.equal(p.reserveAmmo, 30);
-  assert.ok(events.some((e) => e.ev === 'ammo_update'), 'el jugador ve la munición nueva');
-  assert.ok(p.reloadingUntil > 0, 'la recarga sigue (soltar el cerrojo)');
-  // Cambiar de arma ahora no la quita
-  room.handleSwitchWeapon('p1', 'pistol');
-  assert.equal(p.weapons.assault_rifle.mag, 30);
-});
-
-test('servidor: la escopeta mete cartuchos uno a uno y disparar la interrumpe si ya hay alguno dentro', () => {
-  const { room, p } = makeRoom();
-  arm(p, 'shotgun', 0, 20);
-  room.startReloadForPlayer(p);
-  const plan = planReload('shotgun', 0, 6);
-  const t0 = p.reloadingUntil - plan.durationMs;
-  // Sin cartuchos dentro, disparar no corta la recarga
-  assert.equal(room.interruptShellReload(p, 'shotgun', t0 + 10), false);
-  // Tras el segundo cartucho
-  const now = t0 + plan.inserts[1].at * plan.durationMs + 5;
-  assert.equal(room.interruptShellReload(p, 'shotgun', now), true);
-  assert.equal(p.weapons.shotgun.mag, 2);
-  assert.equal(p.reserveAmmo, 18);
-  assert.equal(p.reloadingUntil, 0);
-  // Un fusil no se interrumpe disparando
-  arm(p, 'rifle', 3, 60);
-  room.startReloadForPlayer(p);
-  assert.equal(room.interruptShellReload(p, 'rifle', Date.now() + 10), false);
 });

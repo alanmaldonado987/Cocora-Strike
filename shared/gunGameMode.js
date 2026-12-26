@@ -4,7 +4,7 @@
 // primera y cada baja sube a la siguiente. El último nivel es el machete (el cuchillo del juego): quien hace una baja
 // con él gana. Se reaparece a los RESPAWN_DELAY_MS de morir y, si se acaba el tiempo, gana quien vaya más adelante.
 // Configuración que elige el anfitrión, su validación y reglas puras que comparten servidor
-// (server/room/gunGame.js), cliente y pruebas.
+// (rust/cocora-sala/src/carrera.rs), cliente y pruebas.
 // @ts-check
 
 import { BOT_DIFFICULTIES } from './config.js';

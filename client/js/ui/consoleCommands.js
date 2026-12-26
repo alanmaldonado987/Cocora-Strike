@@ -74,7 +74,7 @@ export const FX_WORDS = Object.freeze(['explosion', 'humo', 'fuego', 'aturdidora
 /** Minúsculas y sin tildes (el servidor solo acepta [a-z0-9_:.-]). */
 export const plainWord = (w) => String(w ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ñ/g, 'n');
 
-/** Bots como mucho en Battle Royale (server/validation.js recorta igual). */
+/** Bots como mucho en Battle Royale (rust/cocora-server/src/limpieza.rs recorta igual). */
 export const MAX_CONSOLE_BOTS = 8;
 
 /**

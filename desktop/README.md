@@ -33,8 +33,8 @@ Detrás de nginx/Caddy/Cloudflare Tunnel: `TRUST_PROXY=1`, `HOST=127.0.0.1` si e
 
 ## Archivos
 
-- `server/admin/`: panel (HTML, CSS y JS) compartido por la app de escritorio y la web. `web.js` lo conecta a la API
-  de `server/adminWeb.js`; en la app de escritorio lo conecta el preload por IPC.
+- `panel/`: panel (HTML, CSS y JS) compartido por la app de escritorio y la web. `web.js` lo conecta a la API
+  de `rust/cocora-server/src/admin.rs`; en la app de escritorio lo conecta el preload por IPC.
 - `desktop/server/`: proceso principal del servidor de escritorio y `serverProcess.js`, que
   corre `cocora-server` con `--panel`: recibe su estado cada segundo por la salida estándar y, al cerrarle la entrada, guarda la
   grabación y se cierra. Si el programa se cae, el servidor se cierra solo.

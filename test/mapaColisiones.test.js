@@ -3,33 +3,12 @@
 // cuevas con yaw, cajas orientadas de props, nivelado de terreno, botín (tipo preferido y línea de visión) y tormenta.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  DEFAULT_MAP_SEED,
-  STORM_PHASES,
-  STORM_STATE,
-  SpatialExclusionGrid,
-  SpatialCollisionIndex,
-  SIM_DT,
-  WATER_LEVEL,
-  createPlayerKinematicState,
-  createRNG,
-  generateCocoraMap,
-  stepPlayer
-} from '../shared/mapData.js';
+import { DEFAULT_MAP_SEED, SpatialExclusionGrid, SpatialCollisionIndex, SIM_DT, WATER_LEVEL, createPlayerKinematicState, generateCocoraMap, stepPlayer } from '../shared/mapData.js';
 import { addOrientedBox } from '../shared/map/orientedBox.js';
-import { findFincaWall } from './helpers/mapSpots.js';
 import { BRIDGE_CROSSINGS } from '../shared/map/bridges.js';
 import { getWaterChannelAt } from '../shared/math.js';
-import { GameRoom } from '../server/gameRoom.js';
 
 const map = generateCocoraMap(DEFAULT_MAP_SEED);
-
-function createRoom() {
-  const io = { emit() {}, to() { return io; } };
-  const room = new GameRoom(io);
-  clearInterval(room.tickInterval);
-  return room;
-}
 
 test('SpatialExclusionGrid: un registro grande (puente) se encuentra desde cualquier punto de su radio', () => {
   const grid = new SpatialExclusionGrid(8);
@@ -150,104 +129,4 @@ test('terreno: el suelo de cada finca queda a la cota de su plataforma (ninguna 
     const y = map.getTerrainHeightAt(h.x, h.z);
     assert.ok(Math.abs(y - h.y) < 0.3, `finca ${h.id} (${h.key}): terreno ${y} frente a plataforma ${h.y}`);
   }
-});
-
-test('botín: un regalo en un punto con tipo preferido trae ese tipo (y los regalos traen de 2 a 4 objetos)', () => {
-  const room = createRoom();
-  room.spawnInitialLoot(createRNG(1234));
-  const gifts = [...room.loot.values()];
-  assert.ok(gifts.length > 40 && gifts.every((g) => g.type === 'gift' && !g.opened), 'todo el botín va en regalos');
-  assert.ok(gifts.every((g) => g.contents.length >= 1 && g.contents.length <= 4));
-  const preferred = room.map.lootSpawns.filter((sp) => sp.preferredType);
-  assert.ok(preferred.length > 5);
-  let filled = 0;
-  for (const sp of preferred) {
-    const g = gifts.find((i) => Math.abs(i.x - sp.x) < 0.01 && Math.abs(i.z - sp.z) < 0.01 && Math.abs(i.y - sp.y) < 0.01);
-    if (!g) continue; // cada partida deja vacía una parte de los puntos fijos (o el regalo quedó en otro objeto)
-    filled++;
-    assert.equal(g.contents[0].type, sp.preferredType, `punto (${sp.x.toFixed(1)}, ${sp.z.toFixed(1)})`);
-  }
-  assert.ok(filled > 0, 'algún punto preferido recibe un regalo');
-});
-
-test('botín: no se recoge a mano a través de paredes y LOOT_PICKED no filtra el inventario a los demás', () => {
-  const room = createRoom();
-  const sent = [];
-  room.io = { emit() {}, to(id) { return { emit: (ev, data) => sent.push({ id, ev, data }) }; } };
-  const a = room.createFreshParticipant('A', 'A');
-  const b = room.createFreshParticipant('B', 'B');
-  room.players.set('A', a);
-  room.players.set('B', b);
-
-  // Un muro de una finca: jugador a un lado y botín al otro, a menos de 3.6 m
-  const wall = findFincaWall(map, 'z');
-  assert.ok(wall, 'hay un muro de finca');
-  const wx = (wall.minX + wall.maxX) / 2;
-  const wz = (wall.minZ + wall.maxZ) / 2;
-  // Suelo a cada lado del muro: la losa de la finca (si la hay) o el terreno
-  const floorAt = (z) => {
-    let y = map.getFloorBelowY(wx, wall.minY + 0.6, z);
-    for (const c of map.colliders.queryNear(wx, z, 0.5)) {
-      if (c.tag === 'house_chunk' && c.maxY - c.minY <= 0.95 && c.maxY <= wall.minY + 1.0 && c.minX <= wx && c.maxX >= wx && c.minZ <= z && c.maxZ >= z) y = Math.max(y, c.maxY);
-    }
-    return y;
-  };
-  // Del lado del muro donde el botín a 2,4 m se ve (afuera o adentro, según la finca)
-  let side = 0;
-  let front = null;
-  for (const s of [-1, 1]) {
-    Object.assign(a, { alive: true, state: 'ground', x: wx, z: wz + s * 1.4, y: floorAt(wz + s * 1.4), onGround: true });
-    const f = { id: 'loot_y', type: 'ammo', x: wx, z: wz + s * 2.4, y: floorAt(wz + s * 2.4) };
-    if (room.canPlayerReachLoot(a, f, true)) {
-      side = s;
-      front = f;
-      break;
-    }
-  }
-  assert.ok(side, 'del mismo lado sí');
-  Object.assign(a, { z: wz + side * 1.4, y: floorAt(wz + side * 1.4) });
-  const behind = { id: 'loot_x', type: 'ammo', x: wx, z: wz - side * 1.4, y: a.y };
-  assert.equal(room.canPlayerReachLoot(a, behind, true), false, 'a través de la pared no');
-  assert.equal(room.canPlayerReachLoot(a, front, true), true, 'del mismo lado sí');
-
-  room.loot.set('loot_y', front);
-  assert.equal(room.applyLootToPlayer(a, front), true);
-  const toA = sent.find((m) => m.id === 'A' && m.ev === 'loot_picked');
-  const toB = sent.find((m) => m.id === 'B' && m.ev === 'loot_picked');
-  assert.ok(toA && toB);
-  assert.equal(toA.data.reserveAmmo, a.reserveAmmo);
-  assert.equal(toB.data.lootId, 'loot_y');
-  assert.equal(toB.data.playerId, 'A');
-  for (const k of ['weapons', 'reserveAmmo', 'medkits', 'bandages', 'hp', 'throwables', 'weaponSkins', 'equipped']) {
-    assert.equal(k in toB.data, false, `no debe filtrar ${k}`);
-  }
-});
-
-test('tormenta: cada fase mueve el centro (determinista con la semilla) y el nuevo círculo cabe en el anterior', () => {
-  const run = (seed) => {
-    const room = createRoom();
-    room.practice = false;
-    room.storm = room.createInitialStorm(createRNG(seed));
-    const circles = [];
-    let last = null;
-    for (let i = 0; i < 20000 && room.storm.state !== STORM_STATE.CLOSED; i++) {
-      const before = room.storm.state;
-      const startC = { x: room.storm.centerX, z: room.storm.centerZ, r: room.storm.radius };
-      room.updateStorm(0.1);
-      if (before === STORM_STATE.WAITING && room.storm.state === STORM_STATE.SHRINKING) last = startC;
-      // En cualquier instante de la contracción el círculo actual queda dentro del de inicio de fase
-      if (last && room.storm.state === STORM_STATE.SHRINKING) {
-        const d = Math.hypot(room.storm.centerX - last.x, room.storm.centerZ - last.z);
-        assert.ok(d + room.storm.radius <= last.r + 1e-6, 'el círculo se sale del anterior');
-      }
-      if (before === STORM_STATE.SHRINKING && room.storm.state !== STORM_STATE.SHRINKING) circles.push([room.storm.centerX, room.storm.centerZ, room.storm.radius]);
-    }
-    return circles;
-  };
-  const a = run(99);
-  assert.equal(a.length, STORM_PHASES.length);
-  assert.deepEqual(run(99), a, 'misma semilla, mismas fases');
-  assert.notDeepEqual(run(100), a);
-  const moved = a.some((c, i) => i > 0 && (c[0] !== a[i - 1][0] || c[1] !== a[i - 1][1]));
-  assert.ok(moved, 'el centro cambia entre fases');
 });

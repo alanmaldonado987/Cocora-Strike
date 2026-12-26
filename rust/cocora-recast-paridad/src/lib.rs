@@ -1,5 +1,6 @@
-//! ¿Da Recast nativo lo mismo que el WASM de Recast del juego? Repite las escenas de `tools/rust/escenaRecast.mjs` y las
-//! compara bit a bit: la malla exportada, las rutas y, paso a paso, la multitud de bots. No lo usa el juego.
+//! ¿Da Recast nativo lo mismo que el WASM de Recast que usaba el servidor de Node? Repite una escena guardada y la compara
+//! bit a bit: la malla exportada, las rutas y, paso a paso, la multitud de bots. No lo usa el juego: avisa si otro
+//! compilador u otra versión de Recast cambian el resultado.
 
 mod escena;
 

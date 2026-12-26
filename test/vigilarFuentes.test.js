@@ -63,10 +63,8 @@ test('un cambio mientras compila se compila después, nunca a la vez', async () 
   });
 });
 
-test('npm start y npm run dev son el servidor de Rust, y Node queda a un comando', () => {
+test('npm start y npm run dev son el servidor de Rust', () => {
   const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(scripts.start, 'node tools/rust/arrancar.mjs');
   assert.equal(scripts.dev, 'node tools/rust/arrancar.mjs --vigilar');
-  assert.equal(scripts['start:node'], 'node server/index.js');
-  assert.equal(scripts['dev:node'], 'node --watch server/index.js');
 });

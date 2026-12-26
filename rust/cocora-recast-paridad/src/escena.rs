@@ -1,4 +1,4 @@
-//! Lectura de las escenas que exporta `tools/rust/escenaRecast.mjs` (formato descrito allí, versión 1).
+//! Lectura de las escenas que se sacaron del WASM de Recast (versión 1 del formato).
 
 use cocora_bots::recast::{Agente, Configuracion};
 use flate2::read::GzDecoder;

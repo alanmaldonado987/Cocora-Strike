@@ -3,10 +3,11 @@
 // Sin el binario compilado (cargo build -p cocora-server --manifest-path rust/Cargo.toml), las pruebas se saltan.
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_CLIENT_MESSAGE_BYTES } from '../server/validation.js';
 import { createRNG } from '../shared/math.js';
 import { connect, frozenClient, memoryMb, nextEvent, serverBinary, startServer } from '../tools/rust/pruebaSocket.mjs';
 
+/** El tope de un mensaje (`MAX_CLIENT_MESSAGE_BYTES` de rust/cocora-server/src/limpieza.rs). */
+const MAX_CLIENT_MESSAGE_BYTES = 64 * 1024;
 const TICK_MS = 50;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -21,7 +22,7 @@ describe('Socket.IO en Rust', { skip: serverBinary() ? false : 'falta compilar c
     assert.equal((await res.json()).status, 'ok');
   });
 
-  test('anuncia el latido y el tope de mensaje de server/index.js', async () => {
+  test('anuncia el latido y el tope de mensaje que esperan los navegadores', async () => {
     const res = await fetch(`${server.url}/socket.io/?EIO=4&transport=polling`);
     const open = JSON.parse((await res.text()).slice(1));
     assert.equal(open.pingInterval, 10000);

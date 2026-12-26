@@ -9,7 +9,7 @@ import { connect, startServer } from '../../tools/rust/pruebaSocket.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 /** Lo que el servidor lee de la carpeta del juego. */
-const GAME_FOLDERS = ['client', 'shared', 'node_modules', 'Modelos 3D', 'server'];
+const GAME_FOLDERS = ['client', 'shared', 'node_modules', 'Modelos 3D', 'panel'];
 
 export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

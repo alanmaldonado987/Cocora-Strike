@@ -11,10 +11,10 @@
 //   FRAME_AUDIT_MODE=cpu,transiciones,gpu (todo por defecto); con «perfil», además, qué funciones se llevan cada transición; GAME_PERF_SEED=<n> semilla del servidor
 // Un solo Chrome a la vez en la máquina: usar el candado acordado antes de lanzarlo.
 import { chromium } from '@playwright/test';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { startGameServer } from '../lib/gameServer.mjs';
 
 const out = process.argv[2] || 'frame_audit.json';
 const QUALITY = process.argv[3] || 'media';
@@ -29,10 +29,7 @@ if (await fetch(`http://localhost:${PORT}/health`).then(() => true, () => false)
   process.exit(1);
 }
 const health = async () => { try { return (await fetch(`http://localhost:${PORT}/health`)).ok; } catch { return false; } };
-const seedFile = path.join(path.dirname(fileURLToPath(import.meta.url)), 'seed_random.mjs');
-const server = spawn(process.execPath, ['--import', `file:///${seedFile.replace(/\\/g, '/')}`, 'server/index.js'], {
-  cwd: ROOT, env: { ...process.env, PORT: String(PORT), GAME_PERF_SEED: process.env.GAME_PERF_SEED || '20261211' }, stdio: ['ignore', 'ignore', 'inherit']
-});
+const server = startGameServer({ port: PORT, root: ROOT, seed: process.env.GAME_PERF_SEED || '20261211', stdio: ['ignore', 'ignore', 'inherit'] });
 process.on('exit', () => server.kill()); // también si algo falla: un servidor huérfano falsearía la ejecución siguiente
 for (let i = 0; i < 400 && !(await health()); i++) await new Promise((r) => setTimeout(r, 250));
 

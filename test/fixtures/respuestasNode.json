@@ -1,0 +1,659 @@
+{
+ "panel": [
+  [
+   "GET /admin",
+   {
+    "status": 301,
+    "cookie": null,
+    "cache-control": null,
+    "x-frame-options": null,
+    "x-content-type-options": null,
+    "referrer-policy": null,
+    "content-security-policy": null,
+    "location": "/admin/",
+    "content-type": null
+   }
+  ],
+  [
+   "GET /admin?x=1",
+   {
+    "status": 301,
+    "cookie": null,
+    "cache-control": null,
+    "x-frame-options": null,
+    "x-content-type-options": null,
+    "referrer-policy": null,
+    "content-security-policy": null,
+    "location": "/admin/",
+    "content-type": null
+   }
+  ],
+  [
+   "GET /admin/",
+   {
+    "status": 303,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": "/admin/login",
+    "content-type": null
+   }
+  ],
+  [
+   "GET /admin/login",
+   {
+    "status": 200,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "text/html; charset=utf-8",
+    "body": {
+     "archivo": "login.html",
+     "aviso": ""
+    }
+   }
+  ],
+  [
+   "GET /admin/login?error=1",
+   {
+    "status": 200,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "text/html; charset=utf-8",
+    "body": {
+     "archivo": "login.html",
+     "aviso": "<div class=\"banner error\">Usuario o contraseña incorrectos.</div>"
+    }
+   }
+  ],
+  [
+   "GET /admin/login?error=2",
+   {
+    "status": 200,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "text/html; charset=utf-8",
+    "body": {
+     "archivo": "login.html",
+     "aviso": "<div class=\"banner error\">Demasiados intentos: espera unos minutos.</div>"
+    }
+   }
+  ],
+  [
+   "GET /admin/login?error=7",
+   {
+    "status": 200,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "text/html; charset=utf-8",
+    "body": {
+     "archivo": "login.html",
+     "aviso": ""
+    }
+   }
+  ],
+  [
+   "GET /admin/ui.css",
+   {
+    "status": 200,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "text/css; charset=utf-8",
+    "body": {
+     "archivo": "ui.css"
+    }
+   }
+  ],
+  [
+   "GET /admin/panel.js",
+   {
+    "status": 303,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": "/admin/login",
+    "content-type": null
+   }
+  ],
+  [
+   "GET /admin/api/state",
+   {
+    "status": 401,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "application/json",
+    "body": "{\"error\":\"Sesión vencida\"}"
+   }
+  ],
+  [
+   "GET /admin/api/nada",
+   {
+    "status": 401,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "application/json",
+    "body": "{\"error\":\"Sesión vencida\"}"
+   }
+  ],
+  [
+   "GET /admin/nada",
+   {
+    "status": 303,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": "/admin/login",
+    "content-type": null
+   }
+  ],
+  [
+   "POST /admin/api/logging application/json {}",
+   {
+    "status": 401,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "application/json",
+    "body": "{\"error\":\"Sesión vencida\"}"
+   }
+  ],
+  [
+   "POST /admin/login application/x-www-form-urlencoded user=admin",
+   {
+    "status": 303,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": "login?error=1",
+    "content-type": null
+   }
+  ],
+  [
+   "POST /admin/login application/json {\"user\":\"admin\"}",
+   {
+    "status": 303,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": "login?error=1",
+    "content-type": null
+   }
+  ],
+  [
+   "POST /admin/login application/x-www-form-urlencoded 5005 bytes",
+   {
+    "status": 413,
+    "cookie": null
+   }
+  ],
+  [
+   "la entrada y su cookie",
+   {
+    "status": 303,
+    "cookie": [
+     "cocora_admin=FICHA; Max-Age=43200; Path=/admin; Expires=FECHA; HttpOnly; SameSite=Strict"
+    ],
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": "./",
+    "content-type": null
+   }
+  ],
+  [
+   "GET /admin/ con sesión",
+   {
+    "status": 200,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "text/html; charset=utf-8",
+    "body": {
+     "archivo": "index.html"
+    }
+   }
+  ],
+  [
+   "GET /admin/index.html con sesión",
+   {
+    "status": 200,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "text/html; charset=utf-8",
+    "body": {
+     "archivo": "index.html"
+    }
+   }
+  ],
+  [
+   "GET /admin/panel.js con sesión",
+   {
+    "status": 200,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "application/javascript; charset=utf-8",
+    "body": {
+     "archivo": "panel.js"
+    }
+   }
+  ],
+  [
+   "GET /admin/panel.css con sesión",
+   {
+    "status": 200,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "text/css; charset=utf-8",
+    "body": {
+     "archivo": "panel.css"
+    }
+   }
+  ],
+  [
+   "GET /admin/web.js con sesión",
+   {
+    "status": 200,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "application/javascript; charset=utf-8",
+    "body": {
+     "archivo": "web.js"
+    }
+   }
+  ],
+  [
+   "GET /admin/ui.css con sesión",
+   {
+    "status": 200,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "text/css; charset=utf-8",
+    "body": {
+     "archivo": "ui.css"
+    }
+   }
+  ],
+  [
+   "GET /admin/login con sesión",
+   {
+    "status": 303,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": "./",
+    "content-type": null
+   }
+  ],
+  [
+   "GET /admin/nada con sesión",
+   {
+    "status": 404,
+    "cookie": null
+   }
+  ],
+  [
+   "GET /admin/..%2findex.js con sesión",
+   {
+    "status": 404,
+    "cookie": null
+   }
+  ],
+  [
+   "GET /admin/..%5cindex.js con sesión",
+   {
+    "status": 404,
+    "cookie": null
+   }
+  ],
+  [
+   "POST /admin/api/logging application/json {} con sesión",
+   {
+    "status": 200,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "application/json",
+    "body": "{\"ok\":true}"
+   }
+  ],
+  [
+   "POST /admin/api/clear-log application/json {} con sesión",
+   {
+    "status": 200,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "application/json",
+    "body": "{\"ok\":true}"
+   }
+  ],
+  [
+   "POST /admin/api/logging application/x-www-form-urlencoded logConnections=false con sesión",
+   {
+    "status": 415,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "application/json",
+    "body": "{\"error\":\"Se espera JSON\"}"
+   }
+  ],
+  [
+   "POST /admin/api/clear-log con sesión",
+   {
+    "status": 415,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "application/json",
+    "body": "{\"error\":\"Se espera JSON\"}"
+   }
+  ],
+  [
+   "POST /admin/api/logging application/json { con sesión",
+   {
+    "status": 400,
+    "cookie": null
+   }
+  ],
+  [
+   "POST /admin/api/logging application/json 5008 bytes con sesión",
+   {
+    "status": 413,
+    "cookie": null
+   }
+  ],
+  [
+   "POST /admin/logout con sesión",
+   {
+    "status": 303,
+    "cookie": [
+     "cocora_admin=; Path=/admin; Expires=Thu, 01 Jan 1970 00:00:00 GMT"
+    ],
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": "login",
+    "content-type": null
+   }
+  ],
+  [
+   "GET /admin/api/state con sesión",
+   {
+    "status": 401,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "application/json",
+    "body": "{\"error\":\"Sesión vencida\"}"
+   }
+  ]
+ ],
+ "apagado": [
+  [
+   "/admin",
+   {
+    "status": 301,
+    "cookie": null,
+    "cache-control": null,
+    "x-frame-options": null,
+    "x-content-type-options": null,
+    "referrer-policy": null,
+    "content-security-policy": null,
+    "location": "/admin/",
+    "content-type": null
+   }
+  ],
+  [
+   "/admin/",
+   {
+    "status": 404,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "text/plain; charset=utf-8",
+    "body": "Panel de administración desactivado: define ADMIN_PASSWORD para activarlo."
+   }
+  ],
+  [
+   "/admin/login",
+   {
+    "status": 404,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "text/plain; charset=utf-8",
+    "body": "Panel de administración desactivado: define ADMIN_PASSWORD para activarlo."
+   }
+  ],
+  [
+   "/admin/api/state",
+   {
+    "status": 404,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "text/plain; charset=utf-8",
+    "body": "Panel de administración desactivado: define ADMIN_PASSWORD para activarlo."
+   }
+  ]
+ ],
+ "proxy": [
+  [
+   "{}",
+   {
+    "status": 403,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "text/plain; charset=utf-8",
+    "body": "Acceso no permitido desde esta IP."
+   }
+  ],
+  [
+   "{\"headers\":{\"x-forwarded-for\":\"10.9.9.9, 192.168.0.1\",\"x-forwarded-proto\":\"http\"}}",
+   {
+    "status": 303,
+    "cookie": [
+     "cocora_admin=FICHA; Max-Age=43200; Path=/admin; Expires=FECHA; HttpOnly; SameSite=Strict"
+    ],
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": "./",
+    "content-type": null
+   }
+  ],
+  [
+   "{\"headers\":{\"x-forwarded-for\":\"203.0.113.7, 192.168.0.1\",\"x-forwarded-proto\":\"https\"}}",
+   {
+    "status": 303,
+    "cookie": [
+     "cocora_admin=FICHA; Max-Age=43200; Path=/admin; Expires=FECHA; HttpOnly; Secure; SameSite=Strict"
+    ],
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": "./",
+    "content-type": null
+   }
+  ],
+  [
+   "{\"headers\":{\"x-forwarded-for\":\"203.0.113.8, 192.168.0.1\",\"x-forwarded-proto\":\"https\"}}",
+   {
+    "status": 403,
+    "cookie": null,
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+    "location": null,
+    "content-type": "text/plain; charset=utf-8",
+    "body": "Acceso no permitido desde esta IP."
+   }
+  ]
+ ],
+ "registro": {
+  "avisos": {
+   "statuses": [
+    204,
+    204,
+    204,
+    204,
+    204,
+    204,
+    204,
+    204
+   ],
+   "text": "[20:10:00] MEDIDA · Ana (127.0.0.1)\n    Informe de partida\n    modo: wasm · proto: wasm · mapa: carguero · minutos: 5.2 · pasos: 18720 · fallbacks: 0 · fallas: 0 · protoTablas: 6000 · protoFallbacks: 0 · correcciones: 12 · correccionesMin: 2.31 · fpsP5: 58.5 · calidad: baja\n    Mozilla/5.0 (Prueba)\n[20:10:00] MEDIDA · Beto (127.0.0.1)\n    Informe de partida\n    modo: sombra · proto: wasm · mapa: carguero · minutos: 5.2 · pasos: 18720 · fallbacks: 0 · fallas: 0 · protoTablas: 6000 · protoFallbacks: 0 · correcciones: 12 · correccionesMin: 2.31 · fpsP5: 58.5 · calidad: baja · distintos: 0 · protoDistintos: 0 · transporte: udp · cambiosTransporte: 2\n    Mozilla/5.0 (Prueba)\n[20:10:00] CIERRE DE GOLPE · Ana (la 2) (127.0.0.1)\n    Se cerró\n    haceSegundos: 40 · mapa: carguero · apuntando: sí · cubierto: no\n[20:10:00] CONGELADO · sin nombre (127.0.0.1)\n    Se congeló 3 s\n[20:10:00] GRÁFICA · sin nombre (127.0.0.1) · 7 veces\n    WebGL perdido\n    a\n    b\n     [2Jc\n    x y\n[20:10:00] ERROR · Eva [20:00:01] MEDIDA · Falso (1.2.3.4) (127.0.0.1)\n    roto\n    [20:00:00] MEDIDA · Falso (1.2.3.4) \n        modo: wasm\n    k z: v [20:00:02] MEDIDA · x (y)\n    a [20:00:03] MEDIDA · x (y)\n[20:10:00] ERROR · sin nombre (127.0.0.1)\n    a   b   c  d\n    a: x\n    con espacios\n[20:10:00] ERROR · bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb� (127.0.0.1)\n    😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\n    ccccccccccccccccccccccc�: \n    😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\n    aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa�\n"
+  },
+  "números y datos raros": {
+   "statuses": [
+    204,
+    204,
+    204,
+    204,
+    204,
+    204,
+    204,
+    400,
+    400,
+    400,
+    400,
+    400,
+    400
+   ],
+   "text": "[20:10:00] ERROR · sin nombre (127.0.0.1) · 3 veces\n    números\n    cero: 0 · menos: 0 · medio: 0.5 · chico: 1e-7 · casi: 0.000001234 · grande: 1e+21 · entero: 123456789012345680000 · largo: 0.30000000000000004 · 999999999999999999999999: 1\n    12.5\n    7\n[20:10:00] ERROR · sin nombre (127.0.0.1) · 1000000 veces\n    cuentas\n[20:10:00] ERROR · sin nombre (127.0.0.1)\n    cuentas\n[20:10:00] ERROR · sin nombre (127.0.0.1)\n    cuentas\n[20:10:00] ERROR · sin nombre (127.0.0.1)\n    cuentas\n    x,y\n    [object Object]\n[20:10:00] ERROR · sin nombre (127.0.0.1)\n    booleanos\n    e: sí\n    true\n    false\n[20:10:00] ERROR · sin nombre (127.0.0.1)\n    muchos datos\n    k0: 0 · k1: 1 · k2: 2 · k3: 3 · k4: 4 · k5: 5 · k6: 6 · k7: 7 · k8: 8 · k9: 9 · k10: 10 · k11: 11 · k12: 12 · k13: 13 · k14: 14 · k15: 15 · k16: 16 · k17: 17 · k18: 18 · k19: 19 · k20: 20 · k21: 21 · k22: 22 · k23: 23\n"
+  }
+ }
+}

@@ -1,7 +1,7 @@
 // shared/ballistics.js
 // Balística compartida (cliente y servidor).
 // 1) Tiro parabólico de morteros, tatucos y lanzables: el servidor lanza con solveLobVelocity e integra la parábola
-//    exacta (ver server/room/explosives.js); el cliente dibuja con lobPointAt la misma curva.
+//    exacta (ver rust/cocora-sala/src/explosivos.rs); el cliente dibuja con lobPointAt la misma curva.
 // 2) Trayectoria de las balas: parábola con la velocidad de salida de cada arma (bulletLaunchVelocity). El servidor
 //    las hace volar tick a tick con shared/bulletSim.js; computeBulletPath da la misma curva en tramos (trazadoras del
 //    cliente y pruebas).

@@ -1,50 +1,36 @@
 // test/readReports.test.js
 // tools/replay/readReports.mjs (npm run informes): lee las líneas MEDIDA y los avisos del registro y decide Predicción,
-// Correcciones y FPS de la tabla de la fase 1 (docs/MIGRACION_RUST.md). Las líneas las escribe aquí server/clientErrors.js,
-// no a mano: si cambia el formato del registro, estas pruebas fallan.
+// Correcciones y FPS de la tabla de la fase 1 (docs/MIGRACION_RUST.md). Las líneas las escribe
+// test/helpers/registroErrores.mjs con el formato del servidor: si cambia, estas pruebas fallan.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { MAX_FILE_BYTES, createErrorFile, mountClientErrors } from '../server/clientErrors.js';
 import { createErrorLog } from '../client/js/core/errorLog.js';
 import { createWasmReport } from '../client/js/net/wasmReport.js';
-import { parseReports, runReports } from '../tools/replay/readReports.mjs';
+import { MAX_FILE_BYTES, parseReports, runReports } from '../tools/replay/readReports.mjs';
+import { nodeAnswers, NOTICES, NUMBERS } from './helpers/casosRed.mjs';
+import { createErrorLogText } from './helpers/registroErrores.mjs';
 
 const CLI = fileURLToPath(new URL('../tools/replay/readReports.mjs', import.meta.url));
 /** Nombres inventados, con lo que puede confundir al lector: paréntesis, « · », «: » y «@». */
 const ANA = 'Ana (la 2) · x: y';
 const BETO = 'Beto@casa';
 
-/** Un registro de verdad: el servidor de errores escribe en una carpeta temporal y se lee lo que quedó. */
+/** Un registro con la hora que se diga. */
 function serverLog() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'informes-'));
-  let at = new Date(2026, 11, 28, 20, 0, 0);
-  const file = createErrorFile({ dir, now: () => at });
-  let handler;
-  const app = { post: (_path, ...chain) => { handler = chain.at(-1); }, use() {} };
-  mountClientErrors(app, { json: () => null, file, ipOf: () => '192.168.1.7', log() {} });
-  const res = { status: () => res, end: () => res };
-  const clock = (time) => {
-    const [h, m, s] = time.split(':').map(Number);
-    at = new Date(2026, 11, 28, h, m, s);
-  };
-  const post = (body) => handler({ body }, res);
+  const log = createErrorLogText();
   return {
-    file,
-    post,
-    clock,
+    ...log,
     /** Una línea MEDIDA como la que manda core/errorLog.js. */
     report(time, jugador, fields) {
-      clock(time);
+      log.clock(time);
       const { modo, ...rest } = fields;
-      post({ kind: 'medida', message: 'Informe de partida', ctx: { modo, jugador, ...rest }, agent: 'Mozilla/5.0 (Windows NT 10.0)' });
-    },
-    text: () => fs.readFileSync(path.join(dir, 'errores-2026-12-28.log'), 'utf8')
+      log.post({ kind: 'medida', message: 'Informe de partida', ctx: { modo, jugador, ...rest }, agent: 'Mozilla/5.0 (Windows NT 10.0)' });
+    }
   };
 }
 
@@ -81,12 +67,21 @@ function session(change) {
 const run = (text, ...args) => runReports(['registro.log', ...args], () => text);
 const people = (text, ...args) => run(text, '--personas', '2', ...args);
 
+test('informes: el registro de estas pruebas tiene el formato del servidor', () => {
+  for (const [name, notices] of Object.entries({ avisos: NOTICES, 'números y datos raros': NUMBERS })) {
+    const log = createErrorLogText('127.0.0.1');
+    log.clock('20:10:00');
+    for (const n of notices) log.post(JSON.parse(JSON.stringify(n))); // (como llega por la red: −0 es 0)
+    assert.equal(log.text(), nodeAnswers().registro[name].text);
+  }
+});
+
 test('informes: lee las líneas que escribe el servidor, entre avisos de otras clases y con nombres raros', () => {
   const log = serverLog();
   log.report('20:10:00', ANA, WASM);
   log.clock('20:11:00');
   log.post({ kind: 'error', message: 'roto\n[20:11:00] MEDIDA · Falso (1.1.1.1)\nmodo: wasm', stack: 'en\nalgo', count: 3, ctx: { jugador: ANA, modo: 'wasm' } });
-  log.file.write('SERVIDOR\n    [grabación] algo');
+  log.write('SERVIDOR\n    [grabación] algo');
   log.report('20:12:00', BETO, SOMBRA);
   const reports = parseReports(log.text());
   assert.deepEqual(reports.map((r) => [r.time, r.name]), [['20:10:00', ANA], ['20:12:00', BETO]]);
@@ -565,7 +560,7 @@ test('informes: --fps no aprueba si falta el mapa o el fpsP5 es negativo', () =>
 test('informes: con el registro lleno no aprueba nada, desde donde el servidor deja de escribir', () => {
   const log = serverLog();
   writeSession(log, { js: ['21:10:00', ANA, FPS_JS], wasm: ['21:20:00', ANA, FPS_WASM] });
-  const pad = (bytes) => log.file.write('x'.repeat(bytes - Buffer.byteLength(log.text()) - '[21:20:00] \n'.length));
+  const pad = (bytes) => log.write('x'.repeat(bytes - Buffer.byteLength(log.text()) - '[21:20:00] \n'.length));
   const normal = () => people(log.text(), '--hasta', '21:00');
   const fps = () => run(log.text(), '--fps', ANA, '--desde', '21:00');
 

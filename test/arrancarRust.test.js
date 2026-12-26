@@ -1,6 +1,6 @@
 // test/arrancarRust.test.js
 // npm start (tools/rust/arrancar.mjs): compila si hace falta y arranca el servidor de Rust con el mismo entorno. Sin
-// Rust instalado dice qué instalar y cómo jugar mientras tanto. Fase 5 de docs/MIGRACION_RUST.md. Lo que compila se salta
+// Rust instalado dice qué instalar. Fase 5 de docs/MIGRACION_RUST.md. Lo que compila se salta
 // sin cargo o sin el binario (la primera compilación tarda varios minutos).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,22 +30,22 @@ const portOpen = (port) => new Promise((resolve) => {
   probe.once('error', () => resolve(false));
 });
 
-test('sin Rust instalado dice dónde está y con qué comando se juega mientras tanto', async () => {
+test('sin Rust instalado dice dónde está', async () => {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== 'PATH'));
   const run = launch({ ...env, PATH: path.dirname(process.execPath) });
   assert.equal(await run.code, 1);
   assert.match(run.output, /rustup\.rs/);
-  assert.match(run.output, /npm run start:node/);
 });
 
-test('arranca en el puerto pedido, y si se lo mata no queda el servidor suelto', { skip, timeout: 180_000 }, async () => {
+test('arranca en el puerto pedido, y si se lo mata no queda el servidor suelto', { skip, timeout: 180_000 }, async (t) => {
   const port = await freePort();
   const run = launch({ ...process.env, PORT: String(port) });
+  t.after(() => run.child.kill('SIGKILL')); // si algo falla, que no quede abierto
   let ended = false;
   run.code.then(() => { ended = true; });
-  while (!ended && !(await online(port))) await wait(100);
+  // Contesta un poco antes de que su primera línea llegue hasta aquí
+  while (!ended && !(await online(port) && /servidor en Rust/.test(run.output))) await wait(100);
   assert.ok(!ended, run.output);
-  assert.match(run.output, /servidor en Rust/);
   assert.doesNotMatch(run.output, /@estado/);
   run.child.kill('SIGKILL');
   for (let i = 0; i < 50 && await portOpen(port); i++) await wait(100);

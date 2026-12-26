@@ -1,4 +1,4 @@
-//! El panel de administración, `/admin` (`server/adminWeb.js`): las mismas páginas de `server/admin/`, con quién juega, la
+//! El panel de administración, `/admin` (`server/adminWeb.js`): las mismas páginas de `panel/`, con quién juega, la
 //! consola y el registro de entradas. Sin `ADMIN_PASSWORD` no existe.
 //!
 //! La cookie de la sesión es `HttpOnly` y `SameSite=Strict` (y `Secure` con HTTPS), la contraseña se compara por su resumen,
@@ -48,7 +48,7 @@ const BYTES_FICHA: usize = 32;
 const PLAZO_IP_PUBLICA: Duration = Duration::from_secs(6);
 const CONSULTA_IP: &str = "https://api.ipify.org?format=json";
 const SEGURIDAD: &str = "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'";
-/// Las páginas de `server/admin/` y su tipo. Lo que no está aquí no se sirve.
+/// Las páginas de `panel/` y su tipo. Lo que no está aquí no se sirve.
 const PAGINAS: [(&str, &str); 6] = [
     ("index.html", HTML),
     ("login.html", HTML),
@@ -110,7 +110,7 @@ pub struct Datos {
     /// `LOG_CONNECTIONS`: se cambia desde el panel.
     pub anotar: Arc<AtomicBool>,
     pub abierto: f64,
-    /// `server/admin/`
+    /// `panel/`
     pub carpeta: PathBuf,
 }
 
@@ -124,7 +124,7 @@ impl Datos {
             proxy: o.proxy,
             anotar,
             abierto: reloj(),
-            carpeta: o.raiz.join("server/admin"),
+            carpeta: o.raiz.join("panel"),
         }
     }
 }

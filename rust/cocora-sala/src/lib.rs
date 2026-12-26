@@ -1,10 +1,12 @@
-//! La sala de una partida (`server/gameRoom.js` y `server/room/*.js`) igual bit a bit a la de Node (fases 2c a 3f,
-//! `docs/MIGRACION_RUST.md`). No sabe de conexiones: `cocora-server` le entrega las entradas y reparte sus avisos.
-//! Cubre todos los modos en los mapas donde se juegan, con sus vehículos y sus bots. Lo que queda por fuera (el campo de
-//! pruebas y los sectores sueltos del Malecón) responde `NoEntra`, nunca en silencio.
+//! La sala de una partida, portada bit a bit de la de Node (fases 2c a 3f, `docs/MIGRACION_RUST.md`). Los `server/…js` que
+//! nombra cada módulo son los archivos de los que salió: ya no existen, y están en git hasta el commit `dcc2217`.
 //!
-//! Cada función de la sala de JavaScript es un método de `Sala` en el módulo de su mismo tema. La prueba es
-//! `test/salaRust*.test.js`: graba partidas en Node y `src/bin/repetir.rs` las repite aquí.
+//! No sabe de conexiones: `cocora-server` le entrega las entradas y reparte sus avisos.
+//! Cubre todos los modos en los mapas donde se juegan, con sus vehículos y sus bots. Lo que queda por fuera (los
+//! sectores sueltos del Malecón) responde `NoEntra`, nunca en silencio.
+//!
+//! Cada tema de la partida es un módulo con métodos de `Sala`. `tests/partidas.rs` repite 80 partidas que respondió Node y
+//! `src/pruebas/` prueba las reglas.
 
 pub mod abatidos;
 pub mod acciones;
@@ -41,9 +43,12 @@ pub mod ocupantes;
 pub mod paquetes;
 pub mod plano;
 mod practica;
+#[cfg(test)]
+mod pruebas;
 pub mod puentes;
 pub mod puertas;
 pub mod rebobinado;
+pub mod repeticion;
 pub mod resumen;
 pub mod resurgimiento;
 pub mod rondas;

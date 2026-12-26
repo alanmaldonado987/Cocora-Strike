@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { MAX_STEPS, readStatePacket, writeInputPacket } from '../client/js/net/channelPackets.js';
 import { WorldTickDecoder } from '../shared/snapshotCodec.js';
-import { matchTicks, statePacket } from '../tools/rust/vectoresCanal.mjs';
+import { statePacket } from '../tools/rust/vectoresCanal.mjs';
+import { frozenTicks } from './helpers/ticksCongelados.mjs';
 
 /** Como lo deja Socket.IO en el navegador: el JSON por su lado y las tablas en ArrayBuffer. */
 const bySocket = (msg) => Object.fromEntries(Object.entries(msg).flatMap(([k, v]) => {
@@ -14,7 +15,7 @@ const bySocket = (msg) => Object.fromEntries(Object.entries(msg).flatMap(([k, v]
 }));
 
 let sent;
-before(async () => { sent = await matchTicks(120); });
+before(() => { sent = frozenTicks().slice(0, 120); });
 
 test('los ticks llegan como por Socket.IO, y el decodificador da el mismo mundo', () => {
   assert.ok(sent.some((m) => m.k) && sent.some((m) => !m.k) && sent.some((m) => m.pb));

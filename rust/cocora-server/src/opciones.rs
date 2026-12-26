@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 pub const USO: &str = "Uso: cocora-server [--puerto <n>] [--raiz <carpeta>] [--personas <n>]
-  [--gracia <ms>] [--gracia-sala <ms>] [--relevo-ficha <ms>] [--panel] [--eco [--bytes-tick <n>]]
+  [--gracia <ms>] [--gracia-sala <ms>] [--relevo-ficha <ms>] [--panel] [--semilla <n>] [--eco [--bytes-tick <n>]]
 Variables, en el sistema o en un archivo .env de la carpeta (las del sistema mandan): PORT (3000), HOST (0.0.0.0, abierto a la red; 127.0.0.1 es solo este equipo), MAX_PLAYERS, PUBLIC_URL, LOG_CONNECTIONS=0,
   COCORA_CANAL=1 (el estado del mundo por UDP, en el mismo número de puerto), COCORA_GRABAR=1, COCORA_GRABAR_DIR, ERROR_LOG_DIR (la carpeta del registro de errores: logs), TRUST_PROXY=1 y,
   para el panel /admin, ADMIN_PASSWORD, ADMIN_USER, ADMIN_ALLOWED_IPS y ADMIN_SESSION_HOURS";
@@ -42,6 +42,8 @@ pub struct Opciones {
     pub admin: Acceso,
     /// Lo maneja el programa de escritorio (`estado.rs`).
     pub panel: bool,
+    /// Azar fijo, para que las medidas usen siempre el mismo mapa y el mismo botín.
+    pub semilla: Option<u32>,
     /// La sala de prueba de la conexión en vez de la del juego, y lo que ocupan sus ticks.
     pub eco: bool,
     pub bytes_tick: usize,
@@ -107,6 +109,7 @@ pub fn leer(
         canal: variable("COCORA_CANAL").as_deref() == Some("1") && !proxy.confia(),
         admin: acceso(&entorno),
         panel: false,
+        semilla: None,
         eco: false,
         bytes_tick: sala_prueba::BYTES_TICK,
     };
@@ -127,6 +130,7 @@ pub fn leer(
         match nombre.as_str() {
             "--puerto" => o.puerto = valor.parse().map_err(ilegible)?,
             "--raiz" => o.raiz = PathBuf::from(valor),
+            "--semilla" => o.semilla = Some(valor.parse().map_err(ilegible)?),
             "--personas" => o.personas = valor.parse().map_err(ilegible)?,
             "--gracia" => o.gracia = ms()?,
             "--gracia-sala" => o.gracia_sala = ms()?,
@@ -173,6 +177,10 @@ mod tests {
         let o = o.unwrap();
         assert_eq!((o.puerto, o.bytes_tick, o.eco), (0, 9, true));
         assert!(con(&["--panel"], &[]).unwrap().panel);
+        assert_eq!(con(&[], &[]).unwrap().semilla, None, "al azar");
+        let fija = con(&["--semilla", "20261211"], &[]).unwrap().semilla;
+        assert_eq!(fija, Some(20_261_211));
+        assert!(con(&["--semilla", "-1"], &[]).is_err());
         assert_eq!(
             raiz(&["--panel", "--raiz", "a b"].map(String::from)),
             PathBuf::from("a b")

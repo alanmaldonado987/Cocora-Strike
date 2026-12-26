@@ -2,7 +2,7 @@
 // Modo Resurgimiento (docs/superpowers/specs/2026-12-15-resurgimiento-design.md): dos escuadras en un escenario
 // pequeño (shared/map/scenarios/), se reaparece a los RESPAWN_DELAY_MS de morir y, al acabar el tiempo, gana la
 // escuadra con más bajas (empate: la de menos muertes; si sigue igual, empate). Configuración que elige el anfitrión,
-// su validación y reglas puras que comparten servidor (server/room/resurgence.js), cliente y pruebas.
+// su validación y reglas puras que comparten servidor (rust/cocora-sala/src/resurgimiento.rs), cliente y pruebas.
 // @ts-check
 
 import { BOT_DIFFICULTIES } from './config.js';

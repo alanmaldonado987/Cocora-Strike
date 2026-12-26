@@ -1260,10 +1260,27 @@ El juego sigue en Node y no cambia para quien juega. El servidor de prueba en Ru
 
 Archivos nuevos: `rust/cocora-server/src/{pagina,comprimidos,admin,consola,informe}.rs`. Pruebas: `rustServidorAdmin` y `redMala` (nuevas), `rustServidorHttp` y `rustServidorRegistro`.
 
+## 64. Migración del servidor a Rust: fase 4 (código)
+
+El estado del mundo y los pasos del jugador pueden ir por UDP, para que un paquete perdido en el Wi-Fi no detenga el juego. Viene apagado y el juego sigue en Node, sin cambios para quien juega. Falta la sesión con personas, que cierra las fases 1 a 4: [docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md). Detalle y medidas en [docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 4».
+
+- **`COCORA_CANAL=1`** en el servidor de Rust ofrece el canal, en el mismo número de puerto que la web. Si el UDP está cerrado, o con `?sincanal` en la dirección, se juega por WebSocket como siempre.
+- **Es un canal de datos de WebRTC,** no WebTransport: el navegador no da WebTransport en páginas `http://`.
+- **Los eventos y los fotogramas clave siguen por el WebSocket.** Si el canal tropieza tres veces en 30 segundos, el servidor lo deja y esa conexión sigue por WebSocket.
+- **El informe `MEDIDA`** se manda antes de cortar la conexión al cerrar la página: si no, decía `ws` aunque se hubiera jugado por UDP.
+- **El ping** se mide por el camino que se esté usando. El informe `MEDIDA` trae `transporte` y `cambiosTransporte`, y `npm run informes` separa cada mapa por camino.
+- **Herramientas:** `medirCanal.mjs` compara los dos caminos con pérdidas; `redMalaUdp.mjs` es la red que pierde datagramas.
+- **La guía de la sesión** tiene dos partidas más, para la fase 4.
+- **Dependencia nueva** de `cocora-server`: `str0m`.
+- **`server/` no cambió.**
+
+Archivos nuevos: `rust/cocora-server/src/{canal,paquete,entregas}.rs`, `client/js/net/{channelPackets,rtcChannel,worldChannel}.js` y `tools/rust/{medirCanal,redMalaUdp,vectoresCanal}.mjs`. Pruebas nuevas: `rustCanal`, `channelPackets`, `worldChannel` y `redMalaUdp`.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.
 - **Servidor → cliente:** `MALECON_PROP_DESTROYED`, `MALECON_TREE_HIT`, `MALECON_TREE_FELLED`, `ATTRACTION_STATE`, `CONTAINERS_DESTROYED`, `FRUIT_STATE`, `TIME_OF_DAY_CHANGED`, `BULLET_IMPACT`.
+- **Canal UDP (solo el servidor de Rust):** `CHANNEL_READY`, `CHANNEL_OFFER` y `CHANNEL_ANSWER`.
 - **Otros:** botón `COVER` y modos `vault_climb`, `vault_hood` y `vault_window` (`shared/config.js`).
 
 Servidor y clientes deben tener la misma versión.
@@ -1278,7 +1295,7 @@ Por decidir:
 
 Por hacer:
 
-- Sesión en la LAN ([docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md)) para cerrar las fases 1, 2 y 3 de la migración a Rust (secciones 46, 47, 56 y 63; las grabaciones ya son versión 5). Antes de ella solo se probó con clientes automáticos: faltan personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas.
+- Sesión en la LAN ([docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md)) para cerrar las fases 1 a 4 de la migración a Rust (secciones 46, 47, 56, 63 y 64; las grabaciones ya son versión 5). Antes de ella solo se probó con clientes automáticos: faltan personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas.
 - La zona no empieza si el juego de alguien se congela en el aire y deja de mandar mensajes: espera a que todos aterricen (`server/room/storm.js`). Al corregirlo, llevarlo también a `rust/cocora-sala/src/tormenta.rs`.
 - Con `?simwasm`, un paso de cada subida a un vehículo lo da JavaScript: la copia del vehículo que usa la re-simulación (`_vehSnapRow` en `client/js/net/prediction.js`) empieza vacía, sin `wheelSpin`, y ese giro queda en NaN. No se nota en el juego.
 - Un carro que pega contra el borde de la orilla del río del Malecón sale lanzado hasta 17 m hacia arriba (física del vehículo en `shared/`, con puerto en Rust).

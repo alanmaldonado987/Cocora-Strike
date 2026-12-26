@@ -545,12 +545,14 @@ let wasmReport = null;
 /** De qué partida es el informe: el id del servidor sube en cada ronda de Equipos, así que se le restan las rondas. */
 let reportMatch = 0;
 if (simWasmMode || urlParams.has('protowasm')) {
+  // Cerrar o recargar a mitad de partida (el envío usa keepalive). Se registra ya, antes que el de net/pageLifecycle.js: ese
+  // corta la conexión y con ella el canal UDP, y el informe diría que se jugó por WebSocket
+  window.addEventListener('pagehide', finishReport);
   import('./net/wasmReport.js')
     .then(({ createWasmReport }) => {
       wasmReport = createWasmReport({ send: (fields) => window.__errorLog?.report('medida', 'Informe de partida', { ctx: fields }) });
       // Con la pestaña oculta no hay fotogramas: ese rato no es tiempo jugado
       document.addEventListener('visibilitychange', syncReportPlaying);
-      window.addEventListener('pagehide', finishReport); // cerrar o recargar a mitad de partida (el envío usa keepalive)
     })
     .catch((err) => console.warn('[informe] no se cargó net/wasmReport.js:', err));
 }
@@ -568,7 +570,8 @@ function reportTotals() {
     corrections: localPlayer.predStats.corrections,
     protoTables: proto?.tables,
     protoMismatches: proto?.mismatches,
-    protoFallbacks: proto?.fallbacks
+    protoFallbacks: proto?.fallbacks,
+    channelSwitches: net.channel.switches
   };
 }
 
@@ -583,7 +586,8 @@ function reportInfo() {
     proto: protoWasmMode ?? 'js',
     mapa: currentMap?.mapId ?? '',
     calidad: quality.id,
-    jugador: net.lastJoinName || ''
+    jugador: net.lastJoinName || '',
+    transporte: net.transport
   };
 }
 
@@ -2612,7 +2616,7 @@ const net = new NetworkManager(scene, {
     ui.lobbyScreen.classList.remove('hidden');
     ui.stormVignette.style.opacity = '0';
   }
-});
+}, { useChannel: !urlParams.has('sincanal') });
 // Vehículos: la red dibuja a los sentados según el vehículo; el jugador local baja/cambia de asiento
 net.vehicleView = vehicleView;
 // Modo Equipos: el jugador local caído, como cuerpo que otro reanima (sus manos van a su pecho)

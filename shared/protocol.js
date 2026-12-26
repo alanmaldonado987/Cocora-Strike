@@ -71,6 +71,8 @@ export const C2S = Object.freeze({
   DRONE_FIRE: 'drone_fire',
   /** Diagnóstico de un cliente abierto con ?perf: resumen de rendimiento para la consola del servidor (server/perfReport.js) */
   PERF_REPORT: 'perf_report',
+  /** { sdp }: la oferta de WebRTC del canal UDP. Solo la atiende el servidor de Rust, si mandó CHANNEL_READY (rust/cocora-server/src/canal.rs) */
+  CHANNEL_OFFER: 'channel_offer',
   // Gran Malecón del Río: atracciones interactivas (Luna del Río / Carrusel) y controlador Día/Noche
   PLAYER_INTERACT_ATTRACTION: 'player_interact_attraction',
   /** Agarrar un racimo de un árbol con fruta del Gran Malecón (shared/fruitTrees.js): { treeId } */
@@ -86,6 +88,10 @@ export const C2S = Object.freeze({
 /** Mensajes servidor -> cliente. */
 export const S2C = Object.freeze({
   NETWORK_INFO: 'network_info',
+  /** Este servidor atiende el canal UDP: el cliente puede mandar su CHANNEL_OFFER. */
+  CHANNEL_READY: 'channel_ready',
+  /** { sdp }: la respuesta a CHANNEL_OFFER. */
+  CHANNEL_ANSWER: 'channel_answer',
   LOBBY_JOINED: 'lobby_joined',
   LOBBY_STATE: 'lobby_state',
   GAME_STARTED: 'game_started',

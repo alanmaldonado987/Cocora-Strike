@@ -26,7 +26,7 @@ const measure = (jugador, more) => ({ kind: 'medida', message: 'Informe de parti
 /** Avisos buenos, raros y tramposos. Cada servidor acepta 20 por minuto. */
 const NOTICES = [
   measure('Ana', {}),
-  measure('Beto', { modo: 'sombra', distintos: 0, protoDistintos: 0 }),
+  measure('Beto', { modo: 'sombra', distintos: 0, protoDistintos: 0, transporte: 'udp', cambiosTransporte: 2 }),
   { kind: 'cierre', message: 'Se cerró', ctx: { jugador: 'Ana (la 2)', haceSegundos: 40, mapa: 'carguero', apuntando: true, cubierto: false } },
   { kind: 'congelado', message: 'Se congeló 3 s', count: 1 },
   { kind: 'grafica', message: 'WebGL perdido', count: 7, stack: 'a\nb\n\u001b[2Jc', agent: 'x\ny' },

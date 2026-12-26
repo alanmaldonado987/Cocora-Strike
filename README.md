@@ -143,7 +143,9 @@ Se leen al arrancar, del sistema o de un archivo `.env` en la raíz (las del sis
 
 El servidor en Rust (`rust/target/release/cocora-server`, aún en prueba) lee las mismas, con tres diferencias: solo del
 sistema, no del archivo `.env`; `PORT` es `3001` y `HOST`, `127.0.0.1`, si no se dicen; y `PHYSICS` y `NAV` no existen. Además
-los dos entienden `MAX_PLAYERS` (personas en la sala), `COCORA_GRABAR=1` y `ERROR_LOG_DIR`.
+los dos entienden `MAX_PLAYERS` (personas en la sala), `COCORA_GRABAR=1` y `ERROR_LOG_DIR`. Solo el de Rust entiende
+`COCORA_CANAL=1`: manda el estado del mundo por UDP, en el mismo número de puerto. Si el cortafuegos no lo deja pasar, o con
+`TRUST_PROXY=1`, se juega por WebSocket.
 
 #### Administración web (`/admin/`)
 

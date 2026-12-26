@@ -10,7 +10,7 @@ use std::time::Duration;
 pub const USO: &str = "Uso: cocora-server [--puerto <n>] [--raiz <carpeta>] [--personas <n>]
   [--gracia <ms>] [--gracia-sala <ms>] [--relevo-ficha <ms>] [--eco [--bytes-tick <n>]]
 Variables: PORT, HOST (0.0.0.0 abre la red local), MAX_PLAYERS, PUBLIC_URL, LOG_CONNECTIONS=0,
-  COCORA_GRABAR=1, COCORA_GRABAR_DIR, ERROR_LOG_DIR (la carpeta del registro de errores: logs), TRUST_PROXY=1 y,
+  COCORA_CANAL=1 (el estado del mundo por UDP, en el mismo número de puerto), COCORA_GRABAR=1, COCORA_GRABAR_DIR, ERROR_LOG_DIR (la carpeta del registro de errores: logs), TRUST_PROXY=1 y,
   para el panel /admin, ADMIN_PASSWORD, ADMIN_USER, ADMIN_ALLOWED_IPS y ADMIN_SESSION_HOURS";
 
 /// La sesión del panel más larga.
@@ -36,6 +36,8 @@ pub struct Opciones {
     pub registro_en: PathBuf,
     /// `TRUST_PROXY`
     pub proxy: Proxy,
+    /// Ofrecer el canal UDP. Con un proxy delante no: la dirección por donde entra el jugador no es la de este equipo.
+    pub canal: bool,
     /// `ADMIN_*`
     pub admin: Acceso,
     /// La sala de prueba de la conexión en vez de la del juego, y lo que ocupan sus ticks.
@@ -72,6 +74,7 @@ pub fn leer(
         Some(h) => h.parse().map_err(|_| format!("HOST ilegible: {h}"))?,
     };
     let grabar = variable("COCORA_GRABAR").as_deref() == Some("1");
+    let proxy = Proxy::nuevo(entorno("TRUST_PROXY").as_deref() == Some("1"));
     let mut o = Opciones {
         puerto: numero("PORT")
             .and_then(|p| p.try_into().ok())
@@ -91,7 +94,8 @@ pub fn leer(
             variable("COCORA_GRABAR_DIR").map_or_else(|| "recordings".into(), PathBuf::from)
         }),
         registro_en: variable("ERROR_LOG_DIR").map_or_else(|| "logs".into(), PathBuf::from),
-        proxy: Proxy::nuevo(entorno("TRUST_PROXY").as_deref() == Some("1")),
+        proxy,
+        canal: variable("COCORA_CANAL").as_deref() == Some("1") && !proxy.confia(),
         admin: acceso(&entorno),
         eco: false,
         bytes_tick: sala_prueba::BYTES_TICK,
@@ -170,6 +174,14 @@ mod tests {
         assert_eq!(o.grabar_en, Some("recordings".into()));
         assert!(con(&[], &[("HOST", "aquí")]).is_err());
         assert_eq!((o.admin.clave, o.proxy), (None, Proxy::nuevo(false)));
+    }
+
+    #[test]
+    fn el_canal_se_pide_y_detras_de_un_proxy_no_se_ofrece() {
+        let canal = |variables: &[(&str, &str)]| con(&[], variables).unwrap().canal;
+        assert!(!canal(&[]));
+        assert!(canal(&[("COCORA_CANAL", "1")]));
+        assert!(!canal(&[("COCORA_CANAL", "1"), ("TRUST_PROXY", "1")]));
     }
 
     /// Los casos de `test/adminWeb.test.js`.

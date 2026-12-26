@@ -155,7 +155,7 @@ test('main.js pasa el tiempo real del bucle al jugador local', () => {
 
 test('un fotograma de 0.25 s (15 pasos) llega entero al servidor, en paquetes válidos de 12 como máximo', () => {
   const sent = [];
-  const fakeNet = { lastSendTime: -1e9, socket: { emit: (ev, data) => sent.push([ev, data]) } };
+  const fakeNet = { channel: { open: false }, lastSendTime: -1e9, socket: { emit: (ev, data) => sent.push([ev, data]) } };
   const player = Object.assign(Object.create(predictionMethods), {
     active: true,
     alive: true,
@@ -220,7 +220,7 @@ test('predicción y servidor coinciden tras un fotograma de 0.25 s: el servidor 
   assert.equal(seq, 15);
 
   // Red: los paquetes que manda sendPlayerState, por el saneado del servidor
-  const fakeNet = { lastSendTime: -1e9, socket: { emit: (ev, data) => room.handlePlayerInput('p1', sanitizers[ev](data)) } };
+  const fakeNet = { channel: { open: false }, lastSendTime: -1e9, socket: { emit: (ev, data) => room.handlePlayerInput('p1', sanitizers[ev](data)) } };
   NetworkManager.prototype.sendPlayerState.call(fakeNet, client);
   assert.equal(p.inputQueue.length, 15, 'ningún paso se pierde');
 

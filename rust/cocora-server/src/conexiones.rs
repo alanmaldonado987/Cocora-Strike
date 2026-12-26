@@ -7,13 +7,17 @@
 //!   también si el servidor todavía no notó el corte: el socket viejo se cierra. Un cierre a propósito no se espera.
 //! - Los avisos de la sala van solo a quien entró, no a cualquier conexión abierta.
 
+use crate::canal::{Canal, Suceso};
 use crate::consola::CONSOLA;
+use crate::entregas::{Agregado, Entregas};
 use crate::envio::Sobre;
 use crate::fichas::Fichas;
 use crate::informe;
-use crate::limpieza::{Destino, Mensaje};
+use crate::limpieza::{limpiar, mensaje, Destino, Limitador, Mensaje};
 use crate::mallas::{Listo, Malla, Mapa};
-use crate::red::{Compuerta, Turno};
+use crate::paquete::{self, Eco};
+use crate::red::{Compuerta, SinCanal, Turno};
+use bytes::Bytes;
 use cocora_sala::grabacion::Grabador;
 use cocora_sala::jugador::Jugador;
 use cocora_sala::sala::Fase;
@@ -21,6 +25,7 @@ use cocora_sala::{Aviso, Para, Sala};
 use serde_json::{json, Value};
 use socketioxide::extract::SocketRef;
 use socketioxide::socket::Sid;
+use std::cell::LazyCell;
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -33,6 +38,12 @@ use tokio::sync::oneshot;
 
 /// Cuánto se espera a que cierre la conexión un cliente que se echó.
 const PLAZO_DE_CIERRE: Duration = Duration::from_secs(2);
+/// Cuánto se espera a que un cliente del canal UDP conteste algo de lo que se le mandó. Contesta cada paquete.
+const PLAZO_DEL_CANAL: Duration = Duration::from_secs(1);
+/// Tantos tropiezos del canal en este tiempo, y a esa persona no se le ofrece más: con mucha latencia y pérdidas, SCTP no da
+/// abasto y el WebSocket va mejor.
+const MAX_TROPIEZOS: usize = 3;
+const VENTANA_DE_TROPIEZOS: Duration = Duration::from_secs(30);
 
 /// Lo que el hilo de la sala recibe, en el orden en que llegó.
 pub enum Orden {
@@ -43,7 +54,14 @@ pub enum Orden {
     /// Los números de un cliente con `?perf`, ya limpios.
     Informe(Sid, IpAddr, String),
     /// Se cerró: `corte` si fue la red y no a propósito.
-    Cierra { cual: Sid, corte: bool },
+    Cierra {
+        cual: Sid,
+        corte: bool,
+    },
+    /// Se abrió el canal UDP de una conexión, le llegó un paquete o se cerró.
+    CanalAbierto(Sid),
+    PorCanal(Sid, Bytes),
+    CanalCerrado(Sid),
     /// El mapa o la malla que se pidió al taller.
     Listo(Listo),
     /// Es la hora de un tick.
@@ -54,11 +72,103 @@ pub enum Orden {
     Parar(oneshot::Sender<Option<PathBuf>>),
 }
 
+impl From<Suceso> for Orden {
+    fn from(suceso: Suceso) -> Orden {
+        match suceso {
+            Suceso::Abierto(cual) => Orden::CanalAbierto(cual),
+            Suceso::Llega(de, paquete) => Orden::PorCanal(de, paquete),
+            Suceso::Cerrado(cual) => Orden::CanalCerrado(cual),
+        }
+    }
+}
+
+/// Por dónde recibe una conexión el `world_tick`. Lo demás va siempre por el WebSocket.
+enum Via {
+    Cable,
+    Canal(EnCanal),
+}
+
+/// Lo que se sabe de quien usa el canal UDP.
+struct EnCanal {
+    entregas: Entregas,
+    limitador: Limitador,
+    abierto: Instant,
+    /// El último paquete suyo y cuándo llegó.
+    ultimo: Option<(u32, Instant)>,
+    /// Desde cuándo se le mandan ticks sin que confirme ninguno nuevo. Sus pasos no cuentan: pueden llegar aunque a él no le
+    /// llegue nada.
+    calla_desde: Option<Instant>,
+    /// Confirmó algo desde el último tropiezo. Quien arma el mapa no confirma nada, y eso no es culpa de la red.
+    avanzo: bool,
+    /// De qué partida es ese silencio: el de una que acabó no cuenta.
+    partida: u32,
+}
+
+impl EnCanal {
+    fn nuevo() -> EnCanal {
+        EnCanal {
+            entregas: Entregas::default(),
+            limitador: Limitador::default(),
+            abierto: Instant::now(),
+            ultimo: None,
+            calla_desde: None,
+            avanzo: false,
+            partida: 0,
+        }
+    }
+
+    /// El paquete con todo lo que no ha confirmado.
+    fn paquete(&mut self, partida: u32) -> Bytes {
+        let ahora = Instant::now();
+        if self.partida != partida {
+            self.partida = partida;
+            self.calla_desde = None;
+        }
+        self.calla_desde.get_or_insert(ahora);
+        let eco = self.ultimo.map_or(Eco::default(), |(numero, llego)| Eco {
+            numero,
+            espera_ms: (ahora - llego).as_millis().min(u16::MAX.into()) as u16,
+        });
+        paquete::estado(partida, eco, self.entregas.pendientes())
+    }
+
+    /// Lee un paquete suyo. Devuelve lo de `player_input`, ya limpio, si trae algo que la sala deba ver.
+    fn recibir(&mut self, bytes: &[u8], partida: u32) -> Option<Value> {
+        let llega = paquete::leer_entrada(bytes)?;
+        if self
+            .ultimo
+            .is_some_and(|(numero, _)| llega.numero <= numero)
+        {
+            return None; // repetido, o lo pasó uno más nuevo, que ya traía lo mismo
+        }
+        self.ultimo = Some((llega.numero, Instant::now()));
+        if llega.partida != partida {
+            return None;
+        }
+        if self.entregas.confirmar(llega.confirmado) {
+            self.avanzo = true;
+            self.calla_desde = None;
+        }
+        let ms = self.abierto.elapsed().as_secs_f64() * 1000.0;
+        let datos = llega.datos?;
+        let deja = self.limitador.deja(pasos(), ms);
+        deja.then(|| limpiar(pasos().ev, &datos)).flatten()
+    }
+}
+
+/// `player_input`: lo único que llega por el canal.
+fn pasos() -> &'static Mensaje {
+    mensaje("player_input").expect("está en MENSAJES")
+}
+
 /// Una conexión abierta, haya entrado o no.
 pub struct Conexion {
     pub socket: SocketRef,
     pub compuerta: Compuerta,
     pub ip: Option<IpAddr>,
+    via: Via,
+    /// Cuándo no dio abasto su canal, dentro de la ventana.
+    tropiezos: Vec<Instant>,
     /// `socket.handshake.issued`
     desde: f64,
     /// `socket.data.playerId`
@@ -73,6 +183,8 @@ impl Conexion {
             socket,
             compuerta,
             ip,
+            via: Via::Cable,
+            tropiezos: Vec::new(),
             desde: reloj(),
             jugador: None,
             sin_confirmar: false,
@@ -84,6 +196,39 @@ impl Conexion {
         if self.socket.emit(nombre, sobre).is_err() {
             self.compuerta.pedir_clave();
         }
+    }
+
+    /// Lo que le toca en este tick.
+    fn turno(&self) -> Turno {
+        match self.via {
+            Via::Cable => self.compuerta.turno(),
+            Via::Canal(_) => self.compuerta.turno_del_canal(),
+        }
+    }
+
+    /// Deja el canal. Pueden faltarle ticks de los que iban por él, así que empieza con uno clave.
+    fn volver_al_cable(&mut self) {
+        self.via = Via::Cable;
+        self.compuerta.pedir_clave();
+    }
+
+    /// Su canal se quedó atrás. Devuelve si ya son muchas veces: entonces vuelve al WebSocket y no se le ofrece otro.
+    fn tropezar(&mut self) -> bool {
+        let Via::Canal(en) = &mut self.via else {
+            return false;
+        };
+        if !std::mem::take(&mut en.avanzo) {
+            return false;
+        }
+        let ahora = Instant::now();
+        self.tropiezos.retain(|t| ahora - *t < VENTANA_DE_TROPIEZOS);
+        self.tropiezos.push(ahora);
+        let muchos = self.tropiezos.len() >= MAX_TROPIEZOS;
+        if muchos {
+            self.socket.extensions.insert(SinCanal);
+            self.volver_al_cable();
+        }
+        muchos
     }
 
     /// `kicked` y a la calle.
@@ -117,6 +262,8 @@ pub struct Reglas {
     pub red: Value,
     /// `LOG_CONNECTIONS`: escribir en la consola quién entra y quién sale. El panel lo cambia.
     pub anotar: Arc<AtomicBool>,
+    /// El canal UDP, si este servidor lo ofrece.
+    pub canal: Option<Canal>,
 }
 
 pub struct Conexiones {
@@ -175,6 +322,18 @@ impl Conexiones {
             Orden::Llega(c) => self.llegar(*c),
             Orden::Mensaje(de, que, datos) => self.mensaje(de, que, &datos),
             Orden::Cierra { cual, corte } => self.cerrarse(cual, corte),
+            Orden::CanalAbierto(cual) => {
+                if let Some(c) = self.abiertas.get_mut(&cual) {
+                    // Sin fotograma clave: lo de antes le llega completo por el cable, y lo que sigue, por aquí
+                    c.via = Via::Canal(EnCanal::nuevo());
+                }
+            }
+            Orden::PorCanal(de, bytes) => self.recibir_por_canal(de, &bytes),
+            Orden::CanalCerrado(cual) => {
+                if let Some(c) = self.abiertas.get_mut(&cual) {
+                    c.volver_al_cable();
+                }
+            }
             Orden::Informe(de, ip, informe) => {
                 let id = self.abiertas.get(&de).and_then(|c| c.jugador.as_ref());
                 let jugador = id.and_then(|id| self.sala.jugadores.get(id));
@@ -202,6 +361,9 @@ impl Conexiones {
         c.mandar("network_info", &Sobre::suelto(self.reglas.red.clone()));
         // Solo a quien se conecta: los demás ya lo tienen
         c.mandar("lobby_state", &Sobre::suelto(self.sala.estado_de_sala()));
+        if self.reglas.canal.is_some() {
+            c.mandar("channel_ready", &Sobre::suelto(Value::Null));
+        }
         self.abiertas.insert(c.socket.id, c);
     }
 
@@ -231,6 +393,25 @@ impl Conexiones {
             }
             Destino::Juego | Destino::Anfitrion => self.aplicar(que.ev, &id, datos),
         }
+    }
+
+    fn recibir_por_canal(&mut self, de: Sid, bytes: &[u8]) {
+        let partida = self.partida();
+        let Some(Conexion {
+            via: Via::Canal(canal),
+            ..
+        }) = self.abiertas.get_mut(&de)
+        else {
+            return; // llegó cuando ya se había dejado de usar
+        };
+        if let Some(datos) = canal.recibir(bytes, partida) {
+            self.mensaje(de, pasos(), &datos);
+        }
+    }
+
+    /// El `matchId` de la partida en curso.
+    fn partida(&self) -> u32 {
+        self.sala.numero_partida as u32
     }
 
     /// `room.input(ev, id, data, …)`: se graba, se aplica y salen sus avisos.
@@ -353,6 +534,9 @@ impl Conexiones {
         let Some(c) = self.abiertas.remove(&cual) else {
             return;
         };
+        if let Some(canal) = &self.reglas.canal {
+            canal.cerrar(cual);
+        }
         let Some(id) = c.jugador else {
             return; // no llegó a entrar, o se la echó y su jugador ya no es suyo
         };
@@ -382,6 +566,7 @@ impl Conexiones {
             self.quitar(&id);
         }
         self.entregar_malla();
+        self.dejar_los_canales_callados(ahora);
         if manda && self.sala.fase == Fase::Jugando {
             self.mirar_compuertas();
         }
@@ -394,10 +579,33 @@ impl Conexiones {
         self.pedir_malla();
     }
 
+    /// Quien no contesta por el canal vuelve al WebSocket. Su canal se cierra: si aún vive, su cliente abre otro.
+    fn dejar_los_canales_callados(&mut self, ahora: Instant) {
+        if self.sala.fase == Fase::Sala {
+            return; // no hay ticks que confirmar
+        }
+        for (cual, c) in &mut self.abiertas {
+            let Via::Canal(EnCanal {
+                calla_desde: Some(desde),
+                ..
+            }) = c.via
+            else {
+                continue;
+            };
+            if ahora.saturating_duration_since(desde) > PLAZO_DEL_CANAL {
+                c.tropezar();
+                c.volver_al_cable();
+                if let Some(canal) = &self.reglas.canal {
+                    canal.cerrar(*cual);
+                }
+            }
+        }
+    }
+
     /// `sendGate.split(…)`
     fn mirar_compuertas(&mut self) {
         for (id, cual) in &self.de_jugador {
-            match self.abiertas.get(cual).map(|c| c.compuerta.turno()) {
+            match self.abiertas.get(cual).map(Conexion::turno) {
                 Some(Turno::Saltar) => {
                     self.sala.sin_tick.insert(id.clone());
                 }
@@ -444,13 +652,36 @@ impl Conexiones {
         }
     }
 
-    fn mandar(&self, aviso: Aviso) {
+    fn mandar(&mut self, aviso: Aviso) {
         let nombre = aviso.nombre;
         let para = aviso.para.clone();
         let sobre = Sobre::de(aviso);
+        let partida = self.partida();
+        // Por el canal no va: uno grande podría no caber antes de caducar, y sin él nada de lo que sigue sirve
+        let clave = sobre.numero("k").is_some();
+        let cuerpo = LazyCell::new(|| paquete::cuerpo(&sobre));
         let a = |cual: &Sid| {
-            if let Some(c) = self.abiertas.get(cual) {
-                c.mandar(nombre, &sobre);
+            let Some(c) = self.abiertas.get_mut(cual) else {
+                return;
+            };
+            match (&mut c.via, &self.reglas.canal) {
+                (Via::Canal(en), Some(canal)) if nombre == "world_tick" && !clave => {
+                    let n = sobre.numero("n").map_or(0, |n| n as u32);
+                    match en.entregas.agregar(n, cuerpo.clone()) {
+                        Agregado::Listo => canal.mandar(*cual, en.paquete(partida)),
+                        Agregado::PideClave => {
+                            c.compuerta.pedir_clave();
+                            if c.tropezar() {
+                                canal.cerrar(*cual);
+                            }
+                        }
+                    }
+                }
+                (Via::Canal(en), _) if nombre == "world_tick" => {
+                    en.entregas.olvidar();
+                    c.mandar(nombre, &sobre);
+                }
+                _ => c.mandar(nombre, &sobre),
             }
         };
         match para {

@@ -7,8 +7,11 @@
 const MIN_PLAYED_MS = 60_000;
 /** Nombre en el informe y cuenta del simulador. Cada mapa crea otro, con las cuentas en 0. */
 const SIM_FIELDS = [['pasos', 'steps'], ['fallbacks', 'fallbacks'], ['fallas', 'failures'], ['distintos', 'mismatches']];
-/** Cuentas del decodificador, acumuladas por la página. */
-const PROTO_FIELDS = [['protoTablas', 'protoTables'], ['protoDistintos', 'protoMismatches'], ['protoFallbacks', 'protoFallbacks']];
+/** Cuentas acumuladas por la página: las del decodificador y las veces que se pasó del canal UDP al WebSocket o al revés. */
+const PAGE_FIELDS = [
+  ['protoTablas', 'protoTables'], ['protoDistintos', 'protoMismatches'], ['protoFallbacks', 'protoFallbacks'],
+  ['cambiosTransporte', 'channelSwitches']
+];
 /** Con alguna por encima de 0 el informe se manda aunque se haya jugado poco: una falla no se calla. */
 const FAILURE_FIELDS = ['fallas', 'distintos', 'protoDistintos'];
 
@@ -26,9 +29,11 @@ export function percentile(values, q) {
 }
 
 /**
- * `totals`: { sim, steps, fallbacks, failures, mismatches, corrections, protoTables, protoMismatches, protoFallbacks },
+ * `totals`: { sim, steps, fallbacks, failures, mismatches, corrections, protoTables, protoMismatches, protoFallbacks,
+ * channelSwitches },
  * sin valor lo que no exista; `sim` es el simulador del que salen las cuentas, para saber si cambió. `info`:
- * { modo, proto, mapa, calidad, jugador }, con modo y proto en 'js', 'wasm' o 'sombra'.
+ * { modo, proto, mapa, calidad, jugador, transporte }, con modo y proto en 'js', 'wasm' o 'sombra', y transporte en 'udp' o
+ * 'ws'.
  * @param {{ send: (fields: Record<string, any>) => void, now?: () => number }} o
  */
 export function createWasmReport({ send, now = () => performance.now() }) {
@@ -60,7 +65,7 @@ export function createWasmReport({ send, now = () => performance.now() }) {
     const minutes = playedMs / 60_000;
     const fields = { ...info, minutos: round2(minutes) };
     for (const [name, k] of SIM_FIELDS) if (totals[k] != null) fields[name] = totals[k] - (otherSim ? 0 : base[k] ?? 0);
-    for (const [name, k] of PROTO_FIELDS) if (totals[k] != null) fields[name] = totals[k] - (base[k] ?? 0);
+    for (const [name, k] of PAGE_FIELDS) if (totals[k] != null) fields[name] = totals[k] - (base[k] ?? 0);
     // Distintos solo dice algo si se comparó: en sombra y con algún paso (o tabla) que sí dio el WASM
     if (info.modo !== 'sombra' || !(fields.pasos > fields.fallbacks)) delete fields.distintos;
     if (info.proto !== 'sombra' || !(fields.protoTablas > fields.protoFallbacks)) delete fields.protoDistintos;

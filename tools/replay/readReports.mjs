@@ -32,7 +32,7 @@ const MIN_FPS_SHARE = 0.95;
 const MEASURED = ['wasm', 'sombra'];
 /** Los mapas de las 5 partidas (docs/PRUEBA_LAN_RUST.md): Correcciones los pide todos y se avisa a quién le falta alguno. */
 const SESSION_MAPS = ['cocora', 'malecon_rio', 'pueblo_atomico', 'carguero'];
-const COLUMNS = ['minutos', 'pasos', 'fallbacks', 'fallas', 'distintos', 'protoTablas', 'protoDistintos', 'correcciones', 'pingP50', 'pingP99', 'fpsP5'];
+const COLUMNS = ['minutos', 'pasos', 'fallbacks', 'fallas', 'distintos', 'protoTablas', 'protoDistintos', 'correcciones', 'pingP50', 'pingP99', 'fpsP5', 'transporte'];
 /** Letras que se muestran del mensaje de un aviso. */
 const MAX_MESSAGE = 120;
 const USAGE = [
@@ -316,21 +316,34 @@ function table(reports) {
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
+/** Los caminos del `world_tick`: el campo `transporte` y cómo se escribe. Una línea sin el campo es de antes del canal UDP. */
+const TRANSPORTS = [['udp', 'UDP'], ['ws', 'WebSocket']];
+const transportOf = (report) => report.fields.transporte ?? 'ws';
+
 /**
  * El ping y las correcciones de cada mapa, con los dos modos juntos: no deciden nada aquí. En la sesión cada mapa se juega en
- * un solo servidor, y así se comparan el de Node y el de Rust.
+ * un solo servidor, y así se comparan el de Node y el de Rust. Si en un mapa alguien usó el canal UDP, cada camino va aparte.
  * @param {Report[]} reports
  */
 function describeMaps(reports) {
   const maps = [...new Set(reports.map((r) => r.fields.mapa).filter(Boolean))];
-  return ['Por mapa (medianas):', ...maps.map((map) => {
-    const lines = reports.filter((r) => r.fields.mapa === map);
-    const [p50, p99] = ['pingP50', 'pingP99'].map((key) => lines.map((r) => num(r, key)).filter((n) => n !== null));
-    const ping = p50.length && p99.length ? `ping ${round2(median(p50))} ms, p99 ${round2(median(p99))} ms` : 'sin ping';
-    const { people, minutes, median: perMinute } = measureCorrections(lines);
-    const amount = `(${plural(people, 'persona', 'personas')}, ${round2(minutes)} min)`;
-    return `  ${map}: ${ping}; ${perMinute === null ? 'sin' : decimal(perMinute)} correcciones por minuto ${amount}`;
+  return ['Por mapa (medianas):', ...maps.flatMap((map) => {
+    const all = reports.filter((r) => r.fields.mapa === map);
+    if (all.every((r) => transportOf(r) === 'ws')) return [describeMap(map, all)];
+    return TRANSPORTS.map(([id, name]) => [`${map} por ${name}`, all.filter((r) => transportOf(r) === id)])
+      .filter(([, lines]) => lines.length)
+      .map(([title, lines]) => describeMap(title, lines));
   })];
+}
+
+/** @param {string} title @param {Report[]} lines */
+function describeMap(title, lines) {
+  const [p50, p99] = ['pingP50', 'pingP99'].map((key) => lines.map((r) => num(r, key)).filter((n) => n !== null));
+  const ping = p50.length && p99.length ? `ping ${round2(median(p50))} ms, p99 ${round2(median(p99))} ms` : 'sin ping';
+  const { people, minutes, median: perMinute } = measureCorrections(lines);
+  const switches = lines.reduce((sum, r) => sum + (num(r, 'cambiosTransporte') ?? 0), 0);
+  const amount = `(${plural(people, 'persona', 'personas')}, ${round2(minutes)} min${switches ? `; ${plural(switches, 'cambio', 'cambios')} de camino` : ''})`;
+  return `  ${title}: ${ping}; ${perMinute === null ? 'sin' : decimal(perMinute)} correcciones por minuto ${amount}`;
 }
 
 /**

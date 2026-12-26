@@ -116,7 +116,7 @@ const fn conexion(ev: &'static str, limite: f64) -> Mensaje {
 /// Así están en Node: sin fila en `RATE_LIMITS`.
 const SIN_LIMITE: f64 = 0.0;
 
-/// Todos los de `C2S`, menos `perf_report`: de ese se encarga `informe`.
+/// Todos los de `C2S`, menos `perf_report` y `channel_offer`: de esos se encargan `informe` y `canal`.
 pub const MENSAJES: [Mensaje; 53] = [
     m("player_input", 40.0),
     m("world_resync", 2.0),
@@ -174,8 +174,7 @@ pub const MENSAJES: [Mensaje; 53] = [
 ];
 
 /// El mensaje con ese nombre, si se atiende.
-#[cfg(test)]
-fn mensaje(ev: &str) -> Option<&'static Mensaje> {
+pub fn mensaje(ev: &str) -> Option<&'static Mensaje> {
     MENSAJES.iter().find(|m| m.ev == ev)
 }
 
@@ -724,7 +723,8 @@ mod tests {
         };
         for ev in lista("todos") {
             let Some(m) = mensaje(ev) else {
-                assert_eq!(ev, "perf_report", "nadie atiende «{ev}»");
+                let aparte = ["perf_report", "channel_offer"];
+                assert!(aparte.contains(&ev), "nadie atiende «{ev}»");
                 continue;
             };
             let destino = match ev {
@@ -744,7 +744,7 @@ mod tests {
             let pasa_tal_cual = limpiar(ev, &Value::Null) == Some(Value::Null);
             assert_eq!(pasa_tal_cual, !con_saneador, "{ev}");
         }
-        assert_eq!(MENSAJES.len() + 1, lista("todos").len());
+        assert_eq!(MENSAJES.len() + 2, lista("todos").len());
         assert_eq!(v["maxBytes"], MAX_BYTES_MENSAJE);
     }
 

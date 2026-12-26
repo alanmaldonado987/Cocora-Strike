@@ -1,8 +1,8 @@
 # Prueba en la LAN: movimiento y servidor en Rust
 
-Con esta sesión el equipo decide si cierra las fases 1, 2 y 3 de la migración a Rust. Se juegan 5 partidas entre 5 y 7 personas para las fases 1 y 2: las dos primeras en el servidor de siempre (Node) y las otras tres en el de Rust. Para la fase 3 son cuatro más, todas en el de Rust y con 7 personas o más («7. Las partidas de la fase 3»); pueden ser otro día. Se graban en el PC que hace de servidor, y cada navegador manda solo un resumen. Las tablas de decisión están en [MIGRACION_RUST.md](MIGRACION_RUST.md): «Cierre de la fase 1», «Tabla de salida de la fase 2» (en «Fase 2f») y «Tabla de salida de la fase 3» (en «Fase 3g»).
+Con esta sesión el equipo decide si cierra las fases 1 a 4 de la migración a Rust. Se juegan 5 partidas entre 5 y 7 personas para las fases 1 y 2: las dos primeras en el servidor de siempre (Node) y las otras tres en el de Rust. Para la fase 3 son cuatro más, todas en el de Rust y con 7 personas o más («7. Las partidas de la fase 3»), y para la fase 4, dos («8. Las partidas de la fase 4»); pueden ser otro día. Se graban en el PC que hace de servidor, y cada navegador manda solo un resumen. Las tablas de decisión están en [MIGRACION_RUST.md](MIGRACION_RUST.md): «Cierre de la fase 1», «Tabla de salida de la fase 2» (en «Fase 2f»), «Tabla de salida de la fase 3» (en «Fase 3g») y «Tabla de salida de la fase 4» (en «Fase 4»).
 
-Reserven unas dos horas para las cinco primeras, y otra hora y media para las de la fase 3: 5 partidas de entre 10 y 20 minutos, los cambios de servidor y la revisión, que se hace antes de que la gente se vaya.
+Reserven unas dos horas para las cinco primeras, otra hora y media para las de la fase 3 y tres cuartos de hora para las de la fase 4: 5 partidas de entre 10 y 20 minutos, los cambios de servidor y la revisión, que se hace antes de que la gente se vaya.
 
 **Privacidad.** Las grabaciones (`recordings/`) y el registro (`logs/`) tienen nombres de personas y direcciones de la red. Se quedan en el PC del servidor: no van a git, ni a un chat, ni a ningún servicio.
 
@@ -259,6 +259,35 @@ node tools/replay/readReports.mjs logs\errores-AAAA-MM-DD.log --desde 22:15 --ha
 
 Las líneas de la 7 y la 8 van en la tabla de la fase 3 al lado de las de la 1 y la 2.
 
+## 8. Las partidas de la fase 4
+
+Prueban el canal UDP: el estado del mundo y los pasos de cada jugador viajan sin esperar a que el Wi-Fi reponga lo perdido. Es la misma partida dos veces, en el servidor de Rust, con 7 personas o más y bots. Lo que importa es quién juega por Wi-Fi: anótalo.
+
+| Partida | Modo | Mapa | Enlace de todos |
+| --- | --- | --- | --- |
+| 11 | Battle Royale | Valle del Cocora | `?protowasm` |
+| 12 | Battle Royale | Valle del Cocora | `?protowasm&sincanal` |
+
+Las dos con el mismo servidor, que ofrece el canal solo si se le pide:
+
+```powershell
+$env:COCORA_CANAL='1'; $env:COCORA_GRABAR='1'; $env:HOST='0.0.0.0'; $env:PORT='3000'; .\rust\target\release\cocora-server.exe
+```
+
+- **Va bien si** la consola muestra `canal UDP: abierto en el puerto 3000`.
+- **Si dice que no se pudo abrir,** otro programa usa ese puerto UDP. Se juega igual por WebSocket, pero la partida 11 no probaría nada: cambia `PORT`.
+- **Si Windows pregunta por la red,** es la misma pregunta del paso 2, y decide quien aloja: el permiso de `cocora-server` vale para TCP y para UDP. Con el UDP cerrado nadie se queda por fuera: a los 4 segundos el navegador deja de insistir y todo sigue por WebSocket.
+
+Antes de la partida 12, detén el servidor y arráncalo otra vez, como en las demás. Al terminar, borra la variable con `Remove-Item Env:COCORA_CANAL`.
+
+Revisa las dos grabaciones como en el paso 5. Luego corre una vez los informes con las horas de las dos partidas:
+
+```powershell
+node tools/replay/readReports.mjs logs\errores-AAAA-MM-DD.log --desde 22:40 --hasta 23:20 --personas 7
+```
+
+En la tabla, la columna `transporte` dice por dónde terminó cada persona. En `Por mapa` salen dos líneas, `cocora por UDP` y `cocora por WebSocket`: cópialas en la tabla de la fase 4. **Si en la partida 11 alguien sale con `ws`,** a esa persona no le abrió el canal, o su red no daba abasto y el servidor lo dejó: anota si iba por Wi-Fi, por cable o en teléfono. Los `cambios de camino` dicen cuántas veces se cayó y volvió: uno o dos al empezar son normales, porque el navegador deja de contestar mientras arma el mapa.
+
 ## Lo que ya se probó y lo que falta
 
-El 22-12-2026 se grabó un servidor real con 7 clientes automáticos (no personas) en 5 mapas, con reconexiones, pasajero, carrusel y bots: 0 diferencias. El 24-12-2026 se ensayaron las partidas de Rust: una completa en el Carguero con dos navegadores y cinco jugadores automáticos, con los mismos comandos y enlaces, también por la dirección de la red. El 25-12-2026 se ensayaron las partidas 7 a 10, de minuto y medio, con un navegador y seis jugadores automáticos en el mismo equipo. Falta probar con personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas. En la partida 2, pidan a alguien que vaya de **pasajero** en un vehículo y que suba al **carrusel** del Malecón.
+El 22-12-2026 se grabó un servidor real con 7 clientes automáticos (no personas) en 5 mapas, con reconexiones, pasajero, carrusel y bots: 0 diferencias. El 24-12-2026 se ensayaron las partidas de Rust: una completa en el Carguero con dos navegadores y cinco jugadores automáticos, con los mismos comandos y enlaces, también por la dirección de la red. El 25-12-2026 se ensayaron las partidas 7 a 10, de minuto y medio, con un navegador y seis jugadores automáticos en el mismo equipo, y la 11 y la 12, de la misma forma. Falta probar con personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas. En la partida 2, pidan a alguien que vaya de **pasajero** en un vehículo y que suba al **carrusel** del Malecón.

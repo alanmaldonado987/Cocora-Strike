@@ -1,16 +1,18 @@
 //! Servidor de partidas de CocoraStrike en Rust (fases 2 y 3 de docs/MIGRACION_RUST.md). Juega todos
 //! los modos en los cuatro mapas con el cliente de hoy, menos el campo de pruebas, que sigue en `server/index.js`.
 //!
-//! `archivos` (con `pagina` y `comprimidos`) y `web` son lo que se pide por HTTP, `red` recibe y limpia los mensajes, `ritmo` es el hilo de la sala (`cocora-sala`), `conexiones` sabe quién es quién y
+//! `archivos` (con `pagina` y `comprimidos`) y `web` son lo que se pide por HTTP, `red` recibe y limpia los mensajes, `canal` es el estado del mundo por UDP, `ritmo` es el hilo de la sala (`cocora-sala`), `conexiones` sabe quién es quién y
 //! `mallas` arma el mapa y la navegación de los bots en otro hilo. `registro` guarda los errores en `logs/` y `red_local` da las
 //! direcciones de este equipo. `admin` es el panel `/admin` y `consola` guarda lo último que se escribió, para él. Con `--eco` abre en su lugar la sala de prueba de la
 //! conexión, la de `test/rustSocket.test.js`. Las opciones están en `opciones`.
 
 mod admin;
 mod archivos;
+mod canal;
 mod comprimidos;
 mod conexiones;
 mod consola;
+mod entregas;
 mod envio;
 mod fichas;
 mod informe;
@@ -18,6 +20,7 @@ mod limpieza;
 mod mallas;
 mod opciones;
 mod pagina;
+mod paquete;
 mod red;
 mod red_local;
 mod registro;
@@ -28,6 +31,7 @@ mod web;
 use archivos::Archivos;
 use axum::routing::get;
 use axum::{Json, Router};
+use canal::{Canal, Tarea};
 use cocora_sala::grabacion::Grabador;
 use cocora_sala::Sala;
 use conexiones::{Conexiones, Orden, Reglas};
@@ -53,7 +57,12 @@ fn direcciones_lan(direccion: IpAddr) -> Vec<Direccion> {
 }
 
 /// Abre el hilo de la sala. Devuelve por dónde hablarle.
-fn abrir_sala(o: &Opciones, red: Value, anotar: Arc<AtomicBool>) -> Result<Sender<Orden>, String> {
+fn abrir_sala(
+    o: &Opciones,
+    red: Value,
+    anotar: Arc<AtomicBool>,
+    canal: Option<Canal>,
+) -> Result<Sender<Orden>, String> {
     let mut azar = [0; 4];
     getrandom::fill(&mut azar).map_err(|e| format!("sin números al azar: {e}"))?;
     let semilla = u32::from_le_bytes(azar);
@@ -76,6 +85,7 @@ fn abrir_sala(o: &Opciones, red: Value, anotar: Arc<AtomicBool>) -> Result<Sende
         relevo_ficha: o.relevo_ficha,
         red,
         anotar,
+        canal,
     };
     let (ordenes, llegan) = channel();
     let entregar = ordenes.clone();
@@ -116,6 +126,20 @@ async fn esperar_cierre(sala: Sender<Orden>) {
     }
 }
 
+/// El canal UDP, si se pidió. Sin él se juega por el WebSocket: que no abra no es motivo para no arrancar.
+async fn abrir_canal(o: &Opciones, puerto: u16) -> Option<(Canal, Tarea)> {
+    if !o.canal {
+        return None;
+    }
+    let abierto = Canal::abrir(o.direccion, puerto).await;
+    if let Err(e) = &abierto {
+        CONSOLA.decir(&format!(
+            "canal UDP: no se pudo abrir el puerto {puerto} ({e}); se juega por WebSocket"
+        ));
+    }
+    abierto.ok()
+}
+
 async fn arrancar(o: Opciones) -> Result<(), String> {
     let al_escuchar = |e| format!("no se pudo escuchar en {}:{}: {e}", o.direccion, o.puerto);
     let escucha = TcpListener::bind((o.direccion, o.puerto))
@@ -123,8 +147,9 @@ async fn arrancar(o: Opciones) -> Result<(), String> {
         .map_err(al_escuchar)?;
     let puerto = escucha.local_addr().map_err(al_escuchar)?.port();
     let (capa, io) = red::socket_io();
+    let canal = abrir_canal(&o, puerto).await;
     if o.eco {
-        sala_prueba::abrir(io, o.bytes_tick);
+        sala_prueba::abrir(io, o.bytes_tick, canal);
         let rutas = Router::new().route("/health", get(async || Json(json!({ "status": "ok" }))));
         println!("escuchando en http://127.0.0.1:{puerto} (sala de prueba)");
         return red::servir(escucha, rutas.layer(capa))
@@ -143,8 +168,16 @@ async fn arrancar(o: Opciones) -> Result<(), String> {
     let registro = Arc::new(Registro::en(o.raiz.join(&o.registro_en)));
     registro.clone().anotar_panicos();
     let anotar = Arc::new(AtomicBool::new(o.anotar));
-    let sala = abrir_sala(&o, red.clone(), anotar.clone())?;
-    red::abrir_sala(&io, sala.clone(), o.personas, o.proxy);
+    let (canal, tarea) = canal.unzip();
+    let hay_canal = canal.is_some();
+    let sala = abrir_sala(&o, red.clone(), anotar.clone(), canal.clone())?;
+    if let Some(tarea) = tarea {
+        let sala = sala.clone();
+        tokio::spawn(tarea.correr(move |suceso| {
+            sala.send(suceso.into()).ok(); // (falla si el servidor se está cerrando)
+        }));
+    }
+    red::abrir_sala(&io, sala.clone(), o.personas, o.proxy, canal);
     let datos = admin::Datos::de(&o, puerto, lan, anotar);
     let hay_panel = o.admin.clave.is_some();
     let panel = admin::rutas(o.admin, datos, sala.clone());
@@ -159,6 +192,9 @@ async fn arrancar(o: Opciones) -> Result<(), String> {
     );
     CONSOLA.decir("Batalla en el Cocora, servidor en Rust (sin el campo de pruebas)");
     CONSOLA.decir(&format!("escuchando en http://127.0.0.1:{puerto}"));
+    if hay_canal {
+        CONSOLA.decir(&format!("canal UDP: abierto en el puerto {puerto}"));
+    }
     for url in &urls {
         CONSOLA.decir(&format!("en la red local: {url}"));
     }

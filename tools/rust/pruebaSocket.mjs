@@ -75,7 +75,20 @@ const TEST_LOG_DIR = path.join(tmpdir(), 'cocora-registro-pruebas');
  * @param {{ env?: Record<string, string> }} [opts] variables de entorno de más
  * @returns {Promise<{ url: string, pid: number, output: () => string, stop: () => void }>} output: lo que ha escrito
  */
-export function startServer(args = [], { env } = {}) {
+export async function startServer(args = [], { env } = {}) {
+  for (let left = PORT_ATTEMPTS; ; left--) {
+    const server = await launchServer(args, env);
+    // El canal UDP usa el número del puerto TCP libre que tocó, y en UDP ese puede ser de otro programa (Chrome abre muchos)
+    if (left === 1 || !server.output().includes(NO_CHANNEL_PORT)) return server;
+    server.stop();
+  }
+}
+
+const PORT_ATTEMPTS = 10;
+/** Lo que escribe rust/cocora-server/src/main.rs antes de decir dónde escucha. */
+const NO_CHANNEL_PORT = 'canal UDP: no se pudo abrir';
+
+function launchServer(args, env) {
   const child = spawn(serverBinary(), ['--puerto', '0', ...args], {
     cwd: ROOT, env: { ...process.env, ERROR_LOG_DIR: TEST_LOG_DIR, ...env }, stdio: ['ignore', 'pipe', 'inherit']
   });

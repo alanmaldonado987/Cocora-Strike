@@ -25,6 +25,7 @@ use socketioxide::{SocketIo, TransportType};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 
+use crate::canal::Canal;
 use crate::conexiones::{Conexion, Orden};
 use crate::informe::{self, es_de_la_red};
 use crate::limpieza::{limpiar, Limitador, MAX_BYTES_MENSAJE, MENSAJES};
@@ -37,6 +38,10 @@ const ESPERA_LATIDO: Duration = Duration::from_secs(20);
 /// Mensajes en cola por conexión. La librería corta a quien la tiene llena cuando le toca el latido, así que debe caber
 /// todo lo que se emite en los 30 s que una conexión muerta tarda en notarse (600 ticks y los avisos de la partida).
 const MAX_COLA: usize = 4096;
+/// La oferta de un navegador para un solo canal de datos ocupa menos de 1.000 caracteres.
+const MAX_OFERTA: usize = 8000;
+/// Un poco menos de un segundo: el cliente puede volver a ofrecer al segundo justo.
+const ENTRE_OFERTAS: Duration = Duration::from_millis(950);
 
 /// Socket.IO como lo configura `server/index.js`: WebSocket o sondeo, y sin comprimir.
 pub fn socket_io() -> (SocketIoLayer, SocketIo) {
@@ -52,7 +57,13 @@ pub fn socket_io() -> (SocketIoLayer, SocketIo) {
 }
 
 /// `attachConnections(io, room)`: todo lo que llega va al hilo de la sala.
-pub fn abrir_sala(io: &SocketIo, sala: Sender<Orden>, personas: usize, proxy: Proxy) {
+pub fn abrir_sala(
+    io: &SocketIo,
+    sala: Sender<Orden>,
+    personas: usize,
+    proxy: Proxy,
+    canal: Option<Canal>,
+) {
     // El navegador puede mandar en cuanto lee que entró, y eso sale antes de `conectar`: un mensaje sin manejador se
     // pierde sin aviso. Por eso se registran aquí, antes de aceptar
     let aceptar = move |socket: SocketRef, io: SocketIo| {
@@ -65,6 +76,9 @@ pub fn abrir_sala(io: &SocketIo, sala: Sender<Orden>, personas: usize, proxy: Pr
             proxy,
         };
         atender_mensajes(&socket, &puerta);
+        if let Some(canal) = &canal {
+            atender_ofertas(&socket, canal);
+        }
         socket.extensions.insert(puerta);
         ready(Ok(()))
     };
@@ -179,6 +193,34 @@ fn es_corte(motivo: DisconnectReason) -> bool {
     matches!(motivo, TransportClose | TransportError | HeartbeatTimeout)
 }
 
+/// `C2S.CHANNEL_OFFER`: el navegador quiere abrir su canal UDP. Una por segundo; lo que no se entiende no se contesta.
+pub fn atender_ofertas(socket: &SocketRef, canal: &Canal) {
+    let ultima: Arc<Mutex<Option<Instant>>> = Arc::default();
+    let canal = canal.clone();
+    socket.on(
+        "channel_offer",
+        move |socket: SocketRef, TryData(datos): TryData<Value>| {
+            let ahora = Instant::now();
+            let mut ultima = ultima.lock().unwrap_or_else(PoisonError::into_inner);
+            let sirve = socket.extensions.get::<SinCanal>().is_none();
+            if sirve && ultima.is_none_or(|u| ahora - u >= ENTRE_OFERTAS) {
+                *ultima = Some(ahora);
+                let aqui = cable(&socket).map(|c| c.aqui);
+                let datos = datos.unwrap_or_default();
+                let sdp = datos["sdp"].as_str().filter(|s| s.len() <= MAX_OFERTA);
+                if let (Some(aqui), Some(sdp)) = (aqui, sdp) {
+                    canal.ofrecer(socket, aqui, sdp);
+                }
+            }
+            ready(())
+        },
+    );
+}
+
+/// Marca de una conexión a la que el canal no le sirvió: sus ofertas ya no se contestan.
+#[derive(Clone)]
+pub struct SinCanal;
+
 /// Atiende hasta que se cierre el proceso.
 pub async fn servir(escucha: TcpListener, rutas: Router) -> io::Result<()> {
     let rutas = rutas.into_make_service_with_connect_info::<Cable>();
@@ -190,6 +232,8 @@ pub async fn servir(escucha: TcpListener, rutas: Router) -> io::Result<()> {
 pub struct Cable {
     salida: Salida,
     pub ip: IpAddr,
+    /// La dirección de este equipo por donde entró.
+    aqui: IpAddr,
 }
 
 fn cable(socket: &SocketRef) -> Option<&Cable> {
@@ -236,9 +280,12 @@ pub struct Salida(Arc<AtomicBool>);
 
 impl Connected<IncomingStream<'_, Escucha>> for Cable {
     fn connect_info(conexion: IncomingStream<'_, Escucha>) -> Self {
+        let ip = conexion.remote_addr().ip().to_canonical();
+        let aqui = conexion.io().tcp.local_addr();
         Cable {
             salida: conexion.io().salida.clone(),
-            ip: conexion.remote_addr().ip().to_canonical(),
+            ip,
+            aqui: aqui.map_or(ip, |a| a.ip().to_canonical()), // (falla si ya se cerró)
         }
     }
 }
@@ -359,7 +406,14 @@ impl Compuerta {
         if self.salida.0.load(Ordering::Relaxed) {
             self.pedir_clave();
             Turno::Saltar
-        } else if self.debe_clave.swap(false, Ordering::Relaxed) {
+        } else {
+            self.turno_del_canal()
+        }
+    }
+
+    /// Lo que le toca en este tick si recibe el mundo por el canal UDP: ahí no hay cola que se atasque.
+    pub fn turno_del_canal(&self) -> Turno {
+        if self.debe_clave.swap(false, Ordering::Relaxed) {
             Turno::FotogramaClave
         } else {
             Turno::Diferencial

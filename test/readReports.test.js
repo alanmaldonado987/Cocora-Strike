@@ -140,6 +140,22 @@ test('informes: el ping y las correcciones de cada mapa, para comparar los dos s
   ]);
 });
 
+test('informes: en un mapa jugado por los dos caminos, el ping y las correcciones van aparte', () => {
+  const line = (transporte, pingP50, correcciones, cambiosTransporte = 0) => ({ transporte, pingP50, pingP99: pingP50 * 10, correcciones, cambiosTransporte });
+  const r = people(session({
+    anaWasm: ['20:10:00', ANA, { ...WASM, ...line('udp', 4, 12) }],
+    betoSombra: ['20:10:00', BETO, { ...SOMBRA, ...line('udp', 8, 14, 2) }],
+    anaSombra: ['20:30:00', ANA, { ...SOMBRA, ...line('ws', 9, 20) }],
+    betoWasm: ['20:30:00', BETO, { ...WASM, pingP50: 11, pingP99: 90 }] // de antes de que hubiera canal: no trae el campo
+  }));
+  const lines = r.output.slice(r.output.indexOf('Por mapa')).split('\n').filter((l) => l.includes('cocora'));
+  assert.deepEqual(lines, [
+    '  cocora por UDP: ping 6 ms, p99 60 ms; 1,30 correcciones por minuto (2 personas, 20 min; 2 cambios de camino)',
+    '  cocora por WebSocket: ping 10 ms, p99 90 ms; 1,60 correcciones por minuto (2 personas, 20 min)'
+  ]);
+  assert.match(r.output, /fpsP5 +transporte/);
+});
+
 test('informes: cada regla de Predicción, y un campo que falta nunca vale 0', () => {
   const cases = [
     [{ ...WASM, pasos: 0, fallbacks: 0 }, /pasos/],

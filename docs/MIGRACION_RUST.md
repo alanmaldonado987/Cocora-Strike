@@ -2,7 +2,7 @@
 
 17 de diciembre de 2026 · Dairo Carrasquilla · Documento vivo: https://claude.ai/artifact/DUNrDjnRSUs4uELK3D4w8C
 
-**Estado (25-12-2026):** fase 0 terminada (código en `dev-dairo`, commit `9ee1f16`); falta su prueba de salida con las 5 partidas grabadas en la LAN. Fase 1a (riesgos y matemáticas) hecha: Rapier nativo da los mismos rayos que el WASM del juego, así que el servidor de Node sigue en JavaScript hasta la fase 2. Como `sin`, `cos`, `pow` y `atan2` de V8 no se pueden reproducir con `libm`, `shared/` usa desde el 19-12 sus propias versiones (`shared/detMath.js`, opción B en «Fase 1a»), iguales bit a bit a las de Rust. Fase 1b (terreno base del Valle) hecha el 19-12: `rust/cocora-map` genera la misma malla que Node en cinco semillas, 3 veces más rápido. Fase 1c-1 (estructuras del Valle) hecha el 19-12: cuevas, puentes, plaza, edificaciones de época, casas destructibles, colisiones, botín y `getGroundHeightAt` iguales bit a bit en cinco semillas. Fase 1c-2 (props y mapa armado) hecha el 19-12: el mapa completo del Valle tiene el mismo hash que `generateMap(seed, 'cocora')` en cinco semillas, contando 3.500 respuestas de sus consultas; con eso la fase 1c queda cerrada. Fase 1d-1 (escenarios pequeños) hecha el 19-12: Pueblo atómico y Carguero tienen el mismo hash que `generateMap` en cinco semillas. La 1d-2 (Malecón) se partió en tres; la 1d-2a (datos del Malecón y sectores Central y Norte) quedó hecha el 20-12: `generateMaleconMap` de los dos sectores tiene el mismo hash en cinco semillas, contando el reloj de la Luna del Río y del carrusel. La 1d-2b (Zona Sur) se partió en dos, y las dos quedaron hechas el 20-12: la 1d-2b-1 (trazado y suelo) y la 1d-2b-2 (colisionadores y piezas móviles). Con ellas, `generateMaleconMap(seed, 'malecon_sur')` tiene el mismo hash en cinco semillas, contando el reloj del parque y la secuencia del puente levadizo. La 1d-2c (mapa unido) también se partió en dos, y las dos quedaron hechas el 20-12: la 1d-2c-1 (datos y piezas del mapa unido que se calculan sin armarlo) y la 1d-2c-2 (el ensamblado). Con ellas, `generateMap(seed, 'malecon_rio')` tiene el mismo hash en cinco semillas, contando sus 3.391 consultas, y la fase 1d queda cerrada: todos los mapas de `generateMap` tienen puerto. La 1e (`cocora-sim`) se partió en dos. La 1e-1 (movimiento a pie) quedó hecha el 20-12: `paso_jugador` da, paso a paso, el mismo estado y los mismos eventos que `stepPlayer` en 10.000 pasos por mapa, en los cuatro mapas jugables, entre 2 y 5 veces más rápido. La 1e-2 (vehículos y Luna del Río) quedó hecha el 20-12: `stepVehicle` (con el helicóptero) y `stepPlayer` al volante, de pasajero, saltando carros y en la rueda dan lo mismo paso a paso en los cuatro mapas, unas 2 veces más rápido; con ella `stepPlayer` queda completo en Rust. La 1f (predicción del cliente con el WASM y decodificador de `cocora-proto`) se partió en dos. La 1f-1 quedó hecha el 22-12: con `?simwasm` el cliente predice y re-simula con `paso_jugador` compilado a WASM, sin pérdida de FPS en calidad baja y sin más correcciones que en JS en el Valle y el Malecón (contadas antes de acotar `syncMap`; después no se contaron); falta la sesión en la LAN con `?simwasm=sombra`. La 1f-2 (decodificador) tiene el código hecho el 22-12: `cocora-proto` lee las cuatro tablas binarias del `world_tick` igual que JS y el cliente la usa con `?protowasm`, apagado por defecto porque no da FPS. También quedaron listas las herramientas del cierre (`npm run repetir:rust` y el informe de cada jugador). **La fase 1 sigue abierta**: falta la sesión en la LAN ([PRUEBA_LAN_RUST.md](PRUEBA_LAN_RUST.md)) y llenar la tabla de «Cierre de la fase 1». La fase 2 se partió en 2a–2f y empezó sin esperar la sesión, por decisión del usuario. La 2a quedó hecha el 24-12: la rama está unida con `main`, las grabaciones guardan más estado, y Socket.IO y Recast funcionan en Rust (Recast, igual bit a bit). La 2b también quedó hecha el 24-12: las reglas de combate, el inventario y los modos están en `cocora-rules`, y los rayos contra el mapa en `cocora-rayos`, iguales bit a bit. La 2c (la sala), la 2d (los bots a pie) y la 2e (el servidor con red) quedaron hechas el mismo día: `cocora-server` abre el juego en el navegador y se juega Resurgimiento con bots en los dos escenarios. La 2f tiene el código hecho el mismo día (registro en `logs/`, sala llena, red mala y una hora seguida). **La fase 2 sigue abierta**: falta la sesión en la LAN, que cierra también la fase 1. La fase 3 se partió en 3a–3g; están hechas las siete: todos los modos en sus mapas, con vehículos y bots, menos el campo de pruebas; el panel de administración, y la carga con 30 personas. **La fase 3 también sigue abierta** por la misma sesión en la LAN, que cierra las tres. Sigue la fase 4, con plan escrito.
+**Estado (25-12-2026):** fase 0 terminada (código en `dev-dairo`, commit `9ee1f16`); falta su prueba de salida con las 5 partidas grabadas en la LAN. Fase 1a (riesgos y matemáticas) hecha: Rapier nativo da los mismos rayos que el WASM del juego, así que el servidor de Node sigue en JavaScript hasta la fase 2. Como `sin`, `cos`, `pow` y `atan2` de V8 no se pueden reproducir con `libm`, `shared/` usa desde el 19-12 sus propias versiones (`shared/detMath.js`, opción B en «Fase 1a»), iguales bit a bit a las de Rust. Fase 1b (terreno base del Valle) hecha el 19-12: `rust/cocora-map` genera la misma malla que Node en cinco semillas, 3 veces más rápido. Fase 1c-1 (estructuras del Valle) hecha el 19-12: cuevas, puentes, plaza, edificaciones de época, casas destructibles, colisiones, botín y `getGroundHeightAt` iguales bit a bit en cinco semillas. Fase 1c-2 (props y mapa armado) hecha el 19-12: el mapa completo del Valle tiene el mismo hash que `generateMap(seed, 'cocora')` en cinco semillas, contando 3.500 respuestas de sus consultas; con eso la fase 1c queda cerrada. Fase 1d-1 (escenarios pequeños) hecha el 19-12: Pueblo atómico y Carguero tienen el mismo hash que `generateMap` en cinco semillas. La 1d-2 (Malecón) se partió en tres; la 1d-2a (datos del Malecón y sectores Central y Norte) quedó hecha el 20-12: `generateMaleconMap` de los dos sectores tiene el mismo hash en cinco semillas, contando el reloj de la Luna del Río y del carrusel. La 1d-2b (Zona Sur) se partió en dos, y las dos quedaron hechas el 20-12: la 1d-2b-1 (trazado y suelo) y la 1d-2b-2 (colisionadores y piezas móviles). Con ellas, `generateMaleconMap(seed, 'malecon_sur')` tiene el mismo hash en cinco semillas, contando el reloj del parque y la secuencia del puente levadizo. La 1d-2c (mapa unido) también se partió en dos, y las dos quedaron hechas el 20-12: la 1d-2c-1 (datos y piezas del mapa unido que se calculan sin armarlo) y la 1d-2c-2 (el ensamblado). Con ellas, `generateMap(seed, 'malecon_rio')` tiene el mismo hash en cinco semillas, contando sus 3.391 consultas, y la fase 1d queda cerrada: todos los mapas de `generateMap` tienen puerto. La 1e (`cocora-sim`) se partió en dos. La 1e-1 (movimiento a pie) quedó hecha el 20-12: `paso_jugador` da, paso a paso, el mismo estado y los mismos eventos que `stepPlayer` en 10.000 pasos por mapa, en los cuatro mapas jugables, entre 2 y 5 veces más rápido. La 1e-2 (vehículos y Luna del Río) quedó hecha el 20-12: `stepVehicle` (con el helicóptero) y `stepPlayer` al volante, de pasajero, saltando carros y en la rueda dan lo mismo paso a paso en los cuatro mapas, unas 2 veces más rápido; con ella `stepPlayer` queda completo en Rust. La 1f (predicción del cliente con el WASM y decodificador de `cocora-proto`) se partió en dos. La 1f-1 quedó hecha el 22-12: con `?simwasm` el cliente predice y re-simula con `paso_jugador` compilado a WASM, sin pérdida de FPS en calidad baja y sin más correcciones que en JS en el Valle y el Malecón (contadas antes de acotar `syncMap`; después no se contaron); falta la sesión en la LAN con `?simwasm=sombra`. La 1f-2 (decodificador) tiene el código hecho el 22-12: `cocora-proto` lee las cuatro tablas binarias del `world_tick` igual que JS y el cliente la usa con `?protowasm`, apagado por defecto porque no da FPS. También quedaron listas las herramientas del cierre (`npm run repetir:rust` y el informe de cada jugador). **La fase 1 sigue abierta**: falta la sesión en la LAN ([PRUEBA_LAN_RUST.md](PRUEBA_LAN_RUST.md)) y llenar la tabla de «Cierre de la fase 1». La fase 2 se partió en 2a–2f y empezó sin esperar la sesión, por decisión del usuario. La 2a quedó hecha el 24-12: la rama está unida con `main`, las grabaciones guardan más estado, y Socket.IO y Recast funcionan en Rust (Recast, igual bit a bit). La 2b también quedó hecha el 24-12: las reglas de combate, el inventario y los modos están en `cocora-rules`, y los rayos contra el mapa en `cocora-rayos`, iguales bit a bit. La 2c (la sala), la 2d (los bots a pie) y la 2e (el servidor con red) quedaron hechas el mismo día: `cocora-server` abre el juego en el navegador y se juega Resurgimiento con bots en los dos escenarios. La 2f tiene el código hecho el mismo día (registro en `logs/`, sala llena, red mala y una hora seguida). **La fase 2 sigue abierta**: falta la sesión en la LAN, que cierra también la fase 1. La fase 3 se partió en 3a–3g; están hechas las siete: todos los modos en sus mapas, con vehículos y bots, menos el campo de pruebas; el panel de administración, y la carga con 30 personas. **La fase 3 también sigue abierta** por la misma sesión en la LAN. La fase 4 tiene el código hecho el 25-12: con `COCORA_CANAL=1`, el estado del mundo y los pasos van por UDP (WebRTC, no WebTransport: el motivo está en «Fase 4»). **También queda abierta** hasta la sesión, que cierra las cuatro. Sigue la fase 5, el corte.
 
 ## Fases atendidas
 
@@ -1041,13 +1041,96 @@ node --test test/rustServidorHttp.test.js test/rustServidorRegistro.test.js test
 node tools/rust/medirServidor.mjs rust --modo royale --mapa cocora --personas 30 --repetir
 ```
 
+### Fase 4 · Canal UDP — 25-12-2026
+
+Plan: [docs/superpowers/plans/2026-12-25-fase4-canal-udp.md](superpowers/plans/2026-12-25-fase4-canal-udp.md). El `world_tick` y los pasos del jugador pueden ir por UDP: un paquete perdido en el Wi-Fi ya no detiene lo que viene detrás. Viene apagado: el servidor de Rust lo ofrece con `COCORA_CANAL=1`, y con Node nada cambia. **La fase 4 queda con el código terminado y abierta:** falta la sesión con personas.
+
+**No es WebTransport, como decía el plan general, sino un canal de datos de WebRTC.** El navegador solo da WebTransport en páginas seguras, y en la LAN se entra por `http://<IP>`: ahí `WebTransport` no existe (comprobado en Chrome 159). WebRTC sí, sin certificados ni servicios de afuera.
+
+| Pieza | Qué hace | Prueba |
+| --- | --- | --- |
+| `rust/cocora-server/src/canal.rs` | Un puerto UDP para todos, el mismo número que el de la web. La oferta y la respuesta van por Socket.IO (`channel_ready`, `channel_offer`, `channel_answer`) | `rustCanal`, con Chrome |
+| `paquete.rs` y `client/js/net/channelPackets.js` | El formato de los paquetes, en los dos lados | `channelPackets` y 400 paquetes en `canal.jsonl` |
+| `entregas.rs` | Cada paquete lleva todos los ticks sin confirmar (hasta 8): lo perdido se repone con el siguiente | `rustCanal` |
+| `client/js/net/worldChannel.js`, `rtcChannel.js` | Qué se aplica, qué se confirma y qué se repite; el ping va por el canal | `worldChannel` |
+| `tools/rust/redMalaUdp.mjs`, `medirCanal.mjs` | Una red que pierde datagramas, y la comparación con el WebSocket | `redMalaUdp` |
+
+**Cómo se reparten los caminos:**
+
+- **Por el canal:** los `world_tick` normales, los pasos y el ping.
+- **Por el WebSocket:** los eventos, que deben llegar todos, y los fotogramas clave. Uno grande puede no caber por el canal antes de caducar, y sin él nada de lo que sigue sirve.
+- **Si el canal no abre en 4 s,** se juega por WebSocket. **Si se calla,** el servidor vuelve al WebSocket al segundo; el cliente abre otro 5 s después.
+- Un tick al que le falta el anterior espera: el anterior puede venir aún por el otro camino.
+
+**Lo que costó encontrar: SCTP frena.** Debajo de un canal de WebRTC va SCTP, que ante una pérdida baja el ritmo como TCP. Con `maxRetransmits: 0`, un paquete perdido cuenta como «en camino» hasta un segundo; mientras tanto no sale nada y los ticks hacen fila. Con 30 ± 10 ms y sin pérdidas ya había esperas de 322 ms, y con un 3 % de pérdida, de más de un segundo: peor que el WebSocket. Las pruebas que tiran paquetes ya recibidos no lo ven. Se arregló con cuatro cambios:
+
+1. **Lo mandado caduca a los 100 ms** (`maxPacketLifeTime`), en vez de contar reenvíos.
+2. **Los fotogramas clave van por el WebSocket.** Con 160 ms de ida y vuelta, el primero no cabía a tiempo y el canal se abría y se cerraba sin parar.
+3. **Un canal vive si el cliente confirma ticks nuevos,** no solo si manda pasos: sus pasos pueden llegar aunque a él no le llegue nada.
+4. **Un canal que no da abasto se deja.** Si se queda atrás tres veces en 30 s, esa persona sigue por el WebSocket hasta que vuelva a conectarse.
+
+**Con pérdida simulada** (`medirCanal.mjs`): 8 personas y 8 bots en el Valle, un minuto por caso, con 30 ± 10 ms en cada sentido. Las personas son jugadores automáticos en páginas de Chrome que cargan solo la red del juego.
+
+| Pérdida | Ping p50 / p99, canal | Ping p50 / p99, WebSocket | Espera entre ticks p99 / máx., canal | Igual, WebSocket | Bajada por persona, canal / WebSocket |
+| --- | --- | --- | --- | --- | --- |
+| 0 % | 78 / 100 ms | 81 / 99 ms | 66 / 88 ms | 69 / 80 ms | 47 / 19 KB/s |
+| 1 % | 77 / 100 ms | 81 / 289 ms | 98 / 161 ms | 233 / 273 ms | 41 / 18 KB/s |
+| 3 % | 78 / 131 ms | 81 / 360 ms | 113 / 263 ms | 254 / 275 ms | 51 / 23 KB/s |
+| 5 % | 79 / 128 ms | 88 / 378 ms | 145 / 296 ms | 258 / 281 ms | 51 / 20 KB/s |
+
+En los ocho casos nadie se desconectó ni perdió un tick, y ningún canal se cayó. **Sin pérdidas el canal no mejora nada y baja 2,4 veces más datos:** solo sirve si la red pierde paquetes, y eso lo dirá la sesión. La pérdida del WebSocket es la de `redMala.mjs`: lo perdido llega 200 ms tarde y frena lo de atrás.
+
+**Con 30 personas y 8 bots en el Malecón,** sin retardo ni pérdida (95 % / máximo del tick): 3,46 / 16,25 ms con canal y 2,66 / 19,33 ms sin él.
+
+**Con el juego completo** (Chrome, unos 35 s por caso), comparando el último tick del navegador con lo que vio otro cliente por WebSocket. En los cinco casos quedaron iguales, sin errores en la consola:
+
+| Caso | Correcciones |
+| --- | --- |
+| Pueblo con bots, por el canal | 58 |
+| Igual, con los eventos del WebSocket 250 ms tarde | 51 |
+| Igual, sin uno de cada cinco paquetes | 35 |
+| Práctica en el Valle, con los eventos tarde y 22 s en un carro | 84: 82 en la caída y 1 en el carro |
+| Práctica en el Valle, por el WebSocket, a pie | 173: 92 en la caída |
+
+Son partidas distintas, con otras peleas y otros choques: dicen que el canal no agrega correcciones a simple vista, no cuál camino da menos. Las partidas 11 y 12 de la guía se jugaron desde el menú sin errores, y con Node el juego sigue por WebSocket.
+
+**Un disparo no depende del paquete de los pasos.** Corriendo de lado y perdiendo los dos paquetes que acompañan cada disparo, dan en el blanco 8 de 8, igual que sin pérdida (`rustCanal`).
+
+**Tabla de salida de la fase 4.** Las dos primeras filas se llenan después de la sesión, sin nombres.
+
+| Criterio | Pasa si | De dónde sale | Resultado |
+| --- | --- | --- | --- |
+| Ping con personas | En la partida 11, la mediana del p99 ≤ la de la 12 | `Por mapa`, en `npm run informes` | |
+| Canal en la LAN | En la partida 11, el canal les abrió a todos, o se sabe por qué no | Columna `transporte` | |
+| Ping con 3 % de pérdida | p99 ≤ p50 + 60 ms | `medirCanal.mjs --perdida 3` | Pasa: 131 ms, con p50 de 78 |
+| Espera entre ticks con 3 % | p99 ≤ 160 ms, y menor que por WebSocket | Igual | Pasa: 113 ms, contra 254 |
+| Bajada | ≤ 3 veces la del WebSocket | Igual | Pasa: 2,2 veces |
+| Desconexiones | 0 | Igual | Pasa |
+| Tick de la sala, 95 % | ≤ 1 ms más que sin canal | Igual | Pasa: 1,22 ms, contra 1,16 |
+| 30 personas en el Malecón | El 95 % de los ticks < 10 ms y ninguno > 50 ms | `medirCanal.mjs --personas 30 --mapa malecon_rio --retardo 0` | Pasa: 3,46 y 16,25 ms |
+
+**Lo que hay que saber:**
+
+- **Es para la LAN.** Para jugar por internet a través de un router haría falta STUN y abrir puertos. Con 160 ms de ida y vuelta y un 3 % de pérdida, SCTP no da abasto: llegaba solo el 59 % de los ticks. Por eso existe la regla 4, con la que esa red queda igual que por WebSocket.
+- **Cada partida empieza por el WebSocket.** Mientras el navegador arma el mapa no confirma nada: el servidor deja el canal y se abre otro a los 5 s. Dos cambios de camino por partida son normales.
+- **Con `TRUST_PROXY=1` no se ofrece:** un proxy web no deja pasar UDP.
+- **El ejecutable pasó de 20,6 a 24,7 MB** por `str0m` y su criptografía.
+- **Los eventos y los ticks ya no llegan en orden entre sí.** Con los eventos 250 ms tarde a propósito no hubo que arreglar ningún manejador del cliente.
+
+```bash
+cargo build --release -p cocora-server --manifest-path rust/Cargo.toml
+node --test test/rustCanal.test.js test/worldChannel.test.js test/channelPackets.test.js test/redMalaUdp.test.js
+node tools/rust/medirCanal.mjs --perdida 3
+node tools/rust/medirCanal.mjs --perdida 3 --sin-canal
+```
+
 ## Resumen
 
 El servidor autoritativo pasa de Node/Socket.IO a Rust (tokio) en seis fases, sin detener el juego: cada fase deja una versión jugable y se puede volver atrás. El cliente three.js se queda en JavaScript. La simulación (física, movimiento, mapa, snapshots) se escribe una sola vez en Rust y el cliente la usa compilada a WASM, para que la predicción del cliente y el servidor calculen exactamente lo mismo.
 
 **Qué se gana**
 
-- Transporte tipo UDP nativo: WebTransport con datagramas para el estado del mundo, sin el bloqueo de cabeza de línea de TCP que hoy produce los picos de ping en Wi-Fi.
+- Transporte tipo UDP: un canal de datos de WebRTC sin orden ni reenvíos para el estado del mundo, sin el bloqueo de cabeza de línea de TCP que hoy produce los picos de ping en Wi-Fi.
 - Varias salas por proceso usando todos los núcleos, sin pausas del recolector de basura.
 - Una sola implementación de las reglas: hoy `shared/` corre en dos motores JS; después habrá un único núcleo.
 
@@ -1064,7 +1147,7 @@ Se migran unas 51.000 líneas: 14.000 del servidor y 37.000 de `shared/` (de ell
 
 | Área | Archivos principales | Líneas | Destino en Rust |
 | --- | --- | --- | --- |
-| Red, conexiones y administración | `index.js`, `connections.js`, `validation.js`, `staticFiles.js`, `adminWeb.js`, `admin/`, `clientErrors.js` | 2.191 | `cocora-server` (axum + socketioxide, luego wtransport) |
+| Red, conexiones y administración | `index.js`, `connections.js`, `validation.js`, `staticFiles.js`, `adminWeb.js`, `admin/`, `clientErrors.js` | 2.191 | `cocora-server` (axum + socketioxide, y str0m para el canal UDP) |
 | Sala, bucle y modos | `gameRoom.js`, `tickScheduler.js`, `lobby.js`, `teams.js`, `resurgence.js`, `storm.js` | 3.147 | `cocora-server` (actor por sala) |
 | Combate y armas | `combat.js`, `lagCompensation.js`, `explosives.js`, `placedExplosives.js`, `vehicleWeapons.js`, `playerActions.js` | 3.017 | `cocora-sim` |
 | Mundo | `loot.js`, `vehicles.js`, `interactables.js`, `drones.js`, `wildlife.js`, `airdrops.js`, `containers.js` | 3.364 | `cocora-sim` |
@@ -1088,9 +1171,9 @@ Un workspace de Cargo con ocho crates. El núcleo de simulación no sabe nada de
 
 Esquema: un solo núcleo en Rust corre en el servidor y, como WASM, en el cliente.
 
-- **Cliente (navegador o Electron):** transporte (WebTransport, con WebSocket de respaldo); three.js, que sigue en JavaScript (render, interfaz, audio, entrada); `cocora-wasm` (predicción, mapa, decodificar snapshots).
-- **Servidor (binario Rust con tokio):** red y HTTP (axum, socketioxide, wtransport); salas, una tarea tokio cada una (bucle de 20 Hz, cola de envío acotada); `cocora-bots` (IA y navegación con Recast); `cocora-sim` nativo (física Rapier, combate, mundo).
-- **Entre ambos:** datagramas para el estado del mundo y un stream fiable para eventos.
+- **Cliente (navegador o Electron):** transporte (canal UDP de WebRTC, con WebSocket de respaldo); three.js, que sigue en JavaScript (render, interfaz, audio, entrada); `cocora-wasm` (predicción, mapa, decodificar snapshots).
+- **Servidor (binario Rust con tokio):** red y HTTP (axum, socketioxide, str0m); salas, una tarea tokio cada una (bucle de 20 Hz, cola de envío acotada); `cocora-bots` (IA y navegación con Recast); `cocora-sim` nativo (física Rapier, combate, mundo).
+- **Entre ambos:** el canal UDP para el estado del mundo y los pasos, y el WebSocket para los eventos y los fotogramas clave.
 - **Crates compartidos del núcleo** (compilan a WASM para el cliente y nativo para el servidor): `cocora-math`, `cocora-map`, `cocora-sim`, `cocora-rules`, `cocora-proto`.
 
 El cliente conserva three.js y solo cambia su capa de red (`client/js/net/`) y la predicción, que pasa a llamar al WASM. El servidor ya no comparte archivos JavaScript con el cliente: comparte crates.
@@ -1103,7 +1186,7 @@ El cliente conserva three.js y solo cambia su capa de red (`client/js/net/`) y l
 | `cocora-rules` | Configuración, armas, vehículos y modos (de `config.js`, `weapons.js`, `teamMode.js`) | Nativo y WASM | `serde` |
 | `cocora-proto` | Mensajes y codec binario de snapshots, compatible byte a byte con `snapshotCodec.js` en la fase 2 | Nativo y WASM | `bytes` |
 | `cocora-bots` | IA de bots, navmesh y multitud | Nativo | Recast en C++ con `cc` |
-| `cocora-server` | Binario: HTTP, Socket.IO, WebTransport, salas, lobby, administración | Nativo | `tokio`, `axum`, `socketioxide`, `wtransport`, `tracing` |
+| `cocora-server` | Binario: HTTP, Socket.IO, canal UDP, salas, lobby, administración | Nativo | `tokio`, `axum`, `socketioxide`, `str0m` |
 | `cocora-wasm` | Funciones que el cliente llama desde JavaScript | WASM | `wasm-bindgen` |
 
 **Modelo de ejecución del servidor**
@@ -1112,7 +1195,7 @@ El cliente conserva three.js y solo cambia su capa de red (`client/js/net/`) y l
 - La sala nunca espera a la red. Cada conexión tiene su tarea y una cola de salida acotada: si se llena, se descartan los `world_tick` viejos y se marca un keyframe pendiente.
 - El trabajo pesado y puntual (generar un mapa, construir el navmesh) va a `spawn_blocking`, como hoy va a `worker_threads`.
 - Compatibilidad: `socketioxide` habla el protocolo de Socket.IO que usa el cliente actual, así que en la fase 2 el cliente se conecta sin cambios ([socketioxide](https://github.com/Totodore/socketioxide)).
-- WebTransport con `wtransport` sobre QUIC: datagramas sin orden ni garantía para el estado del mundo y un stream confiable para eventos ([wtransport](https://docs.rs/wtransport/)).
+- Canal UDP con `str0m`, que no abre sockets ni hilos: una sola tarea atiende a todos en un puerto ([str0m](https://github.com/algesten/str0m)). El plan decía WebTransport; no sirve para la LAN («Fase 4»).
 - Observabilidad con `tracing`; `/health?perf` conserva sus campos (`tickMs`, `lateMs`, recuperaciones) para comparar con Node.
 - Los `*.data.js` de mapas se convierten con un script a binarios incluidos en el ejecutable.
 
@@ -1128,7 +1211,7 @@ Cada fase deja el juego jugable y termina en una prueba de salida (duraciones es
 | 1 · Núcleo de simulación | 6–8 semanas | Node (cliente con WASM opcional) | Mapa y movimiento idénticos bit a bit: decisión de seguir o parar |
 | 2 · Resurgimiento en Rust | 6–8 semanas | Node (BR) y Rust (Resurgimiento) | Pueblo y carguero reproducidos sin diferencias |
 | 3 · Battle Royale completo | 8–12 semanas | Rust en pruebas, Node por defecto | 30 jugadores con bots y sesión LAN de 7 o más sin regresiones |
-| 4 · WebTransport | 3–4 semanas | Rust | Ping p99 estable con 3 % de pérdida simulada |
+| 4 · Canal UDP | 3–4 semanas | Rust | Ping p99 estable con 3 % de pérdida simulada |
 | 5 · Corte y retiro de Node | 2–3 semanas | Rust | Dos semanas sin regresiones en partidas reales |
 
 La prueba de la fase 1 es la decisión principal del plan: si el núcleo no da resultados idénticos en servidor y cliente, se replantea antes de invertir en el resto.
@@ -1153,10 +1236,9 @@ La prueba de la fase 1 es la decisión principal del plan: si el núcleo no da r
    - Tormenta, avión y paracaídas, vehículos y sus armas, drones, fauna, paquetes aéreos y contenedores.
    - Lo que falte de los bots: vehículos, avión y drones.
    - Administración web, registro de errores del cliente y `/health?perf`.
-5. **Fase 4 · WebTransport**
-   - El cliente intenta WebTransport y cae a WebSocket, detrás de `client/js/net/socketTransport.js`.
-   - `world_tick` por datagramas. Un datagrama admite unos 1.200 bytes y hoy el `world_tick` promedia unos 720 bytes por tick (14,4 KB/s a 20 Hz), así que cabe; los keyframes van por el stream confiable.
-   - Certificado autofirmado de corta vida que el servidor renueva solo; su hash se entrega al cliente por HTTP.
+5. **Fase 4 · Canal UDP** (cambió de WebTransport a WebRTC: ver «Fase 4»)
+   - El cliente abre un canal de WebRTC (`client/js/net/rtcChannel.js`) y sin él sigue por WebSocket.
+   - `world_tick` y pasos del jugador por el canal; los fotogramas clave y los eventos, por el WebSocket.
 6. **Fase 5 · Corte y retiro de Node**
    - `electron-builder.servidor.json` empaqueta el binario de Rust en lugar de Node.
    - Varias salas por proceso; se retira `server/` y el cliente deja de cargar `shared/` en JavaScript salvo lo que no es simulación.
@@ -1191,8 +1273,8 @@ El riesgo mayor es que la física nativa del servidor y la WASM del cliente no d
 | Matemáticas de JS frente a Rust en la generación del mapa | Alturas del terreno distintas en el reproductor | El mapa lo genera solo el núcleo de Rust (servidor y cliente), nunca dos implementaciones |
 | El equipo aprende Rust a la vez que migra | La fase 1 tarda más del doble de lo estimado | La fase 1 es la escuela: un solo crate puro, sin red ni async. Revisión de código cruzada y `clippy` obligatorio en CI |
 | Funciones nuevas del juego mientras se migra | Cambios en `server/` o `shared/` que el puerto de Rust no tiene | Congelar reglas por fase; cada cambio a `shared/` durante la migración lleva su versión en Rust en el mismo PR, verificado por el reproductor |
-| WebTransport en LAN necesita certificado | El cliente no conecta por QUIC | Certificado autofirmado ECDSA de 14 días o menos que el servidor renueva solo, con su hash enviado al cliente por HTTP (`serverCertificateHashes`); si falla, el cliente usa WebSocket |
-| `wtransport` aún no se considera listo para producción | Errores o cambios de API en actualizaciones | Encapsular el transporte detrás de un trait propio; WebSocket queda siempre como respaldo |
+| WebTransport no existe en páginas `http://`, que es como se entra en la LAN | El navegador no tiene `WebTransport` | Resuelto en la fase 4: WebRTC sí funciona ahí, sin certificados; si no abre, el cliente usa WebSocket |
+| SCTP, que va debajo de WebRTC, frena a quien manda cuando se pierden paquetes | Los ticks llegan en ráfagas | Resuelto en la fase 4: lo mandado caduca a los 100 ms, y lo grande va por el WebSocket |
 | Navegación de bots con otra librería | Bots atascados o rutas distintas | Resuelto en la fase 2a: el mismo Recast en C++, con el `qsort` de musl, da igual bit a bit |
 | Tamaño del WASM en el cliente | Descarga inicial más lenta | `wasm-opt -Oz`, cargar el WASM en paralelo con los assets; medir contra el `rapier3d-deterministic-compat` que ya se descarga hoy |
 
@@ -1227,7 +1309,7 @@ Estimación aproximada: de 27 a 38 semanas (6 a 9 meses) con dos personas a tiem
 ## Fuentes
 
 - [socketioxide: servidor de Socket.IO para tokio y axum](https://github.com/Totodore/socketioxide)
-- [wtransport: documentación de la crate](https://docs.rs/wtransport/) y [estado de la versión 0.7](https://docs.rs/crate/wtransport/latest)
+- [str0m: WebRTC en Rust sin entrada ni salida propia](https://github.com/algesten/str0m)
 - [Rapier: determinismo entre plataformas](https://www.rapier.rs/docs/user_guides/rust/determinism)
 - [recastnavigation-sys: bindings de Recast para Rust](https://github.com/andriyDev/recastnavigation-rs-sys)
 - [MDN: WebTransport, Baseline 2026](https://developer.mozilla.org/docs/Web/API/WebTransport_API) y [opción serverCertificateHashes](https://developer.mozilla.org/docs/Web/API/WebTransport/WebTransport)

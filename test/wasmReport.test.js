@@ -40,6 +40,15 @@ test('informe: dos minutos con 6 correcciones dan 3 por minuto, con la resta de 
   }]);
 });
 
+test('informe: cuenta los cambios de camino de esa partida, no los de la página', () => {
+  const r = rig();
+  r.report.begin(totals({ channelSwitches: 3 }));
+  r.pass(90);
+  r.report.finish(totals({ channelSwitches: 5 }), { ...INFO, transporte: 'udp' });
+  assert.equal(r.sent[0].cambiosTransporte, 2);
+  assert.equal(r.sent[0].transporte, 'udp');
+});
+
 test('informe al salir: a los 90 s manda uno, y el fin de partida no manda otro', () => {
   const r = rig();
   r.report.begin(totals());

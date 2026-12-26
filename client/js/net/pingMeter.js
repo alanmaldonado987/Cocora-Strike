@@ -23,9 +23,9 @@ export function pingLevel(ms) {
 }
 
 /**
- * @param {{ send: (reply: () => void) => boolean, onUpdate: (ms: number | null, level: string) => void,
+ * @param {{ send: (reply: (ms?: number) => void) => boolean, onUpdate: (ms: number | null, level: string) => void,
  *   onSample?: (ms: number) => void, clock?: () => number }} o
- *   send: manda la pregunta y llama a reply al volver (false = sin conexión); onUpdate: null = sin conexión;
+ *   send: manda la pregunta y llama a reply al volver, con los ms si los midió él (false = sin conexión); onUpdate: null = sin conexión;
  *   onSample: cada medida tal como llega, sin elegir la menor (net/wasmReport.js)
  */
 export function createPingMeter({ send, onUpdate, onSample, clock = () => performance.now() }) {
@@ -52,10 +52,10 @@ export function createPingMeter({ send, onUpdate, onSample, clock = () => perfor
       const id = ++seq;
       waiting = id;
       sentAt = now;
-      const sent = send(() => {
+      const sent = send((measured) => {
         if (waiting !== id) return; // respuesta de una pregunta ya dada por perdida
         waiting = 0;
-        const ms = clock() - sentAt;
+        const ms = measured ?? clock() - sentAt;
         onSample?.(ms);
         samples.push(ms);
         if (samples.length > PING_SAMPLES) samples.shift();

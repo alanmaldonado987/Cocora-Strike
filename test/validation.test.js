@@ -119,8 +119,9 @@ test('servidor: todo mensaje cuyo manejador lee datos tiene su sanitizador (si n
 test('todo mensaje de C2S llega a la sala, salvo los que atiende la conexión', async () => {
   const { PLAY_EVENTS, HOST_EVENTS } = await import('../server/roomInputs.js');
   const { C2S } = await import('../shared/protocol.js');
-  // server/connections.js: entrar, expulsar (cierra el socket) y el latido. server/perfReport.js: el informe de ?perf
-  const connectionOnly = [C2S.JOIN_LOBBY, C2S.KICK_PLAYER, C2S.ALIVE, C2S.PERF_REPORT];
+  // server/connections.js: entrar, expulsar (cierra el socket) y el latido. server/perfReport.js: el informe de ?perf.
+  // El canal UDP solo lo tiene el servidor de Rust
+  const connectionOnly = [C2S.JOIN_LOBBY, C2S.KICK_PLAYER, C2S.ALIVE, C2S.PERF_REPORT, C2S.CHANNEL_OFFER];
   const missing = Object.values(C2S).filter((ev) => !PLAY_EVENTS.includes(ev) && !HOST_EVENTS.includes(ev));
   assert.deepEqual(missing.sort(), connectionOnly.sort());
   for (const ev of [...PLAY_EVENTS, ...HOST_EVENTS]) assert.ok(ev && ev !== 'undefined', 'un mensaje quitado de C2S sigue en la tabla');

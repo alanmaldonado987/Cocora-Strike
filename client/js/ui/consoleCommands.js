@@ -193,7 +193,7 @@ export function findPlayerByName(query, players) {
  *   settings: { get: () => any, update: (patch: object) => void, fovMin: number, fovMax: number, fovBase: number },
  *   clear: () => void,
  *   getPosition: () => ({ x: number, y: number, z: number } | null),
- *   measurePing: (done: () => void) => boolean,
+ *   measurePing: (done: (ms?: number) => void) => boolean,
  *   listPlayers: () => ConsolePlayer[],
  *   toggleMute: () => boolean,
  *   qualityChoices: () => string[],
@@ -323,7 +323,7 @@ export function createConsoleCommands(deps) {
       group: 'Información',
       run(_args, out) {
         const t0 = now();
-        const sent = deps.measurePing(() => out(`Respuesta del servidor en ${Math.round(now() - t0)} ms`, 'ok'));
+        const sent = deps.measurePing((ms = now() - t0) => out(`Respuesta del servidor en ${Math.round(ms)} ms`, 'ok'));
         if (!sent) fail('Sin conexión con el servidor.');
         out('Midiendo…');
       }

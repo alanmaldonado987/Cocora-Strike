@@ -64,6 +64,20 @@ impl Sobre {
             tablas: Vec::new(),
         }
     }
+
+    /// Los datos solos, como se escriben: en el canal UDP las tablas van aparte (`paquete`).
+    pub fn sin_tablas(&self) -> impl Serialize + '_ {
+        Compacto(&self.datos)
+    }
+
+    pub fn tablas(&self) -> &[(&'static str, Bytes)] {
+        &self.tablas
+    }
+
+    /// Un número de los datos, si lo hay.
+    pub fn numero(&self, clave: &str) -> Option<f64> {
+        self.datos[clave].as_f64()
+    }
 }
 
 impl Serialize for Sobre {

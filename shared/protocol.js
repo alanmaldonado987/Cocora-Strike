@@ -40,6 +40,7 @@ export const C2S = Object.freeze({
   PLAYER_PICKUP: 'player_pickup',
   CRATE_TAKE: 'crate_take', // { lootId, index: número de entrada | 'all' }
   PLAYER_DROP_WEAPON: 'player_drop_weapon',
+  PLAYER_DRINK: 'player_drink', // toma la bebida que lleva (shared/drinks.js)
   LOBBY_CHAT: 'lobby_chat',
   PLAYER_INTERACT_DOOR: 'player_interact_door',
   PLAYER_BREAK_WINDOW: 'player_break_window',
@@ -171,6 +172,7 @@ export const S2C = Object.freeze({
   HEAL_STARTED: 'heal_started',
   HEAL_CANCELLED: 'heal_cancelled',
   PLAYER_HEALED: 'player_healed',
+  DRINK_USED: 'drink_used', // { playerId, drink, durationMs }: a toda la sala (shared/drinks.js)
   GAME_OVER: 'game_over',
   EXPLOSION: 'explosion',
   AREA_EFFECT: 'area_effect',

@@ -757,6 +757,8 @@ export const LOOT_TYPES = {
   ammo: { id: 'ammo', label: 'Caja de Munición (+36)', color: '#84cc16', amount: 36, pickupRadius: 1.75, autoPickup: true },
   medkit: { id: 'medkit', label: 'Botiquín (+50 HP)', color: '#f43f5e', heal: 50, pickupRadius: 1.75, autoPickup: true },
   bandage: { id: 'bandage', label: 'Vendas Rápidas (+20 HP)', color: '#2dd4bf', heal: 20, pickupRadius: 1.7, autoPickup: true },
+  // Bebida (shared/drinks.js): cuál es va en `variant`; se lleva una y se toma con L
+  drink: { id: 'drink', label: 'Bebida', color: '#f59e0b', pickupRadius: 1.7, autoPickup: true },
   // Chaleco antibalas: deja el blindaje al 100 % (cubre balas al cuerpo, no a la cabeza; ver shared/armor.js)
   armor: { id: 'armor', label: 'Blindaje (100 %)', color: '#9ca3af', pickupRadius: 1.8, autoPickup: true },
   // Escudo antidisturbios (shared/shield.js): levantado con pistola o machete, a la espalda con las demás

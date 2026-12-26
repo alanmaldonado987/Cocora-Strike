@@ -17,6 +17,7 @@ import { addOrientedBox } from './orientedBox.js';
 import { ERA_STRUCTURE_MODELS, eraStructureSize, placeEraStructures } from './eraStructures.js';
 import { ERA_COLLISION_PROXY } from './eraCollisionProxy.data.js';
 import { placeDestructibleHouses } from './destructibleHouses.js';
+import { salentoTownRect } from './salentoTown.js';
 import { BRIDGE_CROSSINGS, BRIDGE_LAND_OVERLAP, BRIDGE_SECTIONS, bridgeForCrossing, bridgeSectionOfX } from './bridges.js';
 
 /** Radio (m) de la plaza del árbol de Navidad que queda libre (sus ramas y raíces llegan a ~36 m del tronco). */
@@ -378,6 +379,18 @@ export function* buildStructuresSteps(ctx) {
   // Botín al borde de la plaza (fuera de las ramas y raíces del árbol)
   addLootSpawn(salento.x - 40, salentoPlazaH + 0.02, salento.z - 6, 'smg', true);
   addLootSpawn(salento.x + 40, salentoPlazaH + 0.02, salento.z + 6, 'medkit', true);
+
+  // Pueblo de Salento (salentoTown.js): la calle y los lotes de sus casas, al este de la plaza y a su misma altura,
+  // empedrados. El terreno queda reservado desde ya, para que ni las edificaciones de época ni los árboles y rocas
+  // caigan ahí; las casas las levanta destructibleHouses.js en sus lotes
+  {
+    const town = salentoTownRect(salento);
+    levelRectPlatform(town.cx, town.cz, town.halfX, town.halfZ, salentoPlazaH, 8.0, false, SURFACE.TOWN_COBBLESTONE);
+    for (let x = town.x0 + 6; x < town.x1 + 6; x += 10) {
+      for (let z = town.z0 + 6; z < town.z1 + 6; z += 10) exclusion.register(Math.min(x, town.x1), Math.min(z, town.z1), 8);
+    }
+    ctx.salentoTown = { y: Number(salentoPlazaH.toFixed(3)) };
+  }
 
   // Los edificios del pueblo hechos por código (casas, fincas, iglesia, tiendas, puestos, mirador...) y las casas
   // en ruinas se quitaron: las únicas casas del mapa son las fincas destructibles (destructibleHouses.js).

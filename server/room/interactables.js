@@ -69,6 +69,24 @@ const _doorSpatialQueryBuf = [];
 /** Distancia (m, del centro del cuerpo a la hoja) a la que una puerta cede a quien llega corriendo. */
 const KICK_REACH_M = 0.8;
 
+/** Parte de las puertas y de las ventanas (sus dos contraventanas) de las casas que empiezan abiertas de día. */
+export const HOUSE_OPEN_DAY = Object.freeze({ doors: 0.4, shutters: 0.5 });
+
+/** Sorteo fijo en [0, 1) para una puerta o ventana de una partida (semilla del mapa + su id). */
+function openRoll(seed, key) {
+  let h = 2166136261;
+  const text = `${seed | 0}|${key}`;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  // (una vuelta más de mezcla: los ids seguidos, door_12 y door_13, no deben salir casi iguales)
+  h ^= h >>> 15;
+  h = Math.imul(h, 2246822519);
+  h ^= h >>> 13;
+  return (h >>> 0) / 4294967296;
+}
+
 export const interactablesMethods = {
   /**
    * Abre puertas cerradas cercanas a una entidad consultando únicamente la grilla espacial
@@ -142,6 +160,22 @@ export const interactablesMethods = {
     }
     for (const w of this.map.windows || []) {
       this.windowsById.set(w.id, w);
+    }
+  },
+
+  /**
+   * Cómo empiezan la partida las puertas y contraventanas de las casas, según la hora: de día, parte de ellas abiertas
+   * (HOUSE_OPEN_DAY; las mismas para todos, porque salen de la semilla del mapa) y de noche, todo cerrado: una puerta
+   * abierta de noche delata que alguien pasó. Solo es el comienzo: después cada quien abre y cierra como siempre. Las
+   * dos hojas de una ventana van juntas. Abierta, una hoja no choca (igual que al abrirla con E).
+   */
+  applyHouseOpenings() {
+    const day = this.timeOfDay !== 'night';
+    for (const d of this.map?.doors || []) {
+      if (d.house === undefined || d.destroyed) continue;
+      const roll = openRoll(this.seed, d.shutter ? d.window : d.id);
+      d.isOpen = day && roll < (d.shutter ? HOUSE_OPEN_DAY.shutters : HOUSE_OPEN_DAY.doors);
+      if (d.collider) d.collider.enabled = !d.isOpen;
     }
   },
 

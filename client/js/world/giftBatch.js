@@ -20,11 +20,12 @@ const GLOW_SCALE = 1.3;
 
 const _m = new THREE.Matrix4();
 const _s = new THREE.Matrix4();
+const _v = new THREE.Vector3();
 
 /**
  * @typedef {{ geometry: THREE.BufferGeometry, material: THREE.Material }} GiftPart
  * @typedef {{ near: GiftPart[], far: GiftPart[] | null }} GiftTemplate
- * @typedef {{ key: string, opened: boolean, x: number, y: number, z: number, rotY: number, lod: number }} GiftEntry
+ * @typedef {{ key: string, opened: boolean, x: number, y: number, z: number, rotY: number, scale: number, lod: number }} GiftEntry
  */
 
 export class GiftBatcher {
@@ -59,8 +60,8 @@ export class GiftBatcher {
    * @param {string | number} id
    * @param {string} key modelo cerrado (regalo_N); abierto usa `${key}_abierto`
    */
-  add(id, key, opened, x, y, z, rotY = 0) {
-    this.gifts.set(String(id), { key, opened: Boolean(opened), x, y, z, rotY, lod: -1 });
+  add(id, key, opened, x, y, z, rotY = 0, scale = 1) {
+    this.gifts.set(String(id), { key, opened: Boolean(opened), x, y, z, rotY, scale: scale > 0 ? scale : 1, lod: -1 });
     this.ensureBatches(key);
     this.dirty = true;
   }
@@ -192,7 +193,10 @@ export class GiftBatcher {
       const arr = mesh.instanceMatrix.array;
       for (let i = 0; i < list.gifts.length; i++) {
         const g = list.gifts[i];
-        _m.makeRotationY(g.rotY).setPosition(g.x, g.y, g.z);
+        _m.makeRotationY(g.rotY);
+        // (las cajitas de los arbolitos de las casas van a la mitad: item.scale del servidor)
+        if (g.scale !== 1) _m.scale(_v.set(g.scale, g.scale, g.scale));
+        _m.setPosition(g.x, g.y, g.z);
         _m.toArray(arr, i * 16);
       }
       this.commit(mesh, list.gifts.length);
@@ -201,9 +205,10 @@ export class GiftBatcher {
     if (this.glow) {
       const arr = this.glowFor(glows).instanceMatrix.array;
       let n = 0;
-      _s.makeScale(GLOW_SCALE, GLOW_SCALE, GLOW_SCALE);
       for (const g of this.gifts.values()) {
         if (g.lod < 0 || g.opened) continue;
+        const gs = GLOW_SCALE * g.scale;
+        _s.makeScale(gs, gs, gs);
         _m.makeTranslation(g.x, g.y + 0.02, g.z).multiply(_s);
         _m.toArray(arr, n * 16);
         n++;

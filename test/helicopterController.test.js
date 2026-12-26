@@ -163,7 +163,9 @@ test('contra una casa y un tronco no los atraviesa', () => {
   assert.ok(worst < 0.08, `se hundió ${worst.toFixed(3)} m`);
   assert.ok(crash > 10, `choque a ${crash.toFixed(1)} m/s`);
 
-  const tree = map.colliders.allColliders.find((c) => c.tag === 'tree_trunk' && c.r > 0.5 && map.getSlopeAt(c.x, c.z - 20) < 0.15 && map.colliders.queryNear(c.x, c.z - 10, 10).every((k) => k === c || k.maxY < map.getGroundHeightAt(c.x, c.z - 10, 99) + 1));
+  // (el tronco tiene que llegar a la altura del vuelo: en una ladera, uno más abajo queda por debajo del helicóptero)
+  const flightY = (c) => map.getGroundHeightAt(c.x, c.z - 22, 99) + 2;
+  const tree = map.colliders.allColliders.find((c) => c.tag === 'tree_trunk' && c.r > 0.5 && c.minY < flightY(c) - 1 && c.maxY > flightY(c) + 2 && map.getSlopeAt(c.x, c.z - 20) < 0.15 && map.colliders.queryNear(c.x, c.z - 10, 10).every((k) => k === c || k.maxY < map.getGroundHeightAt(c.x, c.z - 10, 99) + 1));
   assert.ok(tree, 'árbol con el camino libre');
   const ty = map.getGroundHeightAt(tree.x, tree.z - 22, 99);
   const t = flying(tree.x, ty + 2, tree.z - 22, 0);

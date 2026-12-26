@@ -35,6 +35,8 @@ import {
 } from '/shared/mapData.js';
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
 import { HALCON_GUN } from '/shared/drones.js';
+import { drinkOf } from '/shared/drinks.js';
+import { setDrinkAura, clearDrinkAura, clearAllDrinkAuras } from './world/drinkAura.js';
 import { getWaterProfileAt } from '/shared/math.js';
 import { RESPAWN_DELAY_MS } from '/shared/resurgenceMode.js';
 import { SoundEngine } from './audio/audio.js';
@@ -1600,6 +1602,10 @@ const net = new NetworkManager(scene, {
     gunFx.clear();
     localPlayer.medkits = me ? me.medkits : 0;
     localPlayer.bandages = me ? me.bandages : 1;
+    localPlayer.drink = typeof me?.drink === 'string' ? me.drink : '';
+    localPlayer.drinkEffect = '';
+    localPlayer.drinkEffectEnd = 0;
+    clearAllDrinkAuras();
     localPlayer.grenadeCookStart = null;
     localPlayer.grenadeReturnWeapon = null;
     localPlayer.isHealing = false;
@@ -1762,6 +1768,7 @@ const net = new NetworkManager(scene, {
       localPlayer.kills = me.kills;
       localPlayer.medkits = me.medkits;
       localPlayer.bandages = me.bandages ?? localPlayer.bandages;
+      if (typeof me.drink === 'string') localPlayer.drink = me.drink;
       localPlayer.reserveAmmo = me.reserveAmmo;
       // Aliento autoritativo del servidor; sonido de burbujas mientras se ahoga
       if (typeof me.breath === 'number') {
@@ -2493,6 +2500,23 @@ const net = new NetworkManager(scene, {
     hud.showToast(msg, data.itemType === 'bandage' ? 'bandage' : 'briefcase-medical');
   },
 
+  /** Alguien tomó una bebida (shared/drinks.js): la propia enciende su efecto en el HUD; la de otro, su brillo. */
+  onDrinkUsed(data) {
+    const drink = drinkOf(data.drink);
+    const until = drink ? performance.now() + data.durationMs : 0;
+    const self = data.playerId === net.selfId;
+    const root = self ? localPlayer.avatar?.root : net.remotePlayers.get(data.playerId)?.avatar?.root;
+    if (drink) setDrinkAura(data.playerId, root, drink.color, data.durationMs);
+    else clearDrinkAura(data.playerId);
+    if (!self) return;
+    localPlayer.drinkEffect = drink ? drink.id : '';
+    localPlayer.drinkEffectEnd = until;
+    if (!drink) return;
+    audio.playPickup();
+    hud.flashDamage(`${drink.color}55`);
+    hud.showToast(`${drink.label}: ${drink.hint} (${Math.round(data.durationMs / 1000)} s)`, 'cup-soda');
+  },
+
   onGameOver(data) {
     killcam.stop();
     hideDeathUi();
@@ -2734,6 +2758,7 @@ function applyLootedInventory(data) {
   if (data.shield !== undefined) localPlayer.shield = data.shield;
   localPlayer.medkits = data.medkits;
   localPlayer.bandages = data.bandages ?? localPlayer.bandages;
+  if (typeof data.drink === 'string') localPlayer.drink = data.drink;
   localPlayer.equipped = data.equipped;
   localPlayer.weapons = data.weapons;
   localPlayer.reserveAmmo = data.reserveAmmo;
@@ -3185,6 +3210,7 @@ localPlayer.getSpectateTargets = () => {
   return out;
 };
 localPlayer.onHealRequest = (itemType) => net.requestHeal(itemType);
+localPlayer.onDrinkRequest = () => net.requestDrink();
 localPlayer.onGrenadePin = () => audio.playGrenadePin(localPlayer.weaponSkins?.throwable);
 localPlayer.onCancelHealRequest = () => net.cancelHeal();
 localPlayer.onHealCancelledLocal = () => hud.showToast('Curación cancelada', 'circle-x');

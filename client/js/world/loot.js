@@ -24,6 +24,7 @@ import { REGALOS } from '/shared/regalos.data.js';
 import { GiftBatcher } from './giftBatch.js';
 import { giftTemplate } from './eventModels.js';
 import { createDroneModel } from './drones.js';
+import { DRINK_LOOT_TYPE, drinkOf } from '/shared/drinks.js';
 
 // Un objeto de botín de ~0.4 m mide unos 4 px a 90 m con FOV 72 a 1080p: más lejos no se distingue
 export const LOOT_VISIBLE_DISTANCE = 90; // metros
@@ -125,6 +126,7 @@ function lootWeaponScale(type) {
 export function lootItemLabel(item) {
   if (item.type === 'crate') return item.ownerName ? `caja de ${item.ownerName}` : item.airdrop ? 'paquete de suministros' : 'caja militar';
   if (item.type === 'gift') return 'regalo';
+  if (item.type === DRINK_LOOT_TYPE) return drinkOf(item.variant)?.label || 'Bebida';
   const variant = item.variant ? getWeaponVariant(lootSlot(item.type), item.variant) : null;
   const base = variant ? variant.label : (LOOT_TYPES[item.type] || LOOT_TYPES.ammo).label;
   // Arma con accesorios montados: "Carabina M4 + Mira 3x + silenciador"
@@ -219,8 +221,23 @@ export function createLootAttachmentModel(type) {
 }
 
 // Representación procedural anterior (respaldo si un GLB no cargó)
-function addProceduralLootShape(type, realShape, highlightMeshes, accentColor, firearmIds) {
-  if (firearmIds.has(type)) {
+function addProceduralLootShape(type, realShape, highlightMeshes, accentColor, firearmIds, variant = null) {
+  if (type === DRINK_LOOT_TYPE) {
+    // Bebida: una totuma (media esfera de calabazo) con el líquido del color de la bebida y un pitillo
+    const color = drinkOf(variant)?.color || '#f59e0b';
+    const gourdMat = new THREE.MeshStandardMaterial({ color: '#7c4a1e', roughness: 0.8, side: THREE.DoubleSide });
+    const liquidMat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.55, roughness: 0.25 });
+    const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), gourdMat);
+    bowl.position.y = 0.16;
+    const liquid = new THREE.Mesh(new THREE.CircleGeometry(0.145, 16), liquidMat);
+    liquid.rotation.x = -Math.PI / 2;
+    liquid.position.y = 0.125;
+    const straw = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.3, 6), liquidMat);
+    straw.position.set(0.06, 0.2, 0);
+    straw.rotation.z = -0.45;
+    realShape.add(bowl, liquid, straw);
+    highlightMeshes.push(liquidMat);
+  } else if (firearmIds.has(type)) {
     const wScale = type === 'pistol' || type === 'revolver' ? 1.38 : 1.15;
     const gunModel = createDetailedWeaponMesh(type, wScale);
     gunModel.rotation.z = Math.PI / 2 - 0.12;
@@ -563,9 +580,10 @@ export const lootMethods = {
         if (batcher.canBatch(key) && batcher.canBatch(`${key}_abierto`)) {
           root.userData.giftKey = key;
           root.userData.giftBatched = true;
-          batcher.add(item.id, key, item.opened, item.x, item.y, item.z, item.rotY || 0);
+          batcher.add(item.id, key, item.opened, item.x, item.y, item.z, item.rotY || 0, item.scale || 1);
         } else {
           this._buildGift(root, item);
+          if (item.scale) root.scale.setScalar(item.scale);
         }
         this.lootGroup.add(root);
         freezeLootMatrices(root);
@@ -613,8 +631,8 @@ export const lootMethods = {
       } else if (sightIdFromLootType(item.type) || item.type === 'suppressor') {
         // Miras y silenciador sueltos: la misma pieza que se monta en el arma
         eraModel = createLootAttachmentModel(item.type);
-      } else if (item.type === 'armor' || item.type === 'shield') {
-        eraModel = null; // el chaleco y el escudo usan la forma procedural de abajo
+      } else if (item.type === 'armor' || item.type === 'shield' || item.type === DRINK_LOOT_TYPE) {
+        eraModel = null; // el chaleco, el escudo y las bebidas usan la forma procedural de abajo
       } else {
         // Drones: el mismo modelo fundido que en el aire (drones.js)
         eraModel = item.type.startsWith('drone_') ? createDroneModel(LOOT_MODEL[item.type]) : createCocoraModel(LOOT_MODEL[item.type] || 'ammo_box');
@@ -641,7 +659,7 @@ export const lootMethods = {
         }
         realShape.add(eraModel);
       } else {
-        addProceduralLootShape(item.type, realShape, highlightMeshes, accentColor, firearmIds);
+        addProceduralLootShape(item.type, realShape, highlightMeshes, accentColor, firearmIds, item.variant);
       }
 
       realShape.updateMatrixWorld(true);

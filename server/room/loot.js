@@ -24,6 +24,7 @@ import { REGALOS } from '../../shared/regalos.data.js';
 import { weaponHeldInGroup } from '../../shared/weaponGroups.js';
 import { DRONE_LOOT_TYPES, DRONE_TYPES } from '../../shared/drones.js';
 import { ERA_COLLISION_PROXY } from '../../shared/map/eraCollisionProxy.data.js';
+import { DRINK_LOOT_TYPE, DRINK_IDS, pickDrink } from '../../shared/drinks.js';
 import { SUPPRESSOR_LOOT_TYPE, SUPPRESSOR_LOOT_COPIES, SUPPRESSOR_LOOT_SHARE, canSuppress } from '../../shared/suppressor.js';
 
 /** Copias garantizadas por variante: las armas pesadas y los explosivos son escasos y el mapa es grande. */
@@ -97,6 +98,8 @@ const ARMOR_CATALOG_COPIES = 30;
 /** Escudos antidisturbios en el mapa (mezclados con el catálogo) y su parte del botín al azar. */
 const SHIELD_CATALOG_COPIES = 8;
 const SHIELD_LOOT_SHARE = 0.015;
+/** Copias garantizadas de cada bebida en el mapa (además de las que salgan al azar). */
+const DRINK_CATALOG_COPIES = 5;
 
 /**
  * Parte de los puntos fijos del mapa (casas, miradores…) que reciben botín en cada partida. El resto se deja vacío y
@@ -118,6 +121,42 @@ const GIFT_MIN = 2;
 const GIFT_MAX = 4;
 /** Regalos que se reparten por el valle en cada partida (cada uno con su arma). */
 const GIFT_BOXES = 150;
+/**
+ * Regalo del arbolito de cada casa (h.treeGift, shared/map/destructibleHouses.js): todas las casas tienen uno y cambia
+ * lo que entrega. `rolls`: tiradas del arma, de las que queda la más escasa; `sight`: el arma trae mira si admite
+ * alguna; `extras`: lo demás (con el arma, hasta GIFT_MAX objetos).
+ */
+export const HOUSE_GIFTS = Object.freeze({
+  choza_destructible: { rolls: 1, sight: false, extras: ['ammo'] },
+  finca_destructible_v2: { rolls: 1, sight: false, extras: ['ammo', 'bandage'] },
+  finca_destructible: { rolls: 2, sight: false, extras: ['armor', 'medkit'] },
+  finca_modular_v1: { rolls: 2, sight: true, extras: ['armor', 'medkit', 'ammo'] },
+  finca_modular_v2: { rolls: 3, sight: true, extras: ['armor', 'shield', 'medkit'] },
+  casa_pueblo_terraza: { rolls: 2, sight: false, extras: ['armor', 'bandage'] },
+  bar_pueblo: { rolls: 2, sight: true, extras: ['ammo', 'medkit'] },
+  centro_medico_pueblo: { rolls: 2, sight: false, extras: ['shield', 'medkit', 'medkit'] },
+  escuela_pueblo: { rolls: 3, sight: true, extras: ['armor', 'shield', 'ammo'] }
+});
+/**
+ * Cofres de más de los edificios grandes (h.chests, shared/map/destructibleHouses.js HOUSE_CHESTS), por orden: qué
+ * trae cada uno. 'gun' es un arma sorteada con sus accesorios; lo demás, tipos de botín. Cada edificio tiene su tema:
+ * el centro médico cura, el bar trae bebidas y granadas, la escuela arma a una escuadra. Un edificio sin lista, o con
+ * más cofres que recetas, repite HOUSE_CHEST_DEFAULT.
+ */
+export const HOUSE_CHEST_LOOT = Object.freeze({
+  escuela_pueblo: [['gun', 'ammo'], ['gun', 'ammo', 'bandage'], ['armor', 'ammo'], ['gun', 'ammo'], [THROWABLE_WEAPON_ID, THROWABLE_WEAPON_ID, 'ammo'], ['gun', 'medkit']],
+  centro_medico_pueblo: [['medkit', 'medkit', 'bandage'], ['shield', 'bandage', 'bandage'], ['medkit', 'armor'], ['gun', 'medkit']],
+  bar_pueblo: [['gun', 'ammo'], [DRINK_LOOT_TYPE, DRINK_LOOT_TYPE, THROWABLE_WEAPON_ID], ['gun', DRINK_LOOT_TYPE]],
+  casa_pueblo_terraza: [['gun', 'ammo'], ['armor', 'bandage'], ['gun', 'medkit']],
+  finca_modular_v1: [['gun', 'ammo'], ['armor', 'bandage']],
+  finca_modular_v2: [['gun', 'ammo'], ['shield', 'medkit']]
+});
+const HOUSE_CHEST_DEFAULT = Object.freeze(['gun', 'ammo']);
+const HOUSE_GIFT_DEFAULT = Object.freeze({ rolls: 1, sight: false, extras: ['ammo', 'bandage'] });
+/** Tamaño de ese regalo respecto a los del valle (que miden 1 m de alto): una cajita al pie de un árbol de 1,7 m. */
+export const HOUSE_GIFT_SCALE = 0.5;
+/** A qué distancia (m) caen sus objetos al abrirlo: cerca, que está dentro de un cuarto. */
+const HOUSE_GIFT_SCATTER = 1.3;
 /** Modo Equipos: regalos extra dentro de la zona de combate (uno por cada ZONE_LOOT_M metros de radio). */
 const ZONE_LOOT_M = 4;
 const ZONE_LOOT_MIN = 10;
@@ -155,8 +194,15 @@ function pickGunType(rng) {
   return HEAVY_WEAPON_IDS[Math.floor(rng() * HEAVY_WEAPON_IDS.length)];
 }
 
+/** Qué tan seguido sale un arma en el botín (las pesadas, entre todas, 0.06): menos es más escasa. */
+function gunWeight(type) {
+  const w = FIREARM_LOOT_WEIGHTS.find(([t]) => t === type);
+  return w ? w[1] : 0.06 / Math.max(1, HEAVY_WEAPON_IDS.length);
+}
+
 /** Variante al azar para el botín que la lleva (armas y lanzables); consumibles sin variante. */
 function pickVariant(type, rng) {
+  if (type === DRINK_LOOT_TYPE) return pickDrink(rng);
   const list = WEAPON_VARIANTS[lootSlotOf(type)];
   return list ? list[Math.floor(rng() * list.length)].id : null;
 }
@@ -261,8 +307,9 @@ export const lootMethods = {
       if (r < 0.6) return pick(HEAVY_WEAPON_IDS);
       if (r < 0.72) return THROWABLE_WEAPON_ID;
       if (r < 0.74) return 'melee';
-      if (r < 0.84) return 'ammo';
-      if (r < 0.92) return 'bandage';
+      if (r < 0.83) return 'ammo';
+      if (r < 0.9) return 'bandage';
+      if (r < 0.94) return DRINK_LOOT_TYPE;
       return 'medkit';
     };
     const randomVariant = (type) => pickVariant(type, rng);
@@ -275,6 +322,10 @@ export const lootMethods = {
     }
     for (let i = 0; i < SHIELD_CATALOG_COPIES; i++) {
       required.splice(Math.floor(rng() * (required.length + 1)), 0, { type: 'shield', variant: null });
+    }
+    // Bebidas (shared/drinks.js): unas pocas de cada una, también mezcladas
+    for (let i = 0; i < DRINK_CATALOG_COPIES; i++) {
+      for (const id of DRINK_IDS) required.splice(Math.floor(rng() * (required.length + 1)), 0, { type: DRINK_LOOT_TYPE, variant: id });
     }
     // Solo una parte de los puntos fijos (elegida al azar) recibe botín esta partida
     const allSpawns = this.map.lootSpawns || [];
@@ -352,6 +403,51 @@ export const lootMethods = {
     //    árbol, en puntos de botín
     this.spawnTreeGifts(rng);
     this.spawnDroneGifts(rng);
+    // 4) El regalo del arbolito de cada casa
+    this.spawnHouseTreeGifts(rng);
+  },
+
+  /**
+   * Un regalo al pie del arbolito de cada casa (h.treeGift): siempre está, y entrega más mientras más grande es la
+   * casa (HOUSE_GIFTS). Va aparte de los GIFT_BOXES del valle.
+   */
+  spawnHouseTreeGifts(rng = Math.random) {
+    for (const h of this.map.destructibleHouses || []) {
+      if (!h.treeGift) continue;
+      const tier = HOUSE_GIFTS[h.key] ?? HOUSE_GIFT_DEFAULT;
+      let gun = pickGunType(rng);
+      for (let i = 1; i < tier.rolls; i++) {
+        const other = pickGunType(rng);
+        if (gunWeight(other) < gunWeight(gun)) gun = other;
+      }
+      /** @type {any} */
+      const weapon = { type: gun, variant: pickVariant(gun, rng) };
+      mountAttachments(weapon, rng);
+      if (tier.sight && !weapon.sight && compatibleSights(gun).length) weapon.sight = pickWeaponSight(gun, rng());
+      const contents = [weapon, ...tier.extras.map((type) => ({ type, variant: pickVariant(type, rng) }))].slice(0, GIFT_MAX);
+      const g = this.createGiftItem(contents, h.treeGift.x, h.treeGift.y + 0.02, h.treeGift.z, true, rng);
+      g.houseGift = h.id;
+      g.scale = HOUSE_GIFT_SCALE;
+      g.scatter = HOUSE_GIFT_SCATTER;
+    }
+    // Cofres de más de los edificios grandes, repartidos por sus cuartos (en Navidad, regalos como todo el botín)
+    for (const h of this.map.destructibleHouses || []) {
+      const recipes = HOUSE_CHEST_LOOT[h.key] ?? [];
+      (h.chests || []).forEach((at, i) => {
+        const contents = (recipes[i] ?? HOUSE_CHEST_DEFAULT).slice(0, GIFT_MAX).map((kind) => {
+          if (kind !== 'gun') return { type: kind, variant: pickVariant(kind, rng) };
+          const gun = pickGunType(rng);
+          /** @type {any} */
+          const weapon = { type: gun, variant: pickVariant(gun, rng) };
+          mountAttachments(weapon, rng);
+          return weapon;
+        });
+        const g = this.createGiftItem(contents, at.x, at.y + 0.02, at.z, true, rng);
+        g.houseChest = h.id;
+        g.scale = HOUSE_GIFT_SCALE;
+        g.scatter = HOUSE_GIFT_SCATTER;
+      });
+    }
   },
 
   /**
@@ -792,6 +888,9 @@ export const lootMethods = {
       // Escudo: uno nuevo (si el que lleva está entero, se queda en el suelo)
       if ((p.shield || 0) >= SHIELD_MAX) return false;
       p.shield = SHIELD_MAX;
+    } else if (item.type === DRINK_LOOT_TYPE) {
+      // Bebida: se lleva una (server/room/drinks.js)
+      if (!this.takeDrinkItem(p, item, manual)) return false;
     } else if (item.type === 'ammo') {
       p.reserveAmmo += LOOT_TYPES.ammo.amount;
     } else if (item.type === 'medkit') {
@@ -823,6 +922,7 @@ export const lootMethods = {
       shield: p.shield || 0,
       medkits: p.medkits,
       bandages: p.bandages,
+      drink: p.drink || '',
       equipped: p.equipped,
       weapons: p.weapons,
       reserveAmmo: p.reserveAmmo,

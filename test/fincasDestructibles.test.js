@@ -53,7 +53,8 @@ test('el mapa levanta las fincas destructibles con fragmentos y puertas del jueg
     assert.ok(h.cells.size >= (t.dims[0] * t.dims[2]) / 4, `${h.key}: ${h.cells.size} fragmentos`);
     for (const cell of h.cells.values()) {
       assert.equal(cell.hp, DH_CELL_HP);
-      for (const col of cell.colliders) assert.equal(col.tag, 'house_chunk');
+      // (el alféizar saltable de una ventana, 'sill', también es de su fragmento)
+      for (const col of cell.colliders) assert.ok(col.tag === 'house_chunk' || col.tag === 'sill', col.tag);
     }
     assert.ok(h.doorIds.length >= 1, `${h.key} con puertas`);
     for (const id of h.doorIds) {
@@ -154,7 +155,8 @@ test('las balas no dañan la estructura de una casa (solo agujeros); las explosi
 test('ventanas de las casas: vidrio y contraventanas por vano, se abren con E y se rompen cada una por su lado', () => {
   const map = generateCocoraMap(7);
   for (const h of map.destructibleHouses) {
-    assert.equal(h.windowIds.length, DH_TYPES[h.key].windows.length, `${h.key}: ventanas`);
+    // (un vano abierto, sin vidrio ni hojas, sale del horneado con -1 contraventanas: test/edificiosPueblo.test.js)
+    assert.equal(h.windowIds.length, DH_TYPES[h.key].windows.filter((w) => w[6] >= 0).length, `${h.key}: ventanas`);
     for (const id of h.windowIds) {
       const w = map.windows.find((x) => x.id === id);
       assert.equal(w.style, HOUSE_GLASS_STYLE);

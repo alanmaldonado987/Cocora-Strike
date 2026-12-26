@@ -88,6 +88,7 @@ import { pingsMethods } from './room/pings.js';
 import { botTacticsMethods } from './room/botTactics.js';
 import { testFieldMethods } from './room/testField.js';
 import { meleeMethods } from './room/melee.js';
+import { drinksMethods } from './room/drinks.js';
 import { MELEE_HANDS } from '../shared/melee.js';
 import { S2C, quantize } from '../shared/protocol.js';
 import { packCover } from '../shared/physics/cover.js';
@@ -320,6 +321,9 @@ export class GameRoom {
       reserveAmmo: 24,
       medkits: 0,
       bandages: 0,
+      drink: '', // bebida que lleva y la que le hace efecto (server/room/drinks.js)
+      drinkEffect: '',
+      drinkUntil: 0,
       healingUntil: 0,
       healingItem: null,
       reloadingUntil: 0,
@@ -470,6 +474,8 @@ export class GameRoom {
           if (!p.isBot) this.io.to(p.id).emit(S2C.HEAL_CANCELLED, { playerId: p.id });
         }
       }
+
+      this.updateDrink(p, now); // bebida con efecto (server/room/drinks.js)
 
       // Recarga en curso: la munición entra en su momento (cargador dentro, cada cartucho) y al final se cierra
       if (p.reloadingUntil > 0) this.advanceReload(p, now);
@@ -779,5 +785,6 @@ Object.assign(
   vehiclesMethods,
   pingsMethods,
   testFieldMethods,
-  meleeMethods
+  meleeMethods,
+  drinksMethods
 );

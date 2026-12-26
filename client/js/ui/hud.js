@@ -35,6 +35,7 @@ import { MELEE_HANDS } from '/shared/melee.js';
 import { SIGHTS } from '/shared/sights.js';
 import { ARMOR_MAX } from '/shared/armor.js';
 import { SHIELD_MAX } from '/shared/shield.js';
+import { drinkOf } from '/shared/drinks.js';
 import { createWeaponCard } from './weaponCard.js';
 import { lootItemLabel } from '../world/loot.js';
 
@@ -432,6 +433,20 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     if (ui.bandageCount && hudCache.bandages !== localPlayer.bandages) {
       hudCache.bandages = localPlayer.bandages;
       setTextIfChanged(hudCache, 'bandageText', ui.bandageCount, String(localPlayer.bandages));
+    }
+    // Bebida (shared/drinks.js): la que lleva y, si tomó una, cuál le hace efecto y los segundos que le quedan
+    if (ui.drinkBadge) {
+      const left = localPlayer.drinkEffect ? Math.ceil((localPlayer.drinkEffectEnd - performance.now()) / 1000) : 0;
+      const carried = drinkOf(localPlayer.drink);
+      const active = left > 0 ? drinkOf(localPlayer.drinkEffect) : null;
+      const text = [carried?.label, active ? `${active.label} ${left} s` : ''].filter(Boolean).join(' · ');
+      if (hudCache.drinkText !== text) {
+        hudCache.drinkText = text;
+        ui.drinkText.textContent = text;
+        ui.drinkBadge.classList.toggle('hidden', !text);
+        ui.drinkBadge.classList.toggle('drink-active', Boolean(active));
+        ui.drinkBadge.style.color = (active || carried)?.color || '';
+      }
     }
     if (hudCache.kills !== localPlayer.kills) {
       hudCache.kills = localPlayer.kills;

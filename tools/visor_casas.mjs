@@ -17,7 +17,7 @@ const STRUCTURES_DIR = path.join(ROOT, 'client/assets/models/structures');
 const DATA_FILE = path.join(ROOT, 'shared/map/casas3d.data.js');
 const HTML_FILE = path.join(ROOT, 'tools/visor_casas.html');
 
-const WHAT_RE = /(finca|casa|house|farm|home|model|hacienda|cabana|cabin|cottage|villa|building|edificio|vivienda|hut|choza|shack|rancho|bohio|lodge|hogar)/i;
+const WHAT_RE = /(finca|casa|house|farm|home|model|hacienda|cabana|cabin|cottage|villa|building|edificio|vivienda|hut|choza|shack|rancho|bohio|lodge|hogar|pueblo|escuela|school|medic|hospital|clinic|tienda|iglesia|church|cantina|taberna)/i;
 const BEST_RE = /(finca|casa|house|farm|home|hacienda|villa|cottage|cabin|hut|choza|rancho|bohio)/i;
 const SOURCE_EXT = /\.(ts|tsx|js|mjs)$/;
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', '.git', 'public']);

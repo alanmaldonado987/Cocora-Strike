@@ -12,6 +12,7 @@ import {
   PLAYER_CROUCH_HEIGHT,
   PLAYER_PRONE_HEIGHT,
   PLAYER_SLIDE_HEIGHT,
+  WORLD_HALF,
   WEAPONS,
   HEAL_CONFIG,
   SLIDE_CONFIG,
@@ -842,6 +843,23 @@ function stepPlayerCore(state, input, dt, map, options = {}) {
     const airVx = dampScalar(state.vx || 0, targetAirVx, 10.0, dt);
     const airVz = dampScalar(state.vz || 0, targetAirVz, 10.0, dt);
     stepCharacterPhysics(map, state, airVx, airVz, dt, 0, PLAYER_RADIUS, PLAYER_HEIGHT);
+    // El choque frena o desvía el planeo, pero no lo lleva más lejos de lo que quiso avanzar. Con el centro del cuerpo
+    // dentro de una caja del alero lo sacaba por la cara más cercana y, de caja en caja, terminaba 2 m adentro, al otro
+    // lado del muro. Ese paso se anula: sigue bajando donde estaba y se apoya en lo que tenga debajo. (Fuera del límite
+    // del mapa no se aplica: ahí el salto es el del borde, que lo devuelve adentro.)
+    const airLimit = (/** @type {any} */ (map).worldHalf ?? WORLD_HALF) - 2.2;
+    if (
+      Math.abs(prevX) <= airLimit &&
+      Math.abs(prevZ) <= airLimit &&
+      Math.hypot(state.x - prevX, state.z - prevZ) > Math.hypot(airVx, airVz) * dt + PLAYER_RADIUS
+    ) {
+      // Y si donde estaba ya pisaba algo (un muro que un momento antes le quedaba a la altura de un escalón y ahora, más
+      // abajo, es pared), se le saca de ahí: si no, cada paso se anulaba igual y bajaba pegado al muro, montado en él
+      const out = resolveSlidingHorizontal(map, prevX, state.y, prevZ, PLAYER_RADIUS, PLAYER_HEIGHT);
+      const clear = Math.hypot(out.x - prevX, out.z - prevZ) <= PLAYER_RADIUS;
+      state.x = clear ? out.x : prevX;
+      state.z = clear ? out.z : prevZ;
+    }
     state.vx = airVx;
     state.vz = airVz;
     state.vy = -descent;

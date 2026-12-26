@@ -1220,6 +1220,8 @@ kbd {
 .medkit-chip { color: #fda4af; }
 .bandage-chip { color: #fde68a; }
 .grenade-chip { color: #bef264; }
+.drink-chip { color: #fcd34d; white-space: nowrap; }
+.drink-chip.drink-active { border-color: currentColor; }
 
 /* Pantallas medianas: la fila de ranuras de armas (abajo a la derecha, hasta ~520 px de ancho) llega bajo el panel
    central de vida y consumibles; el panel sube por encima de esa fila. En pantallas angostas además se alinea a la

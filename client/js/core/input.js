@@ -128,6 +128,7 @@ export const inputMethods = {
       if (code === 'KeyE') this.onInteractRequest?.();
       if (code === 'KeyH') this.tryRequestHeal('medkit');
       if (code === 'KeyQ') this.tryRequestHeal('bandage');
+      if (code === 'KeyL' && !e.repeat) this.tryDrink();
       // Explosivo: mantener G = sacarlo y, si tiene mecha, quitar el seguro (cocinar); soltar = lanzar
       if (code === 'KeyG' && !e.repeat) this.startGrenadeCook('key');
     });

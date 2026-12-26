@@ -321,6 +321,11 @@ export class LocalPlayerController {
     this.onReloadRequest = null;
     this.onSwitchWeaponRequest = null;
     this.onHealRequest = null;
+    this.onDrinkRequest = null;
+    // Bebida que lleva ('' = ninguna), la que le hace efecto y cuándo se acaba (performance.now(); shared/drinks.js)
+    this.drink = '';
+    this.drinkEffect = '';
+    this.drinkEffectEnd = 0;
     this.onCancelHealRequest = null;
     this.onHealCancelledLocal = null;
     this.onSpawnHealParticles = null;
@@ -383,6 +388,12 @@ export class LocalPlayerController {
     this.reloading = false;
     this.audio?.cancelReload?.();
     this.onHealRequest?.(preferredType);
+  }
+
+  /** Toma la bebida que lleva (shared/drinks.js): el servidor decide; aquí solo se pide. */
+  tryDrink() {
+    if (!this.alive || this.downed || this.state !== PLAYER_STATE.GROUND || !this.drink) return;
+    this.onDrinkRequest?.();
   }
 
   beginClientHeal(itemType = 'medkit', durationMs = healDurationMs(itemType)) {

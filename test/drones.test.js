@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { GameRoom } from '../server/gameRoom.js';
 import { S2C } from '../shared/protocol.js';
 import { DRONE_TYPES, HALCON_WEAPONS } from '../shared/drones.js';
-import { findOpenField } from './helpers/mapSpots.js';
+import { findOpenField, findFincaWall } from './helpers/mapSpots.js';
 import { DEFAULT_MAP_SEED } from '../shared/mapData.js';
 
 // El Halcón empieza la órbita en un ángulo al azar y desde algunos un árbol corta el vuelo del misil: aquí, siempre el 0
@@ -78,11 +78,16 @@ test('drones: el Atlas estrellado rápido contra un personaje lo daña y se pier
 
 test('drones: el Atlas estrellado contra una casa la daña (la onda arranca fragmentos)', () => {
   const { r, p } = playing();
-  const h = r.map.destructibleHouses[0];
-  const cell = [...h.cells.values()][0];
-  const cx = (cell.min[0] + cell.max[0]) / 2;
-  const cy = (cell.min[1] + cell.max[1]) / 2;
-  const cz = (cell.min[2] + cell.max[2]) / 2;
+  // Un muro liso de una casa (delgado en x, sin puertas ni ventanas cerca): el dron llega de frente a su centro. Con el
+  // primer fragmento de la primera casa de la lista dependía de qué casa y con qué giro tocara
+  const wall = findFincaWall(r.map, 'x');
+  assert.ok(wall, 'un muro de casa');
+  const h = r.map.destructibleHouses[wall.meta.house];
+  const cx = wall.maxX;
+  const cy = (wall.minY + wall.maxY) / 2;
+  const cz = (wall.minZ + wall.maxZ) / 2;
+  // Quien lo maneja, cerca de esa casa: el Atlas no se aleja más de maxRange de su dueño
+  Object.assign(p, { x: cx + 12, z: cz, y: r.map.getTerrainHeightAt(cx + 12, cz) });
   r.grantDroneItem(p, 'atlas');
   r.handleDroneUse('p1', 'atlas');
   const d = [...r.drones.values()][0];

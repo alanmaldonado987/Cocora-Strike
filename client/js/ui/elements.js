@@ -83,6 +83,8 @@ export function queryUiElements() {
     drownWarning: document.getElementById('drown-warning'),
     medkitCount: document.getElementById('medkit-count'),
     bandageCount: document.getElementById('bandage-count'),
+    drinkBadge: document.getElementById('drink-badge'),
+    drinkText: document.getElementById('drink-text'),
     grenadeCount: document.getElementById('grenade-count'),
     stealthBadge: document.getElementById('stealth-badge'),
     reloadWrap: document.getElementById('reload-bar-wrap'),

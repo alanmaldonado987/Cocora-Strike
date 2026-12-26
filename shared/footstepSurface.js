@@ -22,6 +22,7 @@ const TAG_SURFACE = Object.freeze({
   foundation: FOOTSTEP.STONE,
   ruin_floor: FOOTSTEP.STONE,
   ruins_floor: FOOTSTEP.STONE,
+  town_sidewalk: FOOTSTEP.STONE,
   rubble: FOOTSTEP.STONE,
   altar: FOOTSTEP.STONE,
   monument_letter: FOOTSTEP.STONE,

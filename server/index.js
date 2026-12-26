@@ -19,7 +19,9 @@ import { openAccountStore } from './accounts.js';
 import { initPhysicsEngine } from '../shared/physics/rapierWorld.js';
 import { NavService } from './nav/navService.js';
 import { attachPerfReports } from './perfReport.js';
+import { createInputStalls, createStallFile } from './inputStalls.js';
 import { computeBuildId, watchSharedCode } from './buildId.js';
+import { takePortFromOldServer } from './portTakeover.js';
 import { GAME_PHASE } from '../shared/config.js';
 import { lanAddressesFrom, shareAddresses } from './lanAddresses.js';
 import { LogBuffer } from './logBuffer.js';
@@ -143,6 +145,15 @@ mountClientErrors(app, {
 });
 
 const room = new GameRoom(createRoomIo(io));
+// Atascos y ráfagas de los pasos de cada jugador, en logs/tirones-AAAA-MM-DD.log (server/inputStalls.js; TIRONES=0 lo apaga)
+if (process.env.TIRONES !== '0') {
+  room.inputStalls = createInputStalls({
+    tickMs: 50,
+    stepsPerTick: 3,
+    settledQueue: 9,
+    write: createStallFile({ dir: process.env.ERROR_LOG_DIR || path.join(ROOT_DIR, 'logs') })
+  });
+}
 // Clientes abiertos con ?perf: sus números, en esta consola (server/perfReport.js)
 attachPerfReports(io, { nameOf: (id) => room.players.get(id)?.name });
 // Rutas de los bots por malla de navegación (Recast en otro hilo; desactivable con NAV=0)
@@ -299,6 +310,24 @@ mountAdmin(app, {
       now: Date.now()
     };
   }
+});
+
+// Puerto ocupado: si lo tiene otro servidor de este juego y esto se arrancó desde una terminal, se cierra el viejo y se
+// toma el puerto (./portTakeover.js). Si no, se dice quién lo tiene en vez de caer con un error sin explicación.
+let portRetried = false;
+server.on('error', async (/** @type {any} */ err) => {
+  if (err?.code !== 'EADDRINUSE' || portRetried) throw err;
+  portRetried = true;
+  const old = await takePortFromOldServer(PORT);
+  if (old.freed) {
+    server.listen(PORT, HOST);
+    return;
+  }
+  const who = old.pid ? ` (proceso ${old.pid})` : '';
+  console.error(old.game
+    ? `\n  El puerto ${PORT} ya lo tiene otro servidor del juego${who}. Desde una terminal, npm start lo cierra y toma el puerto;\n  sin terminal no se toca (TOMAR_PUERTO=1 lo fuerza). Otro puerto: variable PORT.\n`
+    : `\n  El puerto ${PORT} lo está usando otro programa${who}. Ciérralo o arranca en otro puerto con la variable PORT.\n`);
+  process.exit(1);
 });
 
 server.listen(PORT, HOST, () => {

@@ -23,7 +23,7 @@ import { findOpenField } from './helpers/mapSpots.js';
 
 // Huella del mapa por defecto. Si cambia, el cliente y el servidor podrían
 // dejar de generar el mismo mundo: actualizarla solo si el cambio es intencional.
-const DEFAULT_MAP_FINGERPRINT = '389468eca45df570ada51c7e495317bed5b9f6f441619a2e9bd2783ddfbd3142'; // fincas destructibles de Casas 3D (cuartos 1,3 veces más anchos, casa.json "ancho"), los 2 puentes de madera, el árbol de Navidad de "Evento Navidad/Arbol" en la plaza de Salento y los vehículos militares de decorado (Meshy)
+const DEFAULT_MAP_FINGERPRINT = '45919d5188de0d30c714d044d542facdba7f7a453575a24215d63a1712176bd3'; // fincas destructibles de Casas 3D (cuartos 1,3 veces más anchos, casa.json "ancho"), los 2 puentes de madera, el árbol de Navidad de "Evento Navidad/Arbol" en la plaza de Salento y los vehículos militares de decorado (Meshy)
 
 function fingerprint(map) {
   const h = createHash('sha256');

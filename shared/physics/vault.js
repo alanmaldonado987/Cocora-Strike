@@ -41,6 +41,11 @@ export const VAULT_KIND = Object.freeze({ VAULT: 'vault', CLIMB: 'climb', HOOD: 
 export const VAULT_LOW_MAX = 1.38;
 /** Altura máxima de una reja o cerca alta que se trepa (solo etiquetas de CLIMB_TAGS). */
 export const VAULT_CLIMB_MAX = 2.25;
+/**
+ * Alféizar de una ventana más alto que un brinco: se trepa (kind CLIMB) y se entra rompiendo el vidrio. Es el caso de
+ * una casa sin corredor en ese lado, donde el terreno queda bajo el piso: el borde del vano está a 1,5–1,7 m.
+ */
+export const SILL_CLIMB_MAX = 1.8;
 /** Etiquetas que se pueden trepar cuando pasan de VAULT_LOW_MAX. */
 const CLIMB_TAGS = new Set(['tall_fence']);
 /** Duración (s) de cada clase de salto. */
@@ -62,7 +67,8 @@ const VAULT_LAND_DISTS = [1.65, 2.05, 2.35];
 const CLIMB_LAND_DISTS = [0.95, 1.25, 1.65, 2.05, 2.35];
 const isVaultable = (c) => isContainer(c) || VAULTABLE_TAGS.has(c.tag) || (c.tag === 'era_structure' && CLIMBABLE_ERA_KEYS.has(c.meta?.key));
 /** Altura máxima (sobre los pies) a la que se salta o trepa un colisionador saltable. */
-const maxHeightFor = (c) => (isContainer(c) ? CONTAINER_CLIMB_MAX : CLIMB_TAGS.has(c.tag) ? VAULT_CLIMB_MAX : VAULT_LOW_MAX);
+const maxHeightFor = (c) =>
+  isContainer(c) ? CONTAINER_CLIMB_MAX : c.tag === 'sill' ? SILL_CLIMB_MAX : CLIMB_TAGS.has(c.tag) ? VAULT_CLIMB_MAX : VAULT_LOW_MAX;
 
 /**
  * ¿Hay sitio para quedar de pie en (x, landY, z)? Sin postes ni paredes a ras del suelo: el obstáculo saltado (un poste
@@ -112,6 +118,22 @@ export function findVaultableObstacle(map, x, y, z, yaw, vehicles = null) {
   return overStatic;
 }
 
+/**
+ * ¿Hay una hoja de contraventana cerrada delante de este alféizar? Las hojas son puertas del mapa: su colisión ('door')
+ * está activa mientras siguen cerradas y enteras, y van a 20 cm del vidrio, por fuera.
+ */
+function shuttersClosed(map, sill) {
+  const cx = (sill.minX + sill.maxX) / 2;
+  const cz = (sill.minZ + sill.maxZ) / 2;
+  const near = map.colliders.queryNear(cx, cz, 2);
+  for (let i = 0; i < near.length; i++) {
+    const c = near[i];
+    if (c.tag !== 'door' || c.enabled === false || c.type !== 'box' || c.maxY <= sill.maxY + 0.2 || c.minY >= sill.maxY + 0.2) continue;
+    if (c.maxX > sill.minX - 0.3 && c.minX < sill.maxX + 0.3 && c.maxZ > sill.minZ - 0.3 && c.minZ < sill.maxZ + 0.3) return true;
+  }
+  return false;
+}
+
 /** Obstáculo fijo del mapa (cerca, baranda, muro bajo, reja...). */
 function findVaultableStatic(map, x, y, z, yaw) {
   const fx = Math.sin(yaw);
@@ -154,6 +176,8 @@ function findVaultableStatic(map, x, y, z, yaw) {
 
   // Si es un alféizar de ventana ('sill'), permitir romper/saltar la ventana asociada
   const breakWindowId = bestObstacle.tag === 'sill' ? bestObstacle.meta?.windowId || null : null;
+  // Contraventanas cerradas delante del vidrio: no se cruza (se abren con E o se rompen a tiros)
+  if (breakWindowId && shuttersClosed(map, bestObstacle)) return null;
   let tempWindowCol = null;
   if (breakWindowId && map.windows) {
     const winObj = map.windows.find((w) => w.id === breakWindowId);

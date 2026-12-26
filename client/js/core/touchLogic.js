@@ -226,7 +226,8 @@ export const NEED = Object.freeze({
   emote: 2048,
   thirdPerson: 4096, // a pie en tercera persona (botón de cambiar de hombro)
   reload: 8192, // al cargador le faltan balas
-  heal: 16384 // herido y con venda o botiquín
+  heal: 16384, // herido y con venda o botiquín
+  drink: 32768 // lleva una bebida (shared/drinks.js)
 });
 
 /**
@@ -254,6 +255,7 @@ export const TOUCH_BUTTONS = Object.freeze([
   { id: 'medkit', icon: 'briefcase-medical', label: 'Botiquín', kind: 'tap', modes: ['foot'], act: { key: 'medkit' }, pos: ['l', 't', 194, 32, 46], need: NEED.medkit, optional: true },
   // Un solo botón para curarse (venda o botiquín según la vida que falte: healChoice); sale herido y con algo que usar
   { id: 'heal', icon: 'briefcase-medical', label: 'Curarse', kind: 'tap', modes: ['foot'], act: { ui: 'heal' }, pos: ['l', 'b', 30, 170, 40], need: NEED.heal, optional: true },
+  { id: 'drink', icon: 'cup-soda', label: 'Bebida', kind: 'tap', modes: ['foot'], act: { key: 'drink' }, pos: ['l', 't', 246, 32, 46], need: NEED.drink, optional: true },
   { id: 'atlas', icon: 'drone', label: 'Dron Atlas', kind: 'tap', modes: ['foot'], act: { key: 'droneAtlas' }, pos: ['l', 't', 142, 84, 46], need: NEED.atlas, optional: true },
   { id: 'halcon', icon: 'plane', label: 'Halcón', kind: 'tap', modes: ['foot'], act: { key: 'droneHalcon' }, pos: ['l', 't', 194, 84, 46], need: NEED.halcon, optional: true },
   // ---- arriba a la derecha (casi todos los modos) ----

@@ -392,6 +392,7 @@ export const lobbyMethods = {
     if (this.coverAwayHost()) this.broadcastLobbyState(); // alguien que esté tiene que poder pedir otra partida
     this.io.emit(S2C.GAME_OVER, this.lastGameOver);
     this.onGameOver?.(this.lastGameOver); // cuentas: suma la partida a cada humano (server/connections.js)
+    this.inputStalls?.endMatch(this.matchId); // resumen de atascos por jugador (server/inputStalls.js)
   },
 
   /** Número de la partida (o ronda) que empieza: quien vuelve de un corte sabe si sigue siendo la suya. */
@@ -547,6 +548,8 @@ export const lobbyMethods = {
     if (this.map?.southContext) this.map.southContext.bascule = createBasculeControl();
     this.syncMapInteractiveIndex();
     this.resetMatchInteractState();
+    // Casas: de día, parte de las puertas y contraventanas abiertas; de noche, todo cerrado
+    this.applyHouseOpenings();
     // Quien juega arma el mapa al empezar (cliente): todo espera a que avise (server/room/mapLoad.js)
     this.beginMapLoadWait();
   },
@@ -714,6 +717,8 @@ export const lobbyMethods = {
     p.reserveAmmo = 24;
     p.medkits = 0;
     p.bandages = 1;
+    p.drink = '';
+    this.clearDrinkEffect(p, true);
     // Accesorios de cero en cada partida (antes los de la práctica seguían en el servidor y no en el cliente)
     p.attachments = {};
     // En la partida libre (práctica) se empieza con todo el arsenal para probarlo sin buscar botín

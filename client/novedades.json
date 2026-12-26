@@ -1,5 +1,27 @@
 [
   {
+    "id": 5,
+    "fecha": "2026-12-25",
+    "titulo": "Personajes sin huecos",
+    "cambios": [
+      "Bebidas nuevas en los regalos: llevas una sola y la tomas con L. El agua de panela te deja 20 segundos fuera de la zona sin perder vida, la chicha te quita un 35 % del daño por 15 segundos y la lulada te cura poco a poco durante 12 segundos, aunque estés peleando.",
+      "Quien se toma una bebida queda con un aro de color a los pies mientras le dura: así sabes que el rival tiene una ventaja encima.",
+      "Los soldados de selva, montaña y oficial, Abelardo, La Garra, el cuñado y la ejecutiva ya no dejan ver el fondo por la axila o el hombro al subir los brazos: en paracaídas, en caída libre, trepando o bailando.",
+      "Las dos fincas de corredor con varios cuartos son más amplias: el salón y el corredor son más anchos y por las puertas de los cuartos ya se pasa corriendo.",
+      "Al caer en paracaídas contra el alero de una casa ya no terminas del otro lado de la pared.",
+      "Los muros de la finca de bloques y de la choza de tablas ya no dejan rendijas por las que se veía el exterior, y el muro de cal se ve liso en vez de en cuadrícula.",
+      "Las dos fincas de varios cuartos tienen los techos más altos. En el altillo de la más grande ya se camina de pie: se quitaron las vigas que cruzaban el paso, el puente es más ancho y el baúl y las cajas quedaron al fondo.",
+      "Cada casa del valle tiene adentro un arbolito de Navidad con una cajita de regalo al pie. Siempre está, y mientras más grande la casa, mejor lo que trae.",
+      "De día, algunas casas empiezan con puertas y ventanas abiertas; de noche todo está cerrado, así que una puerta abierta delata que alguien pasó.",
+      "Las ventanas de las casas se cruzan con W + Espacio: el personaje salta por ellas rompiendo el vidrio, o las trepa si quedan altas. Con las contraventanas cerradas hay que abrirlas primero.",
+      "Salento ya es un pueblo: de la plaza del árbol sale una calle empedrada con una escuela de cuatro salones, un centro médico, un bar, casas de pueblo con terraza y fincas, con andenes de adoquín. Todo se rompe a tiros como las fincas.",
+      "En esos edificios hay varios regalos repartidos por los cuartos, además del que va al pie del arbolito: el centro médico trae curaciones, el bar bebidas y granadas, y la escuela armas para una escuadra.",
+      "Las ventanas de la escuela no tienen vidrio: se dispara a través de ellas y se entra saltando con W + Espacio.",
+      "Las tres fincas de la calle de Salento también tienen andén de adoquín, igual al de los edificios vecinos: se sube caminando.",
+      "Las dos fincas de varios cuartos traen dos regalos más adentro."
+    ]
+  },
+  {
     "id": 4,
     "fecha": "2026-12-25",
     "titulo": "Puños en guardia",

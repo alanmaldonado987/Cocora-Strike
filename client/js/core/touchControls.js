@@ -792,6 +792,7 @@ export function createTouchControls(deps) {
     if (sit.state === PLAYER_STATE.GROUND && (hud.getInteractable?.() || deps.canRevive?.())) n |= NEED.interact;
     if (player.medkits > 0) n |= NEED.medkit;
     if (player.bandages > 0) n |= NEED.bandage;
+    if (player.drink) n |= NEED.drink;
     if ((player.throwableCount?.() ?? 0) > 0) n |= NEED.throwable;
     if (dc && (dc.items?.atlas > 0 || dc.active?.atlas)) n |= NEED.atlas;
     if (dc && (dc.items?.halcon > 0 || dc.active?.halcon)) n |= NEED.halcon;

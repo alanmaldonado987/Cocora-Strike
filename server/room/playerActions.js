@@ -378,7 +378,10 @@ export const playerActionsMethods = {
     }
     // Cola acotada (~0,5 s): si se llena es un cliente que envía de más; se descarta lo más viejo y la
     // reconciliación del cliente lo devuelve a la posición autoritativa
-    if (queue.length > INPUT_QUEUE_MAX) queue.splice(0, queue.length - INPUT_QUEUE_MAX);
+    if (queue.length > INPUT_QUEUE_MAX) {
+      this.inputStalls?.dropped(p, queue.length - INPUT_QUEUE_MAX);
+      queue.splice(0, queue.length - INPUT_QUEUE_MAX);
+    }
   },
 
   /**
@@ -395,6 +398,10 @@ export const playerActionsMethods = {
     }
     if (!queue || queue.length === 0) {
       if (p.silentTicks !== null) p.silentTicks++;
+      // Solo mide (server/inputStalls.js): un tick sin pasos de alguien que está jugando
+      if (this.inputStalls && p.silentTicks !== null && p.alive && p.state !== PLAYER_STATE.PLANE && this.phase === GAME_PHASE.PLAYING) {
+        this.inputStalls.empty(p);
+      }
       if (this.isUnattended(p) && this.needsNeutralSteps(p)) {
         this.runSilentSteps(p);
         return;
@@ -433,6 +440,7 @@ export const playerActionsMethods = {
       p.lastProcessedSeq = cmd.seq;
       this.runPlayerStep(p, cmd, now);
     }
+    if (this.inputStalls && this.phase === GAME_PHASE.PLAYING) this.inputStalls.ran(p, i, queue.length, queue.length - i);
     queue.splice(0, i);
   },
 

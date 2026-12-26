@@ -14,6 +14,8 @@
 import * as THREE from 'three';
 import { createCocoraModel, markSharedCocoraResource } from './cocoraAssets.js';
 import { usesCheapMaterials } from '../core/textureBudget.js';
+import { createMiniTrees } from './miniTree.js';
+import { createTownSidewalks } from './townSidewalks.js';
 import {
   getCocoraAgedWoodRopePbr,
   getCocoraBaharequePbr,
@@ -365,6 +367,12 @@ export const destructibleHouseMethods = {
       this.dhHouses.push({ data: h, tpl, mesh, rubble, hidden: new Set() });
     }
     this.buildHouseGlass(map);
+    // Arbolito de Navidad de cada casa (su regalo es botín del servidor)
+    const trees = map.destructibleHouses.map((h) => h.tree).filter(Boolean);
+    if (trees.length) this.dhGroup.add(createMiniTrees(trees, { castShadow }));
+    // Andén de adoquín de las fincas de la calle de Salento (su choque lo pone el mapa)
+    const sidewalks = createTownSidewalks(map);
+    if (sidewalks) this.dhGroup.add(sidewalks);
   },
 
   /**

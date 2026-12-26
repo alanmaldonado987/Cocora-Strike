@@ -24,6 +24,7 @@ import { shotSpread, pelletOffset } from '../../shared/spread.js';
 import { hasAltFire, noteShot, shotCadenceOk, shotRounds, triangleDirs } from '../../shared/fireModes.js';
 import { coverPeekPart } from '../../shared/physics/cover.js';
 import { meleeSwing, noteMeleeSwing } from '../../shared/melee.js';
+import { activeDrink, drinkDamage } from '../../shared/drinks.js';
 
 const _body = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, pose: 'stand' };
 // Perdigones: ejes del disparo y dirección de cada uno (reutilizados)
@@ -414,6 +415,9 @@ export const combatMethods = {
     if (victim.downed && sourceName !== 'quit' && Date.now() < victim.downedGraceUntil) return;
     // Campo de pruebas: modo dios (comando `dios`); abandonar sí cuenta
     if (victim.godMode && sourceName !== 'quit') return;
+    // Bebida de quien lo recibe (shared/drinks.js): la zona no le quita, o todo le quita menos
+    amount = drinkDamage(amount, sourceName, activeDrink(victim, Date.now()));
+    if (amount <= 0) return;
     if ((victim.emote || victim.emotePending) && !victim.isDummy) this.stopEmote(victim); // un golpe corta el baile (y el pedido)
     const tm = this.teamMatch;
     if (tm) {
@@ -490,6 +494,7 @@ export const combatMethods = {
     victim.downed = false;
     victim.downedBy = null;
     victim.hp = 0;
+    this.clearDrinkEffect(victim); // la bebida no sigue tras morir (ni al reaparecer)
     const aliveBefore = this.getAliveCount();
     const wasInPlane = victim.state === PLAYER_STATE.PLANE;
     // Muere dentro de un vehículo: el cuerpo cae junto a él y el asiento queda libre

@@ -28,7 +28,7 @@ const PLAYERS_ROOM = 'jugadores';
 export const BLOCKED_WHILE_DOWNED = new Set([
   C2S.PLAYER_SHOOT, C2S.PLAYER_RELOAD, C2S.PLAYER_SWITCH_WEAPON, C2S.PLAYER_SELECT_THROWABLE, C2S.PLAYER_DETONATE,
   C2S.PLAYER_JUMP, C2S.PLAYER_SLIDE, C2S.PLAYER_HEAL, C2S.PLAYER_PICKUP, C2S.CRATE_TAKE, C2S.PLAYER_DROP_WEAPON,
-  C2S.PLAYER_INTERACT_DOOR, C2S.PLAYER_BREAK_WINDOW, C2S.PLAYER_EMOTE, C2S.TEAM_REVIVE, C2S.VEHICLE_ENTER,
+  C2S.PLAYER_DRINK, C2S.PLAYER_INTERACT_DOOR, C2S.PLAYER_BREAK_WINDOW, C2S.PLAYER_EMOTE, C2S.TEAM_REVIVE, C2S.VEHICLE_ENTER,
   C2S.VEHICLE_EXIT, C2S.VEHICLE_SEAT, C2S.VEHICLE_FLIP, C2S.DRONE_USE, C2S.DRONE_INPUT, C2S.DRONE_FIRE,
   C2S.PLAYER_INTERACT_ATTRACTION, C2S.PICK_FRUIT, C2S.PLAYER_MELEE_HANDS, C2S.PLAYER_THROW_MELEE
 ]);
@@ -372,6 +372,7 @@ export function attachConnections(io, room, {
     play(C2S.PLAYER_PICKUP, (id, { lootId }) => room.handlePickup(id, lootId));
     play(C2S.CRATE_TAKE, (id, { lootId, index }) => room.handleCrateTake(id, lootId, index));
     play(C2S.PLAYER_DROP_WEAPON, (id) => room.handleDropWeapon(id));
+    play(C2S.PLAYER_DRINK, (id) => room.handleDrink(id));
     play(C2S.LOBBY_CHAT, (id, { text }) => room.handleLobbyChat(id, text));
     play(C2S.PLAYER_INTERACT_DOOR, (id, { doorId }) => room.handleInteractDoor(id, doorId));
     play(C2S.PLAYER_BREAK_WINDOW, (id, { windowId }) => room.handleBreakWindow(id, windowId));

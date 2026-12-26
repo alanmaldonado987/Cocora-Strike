@@ -1,11 +1,11 @@
 // tools/rust/arrancar.mjs
 // npm start: compila el servidor de Rust si cambió algo y lo arranca con el mismo entorno (PORT, HOST… y el .env de la
-// carpeta). Ctrl+C lo cierra en orden, y si esto se cae el servidor se cierra solo (desktop/server/serverProcess.js).
+// carpeta). Ctrl+C lo cierra en orden, y si esto se cae el servidor se cierra solo (tools/lib/serverProcess.mjs).
 // npm run dev: con --vigilar, cada vez que cambia el código de rust/ lo compila y lo arranca otra vez (saca a quien esté jugando).
 
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { findServerExe, startServerProcess } from '../../desktop/server/serverProcess.js';
+import { findServerExe, startServerProcess } from '../lib/serverProcess.mjs';
 import { watchSources } from './vigilar.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');

@@ -1,7 +1,7 @@
-// desktop/server/serverProcess.js
-// El servidor del juego (rust/cocora-server) como proceso aparte del panel de escritorio. Le habla sin abrir nada en la red:
-// con --panel el servidor escribe su estado cada segundo por la salida estándar y se cierra en orden, guardando la grabación,
-// cuando se cierra su entrada. Si el panel se cae, esa entrada se cierra sola y el puerto queda libre.
+// tools/lib/serverProcess.mjs
+// El servidor del juego (rust/cocora-server) como proceso aparte de quien lo arranca (npm start). Le habla sin abrir nada en la
+// red: con --panel el servidor escribe su estado cada segundo por la salida estándar y se cierra en orden, guardando la
+// grabación, cuando se cierra su entrada. Si quien lo arrancó se cae, esa entrada se cierra sola y el puerto queda libre.
 
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';

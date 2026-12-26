@@ -1,6 +1,6 @@
-//! El servidor visto por el programa de escritorio (`desktop/server/serverProcess.js`), sin abrir nada en la red: con
+//! El servidor visto por quien lo arranca (`tools/lib/serverProcess.mjs`), sin abrir nada en la red: con
 //! `--panel` escribe su estado cada segundo por la salida estándar, y se cierra en orden cuando se cierra su entrada, que es
-//! también lo que pasa si el programa se cae. Reemplaza el `process.parentPort` de `server/index.js`.
+//! también lo que pasa si quien lo arrancó se cae. Reemplaza el `process.parentPort` de `server/index.js`.
 
 use crate::conexiones::Orden;
 use crate::web::preguntar;

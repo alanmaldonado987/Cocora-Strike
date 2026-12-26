@@ -42,7 +42,7 @@ pub struct Opciones {
     pub canal: bool,
     /// `ADMIN_*`
     pub admin: Acceso,
-    /// Lo maneja el programa de escritorio (`estado.rs`).
+    /// Lo maneja quien lo arrancó, por ejemplo `npm start` (`estado.rs`).
     pub panel: bool,
     /// Azar fijo, para que las medidas usen siempre el mismo mapa y el mismo botín.
     pub semilla: Option<u32>,

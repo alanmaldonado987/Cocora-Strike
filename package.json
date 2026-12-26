@@ -8,7 +8,6 @@
     "start": "node tools/rust/arrancar.mjs",
     "dev": "node tools/rust/arrancar.mjs --vigilar",
     "cliente": "electron desktop/client/main.js",
-    "servidor": "electron desktop/server/main.js",
     "dist:cliente": "electron-builder --config electron-builder.cliente.json",
     "compilar:servidor": "cargo build --release --locked -p cocora-server --manifest-path rust/Cargo.toml",
     "dist:win": "npm run dist:cliente",

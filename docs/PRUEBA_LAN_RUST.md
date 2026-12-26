@@ -212,14 +212,6 @@ Cada una sigue los pasos del paso 4, con su propio servidor que graba y la líne
 - **En la 9,** que alguien caiga abatido y lo levanten.
 - **Con teléfonos, si los hay,** en la 7 o la 10. En su enlace agrega `&perf`: cada tres segundos sale en la consola del servidor un renglón `[perf]` con su nombre, sus FPS y su red. Anota si entra, si puede jugar hasta el final y si vuelve solo a la partida después de bloquear la pantalla unos segundos.
 
-**La 10, con el programa de escritorio.** Es el que van a usar después para alojar, y corre el mismo servidor. En vez del comando de siempre:
-
-```powershell
-$env:COCORA_GRABAR='1'; npm run servidor
-```
-
-En el panel pon el puerto 3000 y el acceso para la red local e Internet, y enciéndelo. La grabación y el registro quedan en `%APPDATA%\Cocora Strike Servidor\` (`recordings` y `logs`), no en la carpeta del juego: usa esas rutas al revisarlas.
-
 **El panel, si se quiere.** Para mirar quién está conectado sin ir a la consola, arranca el servidor con una contraseña que elijas para ese día, y abre `http://127.0.0.1:3000/admin/` con el usuario `admin`:
 
 ```powershell

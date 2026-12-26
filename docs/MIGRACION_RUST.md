@@ -1207,7 +1207,7 @@ node --test test/vigilarFuentes.test.js test/arrancarRust.test.js test/puertoCan
 
 **Lo que se movió o cambió de servidor:**
 
-- Las páginas del panel están en `panel/`, y `lanAddresses.js`, en `desktop/common/`.
+- Las páginas del panel están en `panel/`, y `lanAddresses.js`, en `desktop/common/`. (Después se borró la ventana de escritorio del servidor: `serverProcess` está en `tools/lib/`; `CAMBIOS.md`, sección 71.)
 - Las herramientas de capturas y de rendimiento arrancan el servidor de Rust (`tools/lib/gameServer.mjs`). `cocora-server --semilla <n>` repite el azar de la sala.
 - `npm run repetir` es el de Rust, y lee una grabación cortada hasta donde llega.
 

@@ -4,12 +4,12 @@
 // dibujando en su textura (resolución interna con MSAA) y, en lugar del pase de reescalado, un solo EffectPass a pantalla
 // que la lee directamente: la nitidez RCAS de FSR 1 que antes hacía el reescalado (RcasEffect, primero: lee los vecinos de
 // la entrada, así que tiene que ver el mismo color que el píxel central), el brillo (BloomEffect, solo lo muy brillante:
-// fuego, explosiones, fogonazos, sol, luces) y el «look» (un poco más de saturación y contraste, y una viñeta suave en las
-// esquinas).
+// fuego, explosiones, fogonazos, sol, luces) y el color: «cine» (la paleta de cada mapa de core/cineLook.js, grano leve y
+// viñeta) o «suave» (un poco más de saturación y contraste, y una viñeta suave).
 // Sin EffectComposer: copiaba antes la escena a un búfer de media precisión del tamaño del canvas (con otro de repuesto), y
 // el brillo partía de esa copia. En 4K eran 8,3 MP por pase y ~200 MB para una escena que se dibuja a 1,9 MP. Ahora el brillo
 // sale de la escena a la mitad de su tamaño (bloomSize) y no hay ningún búfer del tamaño del canvas.
-// Cada parte se enciende en Ajustes (bloom, colorGrade); al cambiar, main.js crea un compositor nuevo.
+// Cada parte se enciende en Ajustes (bloom, look); al cambiar, main.js crea un compositor nuevo.
 // El arma en primera persona y el HUD se dibujan después, como antes: no llevan brillo.
 
 import * as THREE from 'three';
@@ -22,6 +22,7 @@ import {
   BrightnessContrastEffect,
   VignetteEffect
 } from 'postprocessing';
+import { CINE_LUT_GLSL, cineLut } from './cineLook.js';
 
 /** Calidades con postproceso. */
 const POSTFX_PRESETS = new Set(['media', 'alta']);
@@ -29,14 +30,14 @@ const POSTFX_PRESETS = new Set(['media', 'alta']);
 /**
  * Qué postproceso lleva esta calidad con estos ajustes (null: ninguno, se dibuja como siempre).
  * @param {string} presetId calidad gráfica (core/quality.js)
- * @param {{ bloom?: boolean, colorGrade?: boolean }} settings ajustes (core/settings.js)
- * @returns {{ bloom: boolean, grade: boolean } | null}
+ * @param {{ bloom?: boolean, look?: string }} settings ajustes (core/settings.js)
+ * @returns {{ bloom: boolean, look: 'cine' | 'suave' | 'no' } | null}
  */
 export function postFxConfig(presetId, settings) {
   if (!POSTFX_PRESETS.has(presetId)) return null;
   const bloom = settings.bloom !== false;
-  const grade = settings.colorGrade !== false;
-  return bloom || grade ? { bloom, grade } : null;
+  const look = settings.look === 'suave' || settings.look === 'no' ? settings.look : 'cine';
+  return bloom || look !== 'no' ? { bloom, look } : null;
 }
 
 /** Límite de RCAS (FSR 1: 0.25 - 1/16), como en core/upscaler.js. */
@@ -80,6 +81,41 @@ class RcasEffect extends Effect {
   }
 }
 
+/** Grano de película: cuánto sube o baja un píxel (de 1). Además deshace los escalones del cielo. */
+const GRAIN = 0.022;
+
+/** La paleta del mapa (core/cineLook.js) y grano, más en lo oscuro que en el cielo. */
+class CineEffect extends Effect {
+  constructor() {
+    super(
+      'CineEffect',
+      /* glsl */ `
+      uniform highp sampler3D uLut;
+      vec3 cineToSRGB(vec3 c) {
+        c = clamp(c, 0.0, 1.0);
+        return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+      }
+      vec3 cineToLinear(vec3 c) {
+        return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+      }
+      ${CINE_LUT_GLSL}
+      float cineNoise(vec2 p) {
+        vec3 q = fract(vec3(p.xyx) * 0.1031);
+        q += dot(q, q.yzx + 33.33);
+        return fract((q.x + q.y) * q.z) - 0.5;
+      }
+      void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+        vec3 c = cineGrade(uLut, cineToSRGB(inputColor.rgb));
+        // El grano cambia 24 veces por segundo, como en el cine
+        float n = cineNoise(gl_FragCoord.xy + floor(mod(time, 10.0) * 24.0) * 17.0);
+        c += n * ${GRAIN.toFixed(4)} * (1.0 - 0.7 * dot(c, vec3(0.2126, 0.7152, 0.0722)));
+        outputColor = vec4(cineToLinear(clamp(c, 0.0, 1.0)), inputColor.a);
+      }`,
+      { uniforms: new Map([['uLut', new THREE.Uniform(cineLut(undefined, false))]]) }
+    );
+  }
+}
+
 /** Niveles del desenfoque del brillo: uno menos que los de la librería, porque parte ya de la mitad (mismo alcance en pantalla). */
 const BLOOM_LEVELS = 7;
 
@@ -95,9 +131,9 @@ export function bloomSize(width, height) {
 
 /**
  * @param {THREE.WebGLRenderer} renderer
- * @param {{ bloom?: boolean, grade?: boolean, sharpness?: number }} [opts]
+ * @param {{ bloom?: boolean, look?: string, sharpness?: number }} [opts]
  */
-export function createPostFx(renderer, { bloom: withBloom = true, grade = true, sharpness = 0.8 } = {}) {
+export function createPostFx(renderer, { bloom: withBloom = true, look = 'cine', sharpness = 0.8 } = {}) {
   // Solo lo que de verdad brilla (luminancia lineal desde 0,6, del todo a 0,85): fuego, explosiones, fogonazos, el sol, luces
   const bloom = withBloom
     ? new BloomEffect({ mipmapBlur: true, levels: BLOOM_LEVELS, luminanceThreshold: 0.6, luminanceSmoothing: 0.25, intensity: 1.1, radius: 0.7 })
@@ -106,15 +142,18 @@ export function createPostFx(renderer, { bloom: withBloom = true, grade = true, 
   const setBloomSize = bloom ? bloom.setSize.bind(bloom) : null;
   if (bloom) bloom.setSize = () => {};
   const rcas = new RcasEffect(sharpness);
-  // Look: colores un poco más vivos y contraste leve (el paisaje del Quindío), y viñeta suave que no tapa las esquinas
-  // del HUD ni a los enemigos en el borde de la pantalla
-  const gradeFx = grade
-    ? [
-        new HueSaturationEffect({ saturation: 0.1 }),
-        new BrightnessContrastEffect({ contrast: 0.06 }),
-        new VignetteEffect({ offset: 0.4, darkness: 0.4 })
-      ]
-    : [];
+  const cine = look === 'cine' ? new CineEffect() : null;
+  // «Suave»: colores un poco más vivos y contraste leve (el paisaje del Quindío). Las viñetas no tapan las esquinas del HUD
+  // ni a los enemigos en el borde de la pantalla
+  const gradeFx = cine
+    ? [cine, new VignetteEffect({ offset: 0.38, darkness: 0.46 })]
+    : look === 'suave'
+      ? [
+          new HueSaturationEffect({ saturation: 0.1 }),
+          new BrightnessContrastEffect({ contrast: 0.06 }),
+          new VignetteEffect({ offset: 0.4, darkness: 0.4 })
+        ]
+      : [];
   // EffectPass necesita una cámara (para las que usan profundidad); ninguno de estos efectos la usa
   const list = [rcas, ...(bloom ? [bloom] : []), ...gradeFx];
   const effects = new EffectPass(new THREE.OrthographicCamera(), ...list);
@@ -157,6 +196,10 @@ export function createPostFx(renderer, { bloom: withBloom = true, grade = true, 
       } finally {
         renderer.autoClear = autoClear;
       }
+    },
+    /** Paleta de cine de este mapa. @param {THREE.Data3DTexture | null} lut */
+    setLut(lut) {
+      if (cine && lut) cine.uniforms.get('uLut').value = lut;
     },
     /** @param {number} s 0..1 */
     setSharpness(s) {

@@ -14,6 +14,7 @@ import { assetUrl } from '../core/assetUrl.js';
 import * as THREE from 'three';
 import { coffeePlotAt } from './coffeePlots.js';
 import { trailBranchAt } from './trailBranches.js';
+import { REAL } from './realMaterials.js';
 import { SURFACE, WATER_LEVEL, WORLD_HALF, createRNG, isMaleconMapId } from '/shared/mapData.js';
 
 const TILE_SIZE = 24;
@@ -30,6 +31,8 @@ const BUILD_BUDGET_AIR_MS = 4;
 const MAX_GROUND_CLEARANCE = 45; // por encima de esto (cayendo del avión) no hace falta generar
 const GRASS_SPACING = 0.85; // separación media entre matas (con variación)
 const BOUNDS_PADDING = 1.5;
+/** Césped podado del Gran Malecón: matas más juntas y bajas que el pasto del Cocora, casi sin flores y de menos radio (m). */
+const LAWN = Object.freeze({ spacing: 0.44, scale: 0.6, height: 0.36, flowerPatches: 0, looseFlowers: 2, radius: 38 });
 const GRASS_SURFACES = new Set([SURFACE.GRASS_VALLEY, SURFACE.GRASS_MOUNTAIN, SURFACE.COFFEE_TERRACE]);
 
 const FLOWER_COLORS = ['#f8fafc', '#facc15', '#ef4444', '#a855f7', '#fb923c', '#f472b6', '#7dd3fc', '#fde047']
@@ -40,6 +43,7 @@ const _p = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
 const _e = new THREE.Euler();
+const _lawnTint = new THREE.Color();
 
 // Texturas de la cobertura (tools/build_foliage_textures.py). Se precargan antes de armar el mundo; si fallan, el
 // pasto y las flores siguen con su forma low-poly de colores por vértice.
@@ -233,11 +237,12 @@ export class GroundCover {
     for (const m of [this.grassMat, this.flowerMat]) if (m.alphaTest > 0) m.alphaToCoverage = on;
   }
 
-  /** Desactiva por completo el pasto global del mapa base (usado en los 3 sectores del Gran Malecón). */
+  /** Quita el pasto (al empezar a armar el Gran Malecón, que después llama a useLawn). */
   disable() {
     for (const tile of this.tiles.values()) this.disposeTile(tile);
     this.tiles.clear();
     this.map = null;
+    this.lawn = null;
     this.building = null;
     this.disabled = true;
     this.group.visible = false;
@@ -247,7 +252,7 @@ export class GroundCover {
     for (const tile of this.tiles.values()) this.disposeTile(tile);
     this.tiles.clear();
     this.building = null;
-    // (el Gran Malecón y el Pueblo atómico traen su propio césped)
+    // (el Gran Malecón siembra el suyo con useLawn; el Pueblo atómico trae su propio césped)
     if (!map || isMaleconMapId(map.mapId) || map.groundStyle === 'pueblo') {
       this.map = null;
       this.disabled = true;
@@ -256,8 +261,28 @@ export class GroundCover {
     }
     this.disabled = false;
     this.group.visible = true;
+    this.lawn = null;
     this.map = map;
     this.seed = seed;
+  }
+
+  /**
+   * Pasto con volumen sobre el césped del Gran Malecón (maleconLawn.js). Solo se dibuja con los materiales realistas (REAL).
+   * @param {any} map
+   * @param {number} seed
+   * @param {{ heightAt: (x: number, z: number) => number }} lawn
+   */
+  useLawn(map, seed, lawn) {
+    this.disable();
+    this.disabled = false;
+    this.map = map;
+    this.seed = seed;
+    this.lawn = lawn;
+  }
+
+  /** Media anchura del mapa: de ahí sale la rejilla de bloques. */
+  get half() {
+    return this.map?.worldHalf ?? WORLD_HALF;
   }
 
   disposeTile(tile) {
@@ -269,6 +294,7 @@ export class GroundCover {
   }
 
   canGrowAt(x, z) {
+    if (this.lawn) return this.lawn.heightAt(x, z);
     const map = this.map;
     const half = (map.groundHalf ?? WORLD_HALF) - 3; // en un escenario, solo sobre su suelo dibujado
     if (Math.abs(x) > half || Math.abs(z) > half) return -Infinity;
@@ -292,24 +318,27 @@ export class GroundCover {
   /** Arma un bloque por pasos (generador: cede tras cada fila de matas y cada mancha de flores). */
   *buildTile(tx, tz) {
     const rng = createRNG(this.seed * 31 + (tx + 100) * 7919 + (tz + 100) * 104729);
-    const x0 = tx * TILE_SIZE - WORLD_HALF;
-    const z0 = tz * TILE_SIZE - WORLD_HALF;
+    const x0 = tx * TILE_SIZE - this.half;
+    const z0 = tz * TILE_SIZE - this.half;
+    const lawn = this.lawn ? LAWN : null;
+    const spacing = lawn?.spacing ?? GRASS_SPACING;
+    const size = lawn?.scale ?? 1;
     const grass = [];
-    const steps = Math.ceil(TILE_SIZE / GRASS_SPACING);
+    const steps = Math.ceil(TILE_SIZE / spacing);
     for (let iz = 0; iz < steps; iz++) {
       for (let ix = 0; ix < steps; ix++) {
-        const x = x0 + (ix + 0.15 + rng() * 0.7) * GRASS_SPACING;
-        const z = z0 + (iz + 0.15 + rng() * 0.7) * GRASS_SPACING;
+        const x = x0 + (ix + 0.15 + rng() * 0.7) * spacing;
+        const z = z0 + (iz + 0.15 + rng() * 0.7) * spacing;
         const h = this.canGrowAt(x, z);
         if (h === -Infinity) continue;
-        grass.push(x, h - 0.02, z, rng() * Math.PI * 2, 0.72 + rng() * 0.48);
+        grass.push(x, h - 0.02, z, rng() * Math.PI * 2, (0.72 + rng() * 0.48) * size);
       }
       yield;
     }
 
     // Flores en manchas de un color (más algunas sueltas)
     const flowers = [];
-    const patches = 3 + Math.floor(rng() * 5);
+    const patches = lawn ? lawn.flowerPatches : 3 + Math.floor(rng() * 5);
     for (let p = 0; p < patches; p++) {
       const cx = x0 + rng() * TILE_SIZE;
       const cz = z0 + rng() * TILE_SIZE;
@@ -322,16 +351,16 @@ export class GroundCover {
         const z = cz + Math.sin(a) * r;
         const h = this.canGrowAt(x, z);
         if (h === -Infinity) continue;
-        flowers.push(x, h - 0.02, z, rng() * Math.PI * 2, 0.9 + rng() * 0.45, color);
+        flowers.push(x, h - 0.02, z, rng() * Math.PI * 2, (0.9 + rng() * 0.45) * (lawn ? 0.5 : 1), color);
       }
       yield;
     }
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < (lawn?.looseFlowers ?? 18); i++) {
       const x = x0 + rng() * TILE_SIZE;
       const z = z0 + rng() * TILE_SIZE;
       const h = this.canGrowAt(x, z);
       if (h === -Infinity) continue;
-      flowers.push(x, h - 0.02, z, rng() * Math.PI * 2, 0.9 + rng() * 0.45, Math.floor(rng() * FLOWER_COLORS.length));
+      flowers.push(x, h - 0.02, z, rng() * Math.PI * 2, (0.9 + rng() * 0.45) * (lawn ? 0.5 : 1), Math.floor(rng() * FLOWER_COLORS.length));
     }
 
     const tile = { tx, tz, cx: x0 + TILE_SIZE / 2, cz: z0 + TILE_SIZE / 2, grass: null, flowers: null };
@@ -345,8 +374,10 @@ export class GroundCover {
         _e.set(0, grass[o + 3], 0);
         _q.setFromEuler(_e);
         const s = grass[o + 4];
-        _s.set(s, s * (0.85 + (at(i) % 5) * 0.08), s);
+        _s.set(s, s * (0.85 + (at(i) % 5) * 0.08) * (lawn?.height ?? 1), s);
         mesh.setMatrixAt(i, _m.compose(_p, _q, _s));
+        // Mismo verde apagado del césped de debajo, unas matas más secas que otras
+        if (lawn) mesh.setColorAt(i, _lawnTint.setRGB(0.5 + (at(i) % 7) * 0.035, 0.52, 0.5));
       }
       tile.grass = this.finishMesh(mesh);
     }
@@ -399,18 +430,22 @@ export class GroundCover {
   }
 
   update(viewer) {
-    if (this.disabled || !this.map || !viewer || isMaleconMapId(this.map.mapId)) return;
+    if (this.disabled || !this.map || !viewer) return;
+    if (this.lawn) {
+      this.group.visible = REAL.value > 0;
+      if (!this.group.visible) return;
+    }
     if (this.map.kind === 'flat') return; // campo de pruebas: suelo limpio, sin pasto ni flores
-    const visibleRadius = this.visibleRadius ?? VISIBLE_RADIUS;
+    const visibleRadius = Math.min(this.visibleRadius ?? VISIBLE_RADIUS, this.lawn ? LAWN.radius : Infinity);
     const groundY = this.map.getTerrainHeightAt(viewer.x, viewer.z);
     const nearGround = viewer.y - groundY < MAX_GROUND_CLEARANCE;
 
     if (nearGround) {
       // Generar los bloques cercanos que falten, empezando por los más próximos
-      const ctx = Math.floor((viewer.x + WORLD_HALF) / TILE_SIZE);
-      const ctz = Math.floor((viewer.z + WORLD_HALF) / TILE_SIZE);
+      const ctx = Math.floor((viewer.x + this.half) / TILE_SIZE);
+      const ctz = Math.floor((viewer.z + this.half) / TILE_SIZE);
       const span = Math.ceil(visibleRadius / TILE_SIZE) + 1;
-      const maxTile = Math.ceil((WORLD_HALF * 2) / TILE_SIZE) - 1;
+      const maxTile = Math.ceil((this.half * 2) / TILE_SIZE) - 1;
       const until = performance.now() + (viewer.y - groundY > 4 ? BUILD_BUDGET_AIR_MS : BUILD_BUDGET_MS);
       /** Sigue con el bloque a medias. @returns {boolean} si queda tiempo para empezar otro */
       const work = () => {
@@ -434,8 +469,8 @@ export class GroundCover {
             if (tx < 0 || tz < 0 || tx > maxTile || tz > maxTile) continue;
             const key = tx * 1000 + tz;
             if (this.tiles.has(key)) continue;
-            const cx = tx * TILE_SIZE - WORLD_HALF + TILE_SIZE / 2;
-            const cz = tz * TILE_SIZE - WORLD_HALF + TILE_SIZE / 2;
+            const cx = tx * TILE_SIZE - this.half + TILE_SIZE / 2;
+            const cz = tz * TILE_SIZE - this.half + TILE_SIZE / 2;
             if (Math.hypot(cx - viewer.x, cz - viewer.z) > visibleRadius + TILE_SIZE) continue;
             this.building = { key, steps: this.buildTile(tx, tz) };
             time = work();

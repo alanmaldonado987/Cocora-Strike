@@ -93,12 +93,16 @@ export const DEFAULT_SETTINGS = Object.freeze({
   autoPerf: true,
   // Brillo (bloom) en luces, fuego y explosiones (core/postFx.js): solo en calidades media y alta
   bloom: true,
-  // Color (saturación y contraste leves) y viñeta suave (core/postFx.js): solo en calidades media y alta
-  colorGrade: true,
+  // Color de la imagen (core/postFx.js), solo en calidades media y alta: 'cine' = la paleta de cada mapa (core/cineLook.js);
+  // 'suave' = un poco más de saturación y contraste; 'no' = sin retoque
+  look: 'cine',
   // Pantalla completa al jugar con el teclado bloqueado: Ctrl+W y otros atajos del navegador no cierran la partida
   lockBrowserKeys: true,
   keys: {} // id de acción -> tecla física (solo las cambiadas)
 });
+
+/** Colores de la imagen que se pueden elegir en Ajustes. */
+export const LOOKS = Object.freeze(['cine', 'suave', 'no']);
 
 /** Topes de FPS que se pueden elegir en Ajustes (0, sin tope, aparte). */
 export const FPS_CAPS = Object.freeze([30, 45, 60, 90, 120, 144]);
@@ -158,7 +162,8 @@ function sanitize(raw) {
     fpsCapAuto: detectMobile() && (typeof s.fpsCapAuto === 'boolean' ? s.fpsCapAuto : s.fpsCap === undefined || +s.fpsCap === defaultFpsCap()),
     autoPerf: s.autoPerf !== false,
     bloom: s.bloom !== false,
-    colorGrade: s.colorGrade !== false,
+    // Antes era una casilla (colorGrade): quien la apagó sigue sin retoque
+    look: LOOKS.includes(s.look) ? s.look : s.colorGrade === false ? 'no' : 'cine',
     lockBrowserKeys: s.lockBrowserKeys !== false,
     keys,
     v: 2 // versión de los ajustes guardados

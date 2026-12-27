@@ -91,6 +91,7 @@ const {
 } = await import('../shared/mapData.js');
 const { preloadEnvironmentSkyModels, has3dEnvironmentClouds } = await import('../client/js/world/skyBodies.js');
 const { VoxelWorld } = await import('../client/js/world/world.js');
+const { createTestEnvironment } = await import('../client/js/world/testEnvironment.js');
 
 test('archivos GLB horneados de Sol, Luna y Nube existen, son glTF válidos y compactos (< 900 KB)', () => {
   const expected = [
@@ -224,4 +225,26 @@ test('en calidades bajas el cielo dibuja menos nubes y sin la capa exterior', as
   world.applyCloudiness('cloudy', 7);
   assert.ok(sb.activeCount < CLOUDINESS_PRESETS.cloudy.count);
   assert.deepEqual(sb.cloudMeshes.map((m) => m.visible), [true, true, false]);
+});
+
+test('el entorno del campo de pruebas no revive las nubes de bolas y sí apaga las del cielo', async () => {
+  await preloadEnvironmentSkyModels();
+  const world = new VoxelWorld(new THREE.Scene());
+  world.buildFromSeed(202612, 'cocora');
+  const env = createTestEnvironment(world);
+  const sky = () => world.skyBodies.cloudMeshes.some((m) => m.visible);
+
+  env.reset(); // lo que hace el juego al entrar a una partida
+  assert.equal(world.cloudInstancedMesh.visible, false, 'las de bolas solo son respaldo');
+  assert.equal(env.clouds, true);
+
+  env.setClouds(false);
+  world.updateSkyBodies(0.016, 1);
+  assert.equal(sky(), false, 'se quedan apagadas en el cuadro siguiente');
+  assert.equal(env.clouds, false);
+
+  env.reset();
+  world.updateSkyBodies(0.016, 1);
+  assert.equal(sky(), true);
+  assert.equal(world.cloudInstancedMesh.visible, false);
 });

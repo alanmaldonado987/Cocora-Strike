@@ -1772,6 +1772,43 @@ Por probar en el juego a FPS normales:
 - La torreta .50 del Halcón (sección 32): daño y dispersión en una partida con gente, sonido a 10 balas por segundo y el clic sostenido con ratón de verdad y en el celular.
 - Los regalos con drones en el Gran Malecón y en una partida de Resurgimiento (sección 32): con prueba en el Pueblo y el Carguero, sin jugar.
 
+## 72. Filtro de cine: una paleta por mapa
+
+- **Qué se ve:** cada mapa tiene su color, con menos saturación, pasto oliva en vez de verde vivo, grano leve y viñeta. Solo en calidad media y alta con WebGL, como el resto del posproceso.
+- **Ajustes:** «Color de la imagen» (Cine, Suave o Sin retoque) reemplaza la casilla anterior. Quien la tenía apagada queda en Sin retoque.
+- **Cómo:** `client/js/core/cineLook.js` calcula una tabla 3D por mapa, de día y de noche. La GPU la lee una vez por píxel en `postFx.js`, o en `upscaler.js` si el gobernador apaga el posproceso. No toca el servidor ni las colisiones.
+- **Visibilidad:** `test/cineLook.test.js` exige que las sombras no se oscurezcan más de un 15 % y que el rojo del contorno enemigo conserve su color.
+- **Costo** (RTX 3050, 1280×720, Carguero, calidad alta): 10,28 ms por fotograma contra 10,29 ms del color de antes. Falta medir en un portátil sin tarjeta dedicada.
+- **Capturas:** `node tools/capture_look.mjs capturas/cine`, el antes a la izquierda y el filtro a la derecha.
+
+## 73. Materiales realistas en el Valle del Cocora
+
+- **Qué se ve:** roca con grietas y musgo en peñascos y muros, orilla mojada, bordes de pasto irregulares, luz suave en pasto y flores, y montañas con monte y neblina. Solo en el Cocora, en calidad media y alta.
+- **Cómo:** `client/js/world/realMaterials.js` guarda un interruptor (`REAL`) que leen los materiales del mapa: cambia en vivo, sin recompilar. Usa las texturas del terreno que ya estaban en memoria; no se descarga nada nuevo. No toca el servidor ni las colisiones. `?sinmateriales` lo apaga.
+- **Pasto oscuro:** la mitad de las matas recibía la luz al revés por su cara de atrás. El arreglo solo está en el Cocora; en los demás mapas sigue igual.
+- **Nubes de bolas:** al empezar cada partida, en todos los mapas, `testEnvironment.reset()` encendía las nubes viejas encima de las del cielo. Corregido, y ahora la orden `nubes` del campo de pruebas apaga las que se ven.
+- **Costo** (RTX 3050, 1920×1080, Práctica): entre 0,4 y 0,9 ms más por fotograma en alta, y entre 0,1 y 0,4 ms en media. Falta medir en un portátil sin tarjeta dedicada.
+- **Capturas:** `node tools/capture_look.mjs capturas/materiales --mapas cocora --suelo --looks cine-,cine`, el antes a la izquierda.
+- **Pendiente:** los costales y la plaza de las ruinas siguen con aspecto de caricatura; y los demás mapas. El agua y los árboles, en la sección 74.
+
+## 74. Agua y árboles realistas en el Valle del Cocora
+
+- **Qué se ve:** río con color según la profundidad real, ondas con la corriente, reflejo del cielo y espuma en hilos; copas con hojas pequeñas en capas, corteza con vetas y matas cubiertas de hojas. Solo en el Cocora, en calidad media y alta, con el mismo interruptor `REAL` de la sección 73.
+- **Cómo:** `client/js/world/realWater.js` (río y espuma de las rocas) y `client/js/world/realLeaves.js` (copas, matas, palmas y guadua). Son solo shaders: no cambian la geometría, las colisiones ni el servidor, y no se descarga nada nuevo. La malla del río lleva un atributo nuevo, `aRiver`, con la profundidad y los rápidos.
+- **Costo** (RTX 3050, 1920×1080, sumado al de la sección 73): entre 0,2 y 1,3 ms más por fotograma en alta y entre 0,3 y 1,0 ms en media. Falta medir en un portátil sin tarjeta dedicada.
+- **Capturas:** `node tools/capture_look.mjs capturas/naturaleza --mapas cocora --suelo --looks cine-,cine`. Las vistas 7 a 11 son de árboles, guadua, mata y vado.
+- **Pendiente:** las hojas de la guadua, las palmas y los helechos conservan sus láminas grandes; solo cambió su color.
+
+## 75. Materiales realistas en el Gran Malecón
+
+El Malecón usa el mismo interruptor `REAL` del Cocora: calidad media y alta, y `?sinmateriales` lo apaga. No descarga nada nuevo ni cambia mallas, colisiones o el servidor.
+
+- **`client/js/world/realMalecon.js`** clasifica los materiales del mapa ya armado y les pone su parche: césped, asfalto (grietas y desgaste; conserva la pintura), pisos, muros (chorreaduras), setos, hojas, flores, árboles lejanos y la otra orilla. El horizonte pintado cambia los círculos verdes por copas.
+- **`client/js/world/maleconLawn.js`** dibuja el mapa una vez desde arriba para saber dónde hay césped a la vista, y `groundCover.js` siembra ahí pasto bajo, a 38 m del jugador. Guarda una rejilla de unos 16 MB de memoria.
+- **Costo** (RTX 3050, 1920×1080, Práctica, cuatro puntos): alta, de −0,3 a +2,3 ms por cuadro (lo peor, el bosque: 23,4 → 25,7); media, de +0,1 a +1,5 (20,3 → 21,8). En baja queda apagado. La medida varía cerca de 1 ms. Sin medir en un portátil con gráficos integrados.
+- Pruebas: `realMalecon`, `realMaterials`, `groundCover`. Capturas: `node tools/capture_look.mjs <carpeta> --mapas malecon_rio --suelo --looks cine-,cine`.
+- **Pendiente:** contenedores, Luna del Río, carrusel y vehículos conservan su aspecto; la silueta de los árboles lejanos sigue siendo de pocas caras. Faltan el Pueblo atómico y el Carguero.
+
 ## Qué incluir en el commit
 
 - **Sí:** `client/`, `rust/`, `panel/`, `desktop/`, `shared/`, `test/`, `tools/`, `CAMBIOS.md`, `CLAUDE.md` y los `.md` de `docs/`. El juego necesita los `.glb` nuevos de `client/assets/` (el mapa pesa unos 21 MB).

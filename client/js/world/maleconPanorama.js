@@ -5,6 +5,7 @@
 // nada de esto se alcanza (las paredes invisibles están en shared/map/maleconUnified.js).
 
 import * as THREE from 'three';
+import { injectRealBand } from './realMalecon.js';
 
 const S = Math.SQRT1_2;
 /** Corredor → mundo (cx a lo largo del río, cz del río a la ciudad). */
@@ -143,8 +144,9 @@ function paintPanorama(city) {
 }
 
 /** Niebla más suave en la banda (deja ver la silueta a 1 km), siguiendo el color de la del juego. */
-function softFog(mat, factor) {
+function softFog(mat, factor, height) {
   mat.onBeforeCompile = (shader) => {
+    injectRealBand(shader, height);
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <fog_fragment>',
       `#ifdef USE_FOG
@@ -158,7 +160,7 @@ function softFog(mat, factor) {
 #endif`
     );
   };
-  mat.customProgramCacheKey = () => `malecon-panorama-${factor}`;
+  mat.customProgramCacheKey = () => `malecon-panorama-${factor}-${height}`;
 }
 
 /**
@@ -186,6 +188,7 @@ function bandGeometry(path, height, baseY) {
   g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, k) => (k % 3 === 1 ? 1 : 0)), 3));
   g.setIndex(idx);
   g.computeBoundingSphere();
+  g.userData.height = height;
   return g;
 }
 
@@ -233,7 +236,7 @@ export function buildMaleconPanorama(root, B, opts = {}) {
     // Sin luz propia (por las dos caras la de atrás quedaba a oscuras): la pintura ya trae su luz; de noche la oscurece
     // setMaleconPanoramaNight
     const mat = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, fog: true });
-    softFog(mat, 0.62);
+    softFog(mat, 0.62, geo.userData.height);
     const m = new THREE.Mesh(geo, mat);
     m.name = name;
     m.castShadow = false;

@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { MODEL_TEX } from '../models/cocoraModels.js';
 import { getSharedToonGradient } from '../player/avatar.js';
 import { usesCheapMaterials } from '../core/textureBudget.js';
+import { applyRockRealism, injectGrassRoots, injectSoftFoliageLight } from './realMaterials.js';
 import {
   getCocoraMossyStoneWallPbr,
   getCocoraMossyWoodPbr
@@ -175,6 +176,7 @@ function createWindFoliageMaterial(
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWindTime = windUniform;
     shader.uniforms.uSwayAmp = { value: swayAmp };
+    injectSoftFoliageLight(shader);
     shader.vertexShader =
       `uniform float uWindTime;\nuniform float uSwayAmp;\n` +
       shader.vertexShader.replace(
@@ -197,7 +199,7 @@ function createWindFoliageMaterial(
       '#include <opaque_fragment>',
       `
       float celRim = 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition)));
-      outgoingLight *= mix(1.0, 0.48, smoothstep(0.78, 0.96, celRim));
+      outgoingLight *= mix(1.0, 0.48, smoothstep(0.78, 0.96, celRim) * (1.0 - uReal));
       #include <opaque_fragment>
       `
     );
@@ -219,7 +221,10 @@ export function createCardFoliageMaterial(windUniform, swayAmp, map, tintPetals)
   mat.customProgramCacheKey = () => (tintPetals ? 'wind-card-petals' : 'wind-card');
   mat.onBeforeCompile = (shader, renderer) => {
     windPatch(shader, renderer);
-    if (!tintPetals) return;
+    if (!tintPetals) {
+      injectGrassRoots(shader);
+      return;
+    }
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <color_fragment>',
       `#if defined( USE_COLOR ) || defined( USE_INSTANCING_COLOR )
@@ -247,7 +252,7 @@ export function createTexturedStaticMaterial(map, kind = '') {
   }
   if (!usesCheapMaterials() && (kind === 'boulders' || kind === 'fallenLogs')) {
     const br = kind === 'boulders' ? MODEL_TEX.rockBumpRoughness() : getCocoraMossyWoodPbr().bumpRough;
-    return new THREE.MeshStandardMaterial({
+    const mat = new THREE.MeshStandardMaterial({
       map: map || (kind === 'boulders' ? MODEL_TEX.rockDiffuse() : getCocoraMossyWoodPbr().map),
       bumpMap: br,
       bumpScale: kind === 'boulders' ? 0.16 : 0.13,
@@ -257,6 +262,7 @@ export function createTexturedStaticMaterial(map, kind = '') {
       emissive: kind === 'boulders' ? '#172017' : '#1b150f',
       emissiveIntensity: 0.16
     });
+    return kind === 'boulders' ? applyRockRealism(mat) : mat;
   }
   return createCelToonMaterial({ map }, 0.52);
 }
@@ -293,6 +299,7 @@ export const materialMethods = {
       emissive: '#161e16',
       emissiveIntensity: 0.14
     });
+    applyRockRealism(this.rockInstancedMat, { moss: 0.7 });
     if (usesCheapMaterials()) {
       this.stoneWallInstancedMat = this.sharedInstancedMat;
       this.mossyWoodInstancedMat = this.sharedInstancedMat;
@@ -309,6 +316,7 @@ export const materialMethods = {
         emissive: '#161b15',
         emissiveIntensity: 0.12
       });
+      applyRockRealism(this.stoneWallInstancedMat, { tile: 1.5, moss: 0.5, joints: true });
       const mossyWoodPbr = getCocoraMossyWoodPbr();
       this.mossyWoodInstancedMat = new THREE.MeshStandardMaterial({
         vertexColors: true,

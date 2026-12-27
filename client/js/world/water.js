@@ -3,6 +3,7 @@
 // La malla del cauce se construye junto al terreno (terrain.js) porque comparte la misma rejilla de alturas.
 
 import * as THREE from 'three';
+import { injectRealFoam } from './realWater.js';
 import { getCocoraFoamTexture, getCocoraRiverPbr, getOpenWaterTexture } from './cocoraVisuals.js';
 
 /**
@@ -98,6 +99,7 @@ export function createFoamShaderMaterial(windUniform) {
         diffuseColor.a *= min(1.0, foamA * 1.5);
         `
       );
+    injectRealFoam(shader);
   };
   return mat;
 }

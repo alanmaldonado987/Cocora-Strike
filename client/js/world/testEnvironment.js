@@ -51,7 +51,10 @@ export function createTestEnvironment(world) {
   }
 
   function setClouds(on) {
-    if (world.cloudInstancedMesh) world.cloudInstancedMesh.visible = Boolean(on);
+    world.skyCloudsOff = !on;
+    if (world.skyBodies?.cloudMeshes.length) world.syncSkyBodiesDayNight();
+    // Las de bolas son solo el respaldo: con las del GLB en el cielo no se encienden (reset() corre en cada partida)
+    else if (world.cloudInstancedMesh) world.cloudInstancedMesh.visible = Boolean(on);
   }
 
   /** Vuelve todo a como lo deja el juego. */
@@ -76,6 +79,6 @@ export function createTestEnvironment(world) {
     reset,
     get time() { return current; },
     get fog() { return world.baseFogDensity ?? FOG_PRESETS.baja; },
-    get clouds() { return world.cloudInstancedMesh ? world.cloudInstancedMesh.visible : true; }
+    get clouds() { return !world.skyCloudsOff; }
   };
 }

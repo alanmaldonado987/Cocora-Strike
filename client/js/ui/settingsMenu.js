@@ -138,8 +138,8 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
             FPS da un ritmo más parejo.</p>
           <label class="set-row set-pc"><span>Brillo en fuego, explosiones y luces</span>
             <input type="checkbox" data-k="bloom"></label>
-          <label class="set-row set-pc"><span>Color cinematográfico y viñeta</span>
-            <input type="checkbox" data-k="colorGrade"></label>
+          <label class="set-row set-pc"><span>Color de la imagen</span>
+            <select data-k="look" data-str><option value="cine">Cine: una paleta por mapa</option><option value="suave">Suave: colores vivos</option><option value="no">Sin retoque</option></select></label>
           <p class="set-note set-pc">Solo en calidad media y alta, con WebGL.</p>
           <label class="set-row set-pc"><span>Usar WebGL (recomendado)</span>
             <input type="checkbox" data-webgl></label>

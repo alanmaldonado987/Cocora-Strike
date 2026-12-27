@@ -50,6 +50,8 @@ export class VoxelWorld {
   constructor(scene) {
     this.scene = scene;
     this.mapData = null;
+    /** Con qué se dibuja desde arriba el césped del Malecón (maleconLawn.js); lo pone main.js. */
+    this.lawnRenderer = null;
 
     this.terrainGroup = new THREE.Group();
     this.structuresGroup = new THREE.Group();

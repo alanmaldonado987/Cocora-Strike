@@ -1,5 +1,46 @@
 [
   {
+    "id": 9,
+    "fecha": "2026-12-26",
+    "titulo": "El Gran Malecón más real",
+    "cambios": [
+      "El césped del Gran Malecón tiene textura, zonas secas y pasto con volumen cerca de ti.",
+      "Los árboles, las palmas y los setos tienen hojas pequeñas y verdes, de cerca y de lejos, en vez de manchas cafés.",
+      "Las vías muestran grietas y desgaste, y los pisos y muros tienen grano y manchas de lluvia.",
+      "El monte del horizonte y la otra orilla del río ya no parecen cartón pintado. Todo esto se ve en calidad media y alta."
+    ]
+  },
+  {
+    "id": 8,
+    "fecha": "2026-12-26",
+    "titulo": "Río y monte del Cocora",
+    "cambios": [
+      "El río del Cocora parece agua de montaña: deja ver el fondo en la orilla, se oscurece en lo hondo, refleja el cielo y corre con la corriente.",
+      "Los árboles tienen hojas pequeñas y tupidas, y la corteza tiene vetas.",
+      "Las matas para esconderse ya no son bolas lisas: están cubiertas de hojas. Todo esto se ve en calidad media y alta."
+    ]
+  },
+  {
+    "id": 7,
+    "fecha": "2026-12-26",
+    "titulo": "El Cocora más real",
+    "cambios": [
+      "En el Valle del Cocora las rocas y los muros tienen piedra de verdad, con grietas y musgo, y se ven mojados junto al río.",
+      "El pasto y las flores ya no tienen matas casi negras: la luz les llega pareja.",
+      "Las montañas del fondo muestran monte y neblina en vez de manchas. Todo esto se ve en calidad media y alta.",
+      "En todos los mapas desaparecen las nubes de bolas que salían encima de las demás al empezar la partida."
+    ]
+  },
+  {
+    "id": 6,
+    "fecha": "2026-12-26",
+    "titulo": "Color de cine",
+    "cambios": [
+      "Cada mapa tiene su propio color de cine: el Cocora frío y con neblina, el Malecón con tarde caliente, el Carguero gris acero y el Pueblo atómico polvoriento.",
+      "En Ajustes, «Color de la imagen» deja elegir entre Cine, Suave (los colores vivos de antes) y Sin retoque. Se ve en calidad media y alta."
+    ]
+  },
+  {
     "id": 5,
     "fecha": "2026-12-26",
     "titulo": "La danta da la cara",

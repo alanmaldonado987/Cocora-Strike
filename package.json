@@ -37,6 +37,7 @@
     "escenarios": "node tools/bake_scenarios.mjs",
     "contenedores": "node tools/bake_contenedores.mjs",
     "barco": "node tools/bake_barco.mjs",
+    "castillo": "node tools/bake_castillo.mjs",
     "ambiente": "node tools/bake_ambiente.mjs"
   },
   "engines": {

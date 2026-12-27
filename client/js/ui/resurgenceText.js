@@ -53,6 +53,12 @@ export const RESURGENCE_MAP_INFO = Object.freeze({
     short: 'BARCO',
     blurb: 'Portacontenedores en altamar: pasillos entre pilas de contenedores · 32 × 140 m',
     thumb: '/assets/ui/maps/carguero.jpg'
+  },
+  castillo_san_felipe: {
+    label: 'Castillo San Felipe',
+    short: 'CASTILLO',
+    blurb: 'Fortaleza de Cartagena: murallas, baterías y rampas entre plataformas · 230 × 340 m',
+    thumb: '/assets/ui/maps/castillo_san_felipe.jpg'
   }
 });
 

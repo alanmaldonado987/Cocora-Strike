@@ -70,6 +70,29 @@ export function maleconTerrainTriangles(map, opts = {}) {
 
 const NO_TERRAIN = Object.freeze({ positions: new Float32Array(0), indices: new Uint32Array(0) });
 
+/** Terreno más el suelo en malla del mapa (map.collisionMesh: el castillo), si lo trae. */
+function withGroundMesh(terrain, mesh) {
+  if (!mesh) return terrain;
+  // Dentro de la zona de la malla el terreno de 2 m sobra: debajo de las plataformas dejaba suelo «caminable»
+  if (mesh.area) {
+    const { minX, maxX, minZ, maxZ } = mesh.area, P = terrain.positions, keep = [];
+    for (let t = 0; t < terrain.indices.length; t += 3) {
+      const a = terrain.indices[t] * 3, b = terrain.indices[t + 1] * 3, c = terrain.indices[t + 2] * 3;
+      const x = (P[a] + P[b] + P[c]) / 3, z = (P[a + 2] + P[b + 2] + P[c + 2]) / 3;
+      if (!(x > minX && x < maxX && z > minZ && z < maxZ)) keep.push(terrain.indices[t], terrain.indices[t + 1], terrain.indices[t + 2]);
+    }
+    terrain = { positions: P, indices: Uint32Array.from(keep) };
+  }
+  const base = terrain.positions.length / 3;
+  const positions = new Float32Array(terrain.positions.length + mesh.positions.length);
+  positions.set(terrain.positions, 0);
+  positions.set(mesh.positions, terrain.positions.length);
+  const indices = new Uint32Array(terrain.indices.length + mesh.indices.length);
+  indices.set(terrain.indices, 0);
+  for (let k = 0; k < mesh.indices.length; k++) indices[terrain.indices.length + k] = base + mesh.indices[k];
+  return { positions, indices };
+}
+
 /** Configuración de Recast (metros convertidos a celdas en buildNavConfig). */
 export const NAV_AGENT = Object.freeze({
   radius: 0.4,
@@ -131,7 +154,7 @@ export function buildNavGeometry(map, eraMesh = NO_ERA_MESH, opts = {}) {
     ? maleconTerrainTriangles(map, region ? { cxRange: region.cx, czRange: region.cz } : {})
     : map.multiLevel
       ? NO_TERRAIN // el barco: todos sus pisos son cajas, y debajo solo hay mar
-      : buildTerrainTriangles(map.heightGrid);
+      : withGroundMesh(buildTerrainTriangles(map.physicsHeightGrid ?? map.heightGrid), map.collisionMesh);
   // Caja del trozo en coordenadas del mundo (el corredor va girado 45°)
   let clip = null;
   if (region) {

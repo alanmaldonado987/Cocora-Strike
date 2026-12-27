@@ -13,6 +13,26 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Mapa nuevo: Castillo San Felipe (27 de diciembre de 2026)
+
+Escenario pequeño nuevo, `castillo_san_felipe`, elegible en la sala y en Resurgimiento y Carrera de armas como el Pueblo atómico y el Carguero.
+
+- **Planta real.** Predio, murallas y plataformas salen de OpenStreetMap (`tools/colombia/castillo_datos.mjs` → `shared/map/scenarios/castillo.data.js`). Las alturas son aproximadas, puestas a mano.
+- **Todo es terreno.** `shared/map/scenarios/castillo.js` arma una rejilla de alturas de 50 cm con las plataformas, el talud de las murallas, los pretiles y las rampas. El jugador choca con las murallas como con un barranco; no hay cajas de choque para ellas. Los objetos sí chocan: garitas, cañones, muros bajos, cajas, barriles, palmas, la casa de la cima y el monumento.
+- **Rampas.** La de acceso sube en zigzag desde la calle; cinco más unen las plataformas hasta la cima y terminan en un descanso llano de 3,5 m. La plataforma pequeña del sur no tiene subida y ahí no sale nada; tampoco en los patios cerrados entre murallas (`castilloReachable`).
+- **Disparos y bots.** Los rayos de Rapier y la malla de navegación usaban la rejilla de 2 m del mapa, que redondeaba murallas y no veía los pretiles: una bala los cruzaba. Ahora el castillo entrega una malla fina de unos 115.000 triángulos (`map.collisionMesh`) y hunde la rejilla de 2 m en esa zona (`map.physicsHeightGrid`). Los dos campos son nuevos y los leen `shared/physics/rapierWorld.js` y `server/nav/navGeometry.js`; un mapa que no los trae sigue igual.
+- **Pasos anchos.** La malla de los bots (agente de 0,4 m en celdas de 0,4 m) no pasa por menos de unos 2,5 m. Por eso se recortaron la punta norte de la plataforma intermedia y un pico de la batería del norte, tres rampas son más angostas y los cañones no van junto a las rampas.
+- **Dibujo.** `npm run castillo` (`tools/bake_castillo.mjs`) escribe el modelo con las mismas medidas. En el cliente entra por `scenarioPieces.js` como una sola pieza, con material de edificación (`cocoraAssets.js`) para conservar el color por vértice.
+- **Alrededor.** Mar al nivel del agua del valle (`biome: 'ocean'`), calles y edificios de fuera del área de juego solo de decorado, sin reja en el borde y sin pasto sembrado (`map.groundCover: false`, nuevo en `groundCover.js`).
+- Fotos de carga y miniatura hechas con `tools/capture_cargas.mjs`; el castillo no entra en la portada.
+- Pruebas: `castillo` (se llega a pie a cada plataforma, aparición, puestos y botín) y las de mapas pequeños. En `mapasPequenos` la comprobación de «no se salió» ahora compara con el terreno bajo cada jugador, no con el del centro del mapa.
+
+Bots: en partidas simuladas de 3 a 5 minutos con 8 bots ninguno se quedó quieto más de 2 s, y subieron hasta la cima. La prueba `castillo` comprueba que su malla llega de la calle a cada plataforma.
+
+Sin probar: una partida con más gente. En el navegador de prueba el juego iba a unos 12 FPS; no medí en un equipo real.
+
+En `Modelos 3D/Colombia/` (no va a git) quedaron además una copia del castillo y la ciudad de Barranquilla en 64 cuadros `.glb` generada desde OpenStreetMap (`tools/colombia/bajar_osm.mjs` y `ciudad_osm.mjs`), con su visor (`node tools/colombia/visor.mjs`). No están en el juego.
+
 ## Árboles de rayos de la cámara en un hilo aparte (27 de diciembre de 2026)
 
 Perfilando la entrada a Práctica en el Cocora, armar los árboles de cajas (three-mesh-bvh) del rayo de cámara ocupaba unos 2,5 s del hilo principal (204 geometrías, 522 000 triángulos). Ya iba en ratos libres, pero una geometría grande no se puede partir.

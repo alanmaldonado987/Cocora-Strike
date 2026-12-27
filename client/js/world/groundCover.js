@@ -247,8 +247,8 @@ export class GroundCover {
     for (const tile of this.tiles.values()) this.disposeTile(tile);
     this.tiles.clear();
     this.building = null;
-    // (el Gran Malecón y el Pueblo atómico traen su propio césped)
-    if (!map || isMaleconMapId(map.mapId) || map.groundStyle === 'pueblo') {
+    // (el Gran Malecón y el Pueblo atómico traen su propio césped; el castillo es casi todo piedra: map.groundCover)
+    if (!map || isMaleconMapId(map.mapId) || map.groundStyle === 'pueblo' || map.groundCover === false) {
       this.map = null;
       this.disabled = true;
       this.group.visible = false;

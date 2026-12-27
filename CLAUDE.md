@@ -36,6 +36,7 @@ Lee esto antes de cambiar algo. Dice qué hay, qué depende de qué y qué se ro
 | Revisar todo | `npm run check` (lint, tipos y pruebas; tarda varios minutos) |
 | Una prueba | `node --test test/maleconMap.test.js` |
 | Compilar Electron | `npm run dist:win` (la primera vez descarga de GitHub) |
+| Rehacer el modelo del Castillo San Felipe | `npm run castillo` (tras cambiar alturas, rampas u objetos en `shared/map/scenarios/castillo.js`) |
 | Capturas de los 20 personajes por postura | `node tools/capture_personajes.mjs capturas/personajes [--ids novia] [--poses sprint] [--calidad alta]` |
 | Rehacer las fotos de carga y la portada | `node tools/capture_cargas.mjs [--mapas cocora] [--solo-splash] [--explorar capturas/cargas]` (usa la GPU, ~1 min; encuadres en `tools/cargas_vistas.mjs`) |
 | Medir un `.glb` de personaje exportado de Blender | `node tools/blender/medir.mjs <archivo.glb> <id> --base <referencia.glb>` (Blender 4.5 no lee los `.glb` comprimidos: `tools/blender/convertir.mjs abrir`) |
@@ -58,7 +59,7 @@ En este equipo el Control inteligente de aplicaciones de Windows bloquea el arma
 
 `generateMap(seed, mapId)` en `shared/map/mapRegistry.js` elige el generador. Los ids y el catálogo están en `shared/maps.js`: es el único sitio donde se agregan mapas.
 
-Además de los dos de la tabla hay dos escenarios pequeños del modo Resurgimiento (`pueblo_atomico` y `carguero`, en `shared/map/scenarios/`). Usan las medidas del Cocora con su propia área (`map.playBounds`, `map.groundHalf`) y se detectan con `isScenarioMapId`. Se eligen en la sala para cualquier modo; como tienen techo y paredes invisibles, se empieza en tierra (`placeOnGround`), sin avión, vehículos ni paquetes aéreos.
+Además de los dos de la tabla hay tres escenarios pequeños del modo Resurgimiento (`pueblo_atomico`, `carguero` y `castillo_san_felipe`, en `shared/map/scenarios/`). Usan las medidas del Cocora con su propia área (`map.playBounds`, `map.groundHalf`) y se detectan con `isScenarioMapId`. Se eligen en la sala para cualquier modo; como tienen techo y paredes invisibles, se empieza en tierra (`placeOnGround`), sin avión, vehículos ni paquetes aéreos.
 
 | | Valle del Cocora (`cocora`) | Gran Malecón (`malecon_rio`) |
 |---|---|---|
@@ -87,6 +88,7 @@ Además de los dos de la tabla hay dos escenarios pequeños del modo Resurgimien
 | `scenarios/puebloAtomico.data.js` | `npm run escenarios` |
 | `scenarios/carguero.data.js` | `npm run contenedores` |
 | `scenarios/barco.data.js` | `npm run barco` |
+| `scenarios/castillo.data.js` | `node tools/colombia/castillo_datos.mjs` |
 
 ## Si tocas esto, revisa esto otro
 
@@ -106,6 +108,7 @@ Además de los dos de la tabla hay dos escenarios pequeños del modo Resurgimien
 | `shared/hitbox.js` | Impactos, puntería de bots y `aimDistance` del cliente. Un gesto nuevo necesita su postura; la cobertura baja usa `coverBodyDrop`. Caminando, la postura depende de la dirección de avance (`moveDirKey`: necesita `vx`, `vz` y `yaw` del jugador) | `hitbox`, `cover` |
 | Escenarios pequeños (`shared/map/scenarios/`) | Inicio en tierra, zona (`scenarioStorm`), botín dentro de `playBounds` y muñecos de práctica. El techo y las paredes invisibles llevan el tag `bounds`: las armas del Halcón los cruzan (`skipScenarioBounds`, filtro `skip` de `raycastVoxels`); lo demás choca | `mapasPequenos`, `resurgence`, `drones` |
 | Pueblo atómico (`shared/map/scenarios/puebloAtomico.js`, `puebloProps.js`) | Choques en `shared/`, dibujo aparte en `client/js/world/pueblo*.js`: un objeto nuevo va en los dos (cajas en `PUEBLO_PROP_BOXES`, forma en `MODELS`). El suelo lo dibuja `puebloGround.js` con las medidas de `PUEBLO_GROUND`, las mismas de `surfaceAtWorld` | `puebloAtomico` |
+| Castillo San Felipe (`shared/map/scenarios/castillo.js`) | Todo el castillo es terreno: una rejilla de alturas de 50 cm (plataformas, talud, pretiles, rampas); las murallas no tienen cajas de choque. El dibujo sale de las mismas medidas: tras cambiar una altura, una rampa (`CASTILLO_RAMPS`) o un objeto (`castilloProps`), corre `npm run castillo`. El modelo se apoya en el terreno del centro del mapa: si cambia esa altura, hay que rehornear. Entra con material de edificación (`cocoraAssets.js`) para conservar el color por vértice. Disparos y bots no usan esa rejilla sino `map.collisionMesh` (malla fina; `rapierWorld.js`, `navGeometry.js`), con la rejilla de 2 m hundida ahí (`map.physicsHeightGrid`). La malla de los bots no pasa por menos de unos 2,5 m: una rampa, un cañón o una cobertura nuevos no deben estrechar un pasillo por debajo de eso | `castillo`, `mapasPequenos`, `rapierWorld` |
 | Barco del Carguero (`shared/map/scenarios/ship.js`, `tools/bake_barco.mjs`) | Choques, puertas, vidrios y escaleras salen del modelo. Tiene pisos bajo la cubierta (`map.multiLevel`): para el suelo usa `getGroundHeightAt`, no `getTerrainHeightAt`. Bots: `map.navRamps` y `map.navAgent`. Dibujo en `client/js/world/shipModel.js` | `barcoPisos`, `carguero` |
 | Contenedores del Carguero (`shared/map/containers.js`, sitios en `scenarios/cargueroStacks.js`) | Servidor (`server/room/containers.js`), dibujo (`client/js/world/containers.js`), trepar (`vault.js`) y Rapier (`moveBox` + `refresh` al moverlos). Si cambias las pilas, cada una de 3 necesita al lado una de 2, y esa una de 1 | `contenedores`, `carguero` |
 | Medidas de los contenedores (`tools/bake_contenedores.mjs`) | La versión HD de prueba (`tools/bake_contenedores_hd.mjs`, `containersHd.js`, `?contenedores=hd`) toma de ahí medidas, atlas y geometría lejana: vuelve a correr las dos herramientas | `contenedoresHd`, `contenedores` |

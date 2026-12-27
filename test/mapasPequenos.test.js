@@ -49,7 +49,7 @@ for (const id of SCENARIO_MAP_IDS) {
       assert.equal(new Set(people.map((p) => `${p.x},${p.z}`)).size, people.length, 'cada uno en su punto');
       assert.equal(events.find((e) => e.name === S2C.GAME_STARTED).data.plane, null);
       for (let i = 0; i < 60; i++) r.tick();
-      for (const p of r.players.values()) if (p.alive) assert.ok(inside(r.map.playBounds, p) && p.y > r.map.getGroundHeightAt(0, 0) - 3, `${p.name} se salió`);
+      for (const p of r.players.values()) if (p.alive) assert.ok(inside(r.map.playBounds, p) && p.y > r.map.getTerrainHeightAt(p.x, p.z) - 3, `${p.name} se salió`);
     });
   }
 

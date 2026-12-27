@@ -350,7 +350,7 @@ export function releaseSharedCocoraModelBytes() {
 export async function loadCocoraGltf(url) {
   const data = await fetchCocoraModelBytes(url);
   const gltf = await loader().parseAsync(data, BASE + url.slice(0, url.lastIndexOf('/') + 1));
-  const isStructure = url.startsWith('structures/') || url.startsWith('destructible/') || url.endsWith('/barco.glb');
+  const isStructure = url.startsWith('structures/') || url.startsWith('destructible/') || url.endsWith('/barco.glb') || url.endsWith('/castillo_san_felipe.glb');
   const isContainerHd = url.endsWith('/carguero_hd.glb');
   const isEnvironment = url.startsWith('environment/');
   const isWeapon = url.startsWith('weapons/');

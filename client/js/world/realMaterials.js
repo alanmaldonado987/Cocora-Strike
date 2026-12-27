@@ -1,6 +1,6 @@
 // client/js/world/realMaterials.js
 // Materiales realistas (etapa 2 del aspecto de cine): el interruptor de todos los mapas y los del Valle del Cocora. Los del
-// Gran Malecón van en realMalecon.js. Reusa las texturas del terreno (terrainPbr.js):
+// Gran Malecón van en realMalecon.js y los del Pueblo atómico y el Carguero en realScenarios.js. Reusa las texturas del terreno (terrainPbr.js):
 // no descarga ni sube nada más. Un solo interruptor (REAL.value) los enciende para el mapa y la calidad del momento, sin
 // recompilar: apagado, cada material se ve como antes.
 // - Roca: proyección por los tres lados en coordenadas de mundo, así el grano mide lo mismo en una piedra chica y en una cueva.
@@ -15,7 +15,7 @@ import { terrainPbrTextures } from './terrainPbr.js';
 export const REAL = { value: 0 };
 
 /** Mapas con materiales realistas. */
-export const REAL_MAPS = new Set(['cocora', 'malecon_rio']);
+export const REAL_MAPS = new Set(['cocora', 'malecon_rio', 'pueblo_atomico', 'carguero']);
 
 /** Calidades que pagan las lecturas de más por píxel. */
 const REAL_QUALITIES = new Set(['media', 'alta']);

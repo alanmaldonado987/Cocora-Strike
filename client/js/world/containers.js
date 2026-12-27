@@ -8,12 +8,13 @@
 import * as THREE from 'three';
 import { destroyContainers, resetContainers } from '/shared/map/containers.js';
 import { computeContainersHdBounds, createContainersHd, placeContainerHd, updateContainersHd } from './containersHd.js';
+import { applyRealScenario } from './realScenarios.js';
 
 /** Aceleración de la caída (m/s²): la de los jugadores, para que quien va encima baje a la par. */
 const FALL_G = 22;
 const SHEETS = 9;
 const SHEET_LIFE_S = 7;
-/** Color de las láminas que saltan, por marca. */
+/** Color de cada marca: las láminas que saltan y, con los materiales realistas, el marco. */
 const BRAND_COLOR = { atsu: '#2f7a35', boru: '#7fa3c7', cbfu: '#59626b', dptu: '#46583a', fvmu: '#6a2a35', glfu: '#2b8390', hymu: '#6b4527', ndsu: '#d0602a', tclu: '#2a5aa8' };
 
 const _m = new THREE.Matrix4();
@@ -46,6 +47,7 @@ export function buildContainerMeshes(group, map, meshes, hdDistance = 0) {
     for (const part of meshes.get(model) || []) {
       // Los cerrados se pintan por una cara; la sombra sigue con las dos (con una queda una línea de luz al pie)
       part.material.shadowSide = THREE.DoubleSide;
+      applyRealScenario(part.material, 'container', BRAND_COLOR[brandOf(model)]);
       const mesh = new THREE.InstancedMesh(part.geometry, part.material, list.length);
       mesh.name = model;
       mesh.renderOrder = -2; // lo más cercano casi siempre: primero, para no pintar dos veces lo de atrás

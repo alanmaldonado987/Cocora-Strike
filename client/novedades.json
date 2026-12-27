@@ -1,5 +1,16 @@
 [
   {
+    "id": 10,
+    "fecha": "2026-12-26",
+    "titulo": "Pueblo atómico y Carguero más reales",
+    "cambios": [
+      "En el Pueblo atómico las casas tienen la pintura descascarada por el sol, las calles muestran grietas y remiendos, y los patios tienen pasto seco con volumen.",
+      "Las lomas del desierto tienen capas de roca y arena en vez de colores planos.",
+      "En el Carguero el mar tiene olas, reflejos y espuma, y la cubierta muestra óxido y charcos.",
+      "Los contenedores se ven pintados y oxidados, sin el borde negro de dibujo. Todo esto se ve en calidad media y alta."
+    ]
+  },
+  {
     "id": 9,
     "fecha": "2026-12-26",
     "titulo": "El Gran Malecón más real",

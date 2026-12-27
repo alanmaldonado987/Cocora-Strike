@@ -3,7 +3,7 @@
 // Compara los colores de la imagen de Ajustes (core/postFx.js: suave, cine, no) en los mapas del juego: una imagen por vista
 // con las dos mitades del mismo cuadro, una al lado de la otra. Mismo mundo y encuadres que tools/capture_cargas.mjs.
 // Uso: node tools/capture_look.mjs <carpeta> [--mapas cocora,carguero] [--vistas 1,6] [--looks suave,cine] [--noche] [--suelo]
-// `--looks cine-,cine` compara los materiales realistas del Cocora: a la izquierda sin ellos.
+// `--looks cine-,cine` compara los materiales realistas: a la izquierda sin ellos.
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -40,7 +40,26 @@ const SUELO = {
     { p: [560, 1.7, 30], t: [590, 3, 60], fov: 65 }, // bodegas y patio
     { p: [715, 1.7, -8], t: [740, 6, -25], fov: 65 }, // glorieta de la Aleta
     { p: [-60, 1.7, -70], t: [-110, 1, -100], fov: 65 } // orilla y horizonte
-  ].map((v) => ({ ...v, rotated: true, base: 0 }))
+  ].map((v) => ({ ...v, rotated: true, base: 0 })),
+  pueblo_atomico: [
+    { p: [-20, 1.7, -30], t: [-34, 2.4, -42], fov: 65 }, // jardín, tablas y techo
+    { p: [20, 1.7, 24], t: [40, 1, 27], fov: 65 }, // calle y acera
+    { p: [30, 1.7, -36], t: [22, 1.6, -44], fov: 65 }, // casa y entrada
+    { p: [-28, 1.7, -14], t: [-38, 1, -6], fov: 65 }, // patio con cerca
+    { p: [-60, 1.7, 62], t: [-90, 8, 85], fov: 65 }, // arena, reja y cerros
+    { p: [0, 1.7, 10], t: [0, 2, -20], fov: 65 }, // callejón y materas
+    { p: [71, 1.7, 0], t: [110, 22, -30], fov: 70 } // cerros desde la calle
+  ],
+  // [x, altura sobre la cubierta, z]
+  carguero: [
+    { p: [14, 1.7, -48], t: [6, 1, -30], fov: 65 }, // cubierta y pilas
+    { p: [15, 1.7, -20], t: [15, 1.4, 5], fov: 65 }, // pasillo de la borda
+    { p: [0, 1.7, -30], t: [3, 1.5, -15], fov: 65 }, // contenedores de cerca
+    { p: [15.5, 2.2, 10], t: [60, -8, -20], fov: 65 }, // mar desde la borda
+    { p: [12.9, 1.7, 22], t: [10, 6, 60], fov: 65 }, // torre
+    { p: [70, 4, -70], t: [0, -2, -20], fov: 55 }, // casco y espuma desde el agua
+    { p: [26, 6, 76], t: [4, -9, 110], fov: 65 } // estela
+  ].map((v) => ({ ...v, base: 21 }))
 };
 const args = process.argv.slice(2);
 const opt = (name, def) => {

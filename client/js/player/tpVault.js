@@ -161,6 +161,88 @@ export function applyVaultBody(bones, rotate, axes, s) {
 
 const _neck = new THREE.Vector3();
 const _target = new THREE.Vector3();
+const _shoulder = new THREE.Vector3();
+const _elbow = new THREE.Vector3();
+const _wrist = new THREE.Vector3();
+
+/** La palma queda este alto (m) sobre el borde: el hueso de la mano va en la muñeca. */
+export const LEDGE_PALM_UP = 0.05;
+/**
+ * Hasta dónde se busca el borde, en largos de brazo: por debajo de `full` la mano va a él del todo; entre `full` y `none`
+ * el brazo ya no llega (en lo más alto del salto el hombro pasa unos 70 cm por encima del borde) y va estirado hacia él
+ * cada vez con menos peso; desde `none`, suelta.
+ */
+export const LEDGE_REACH = Object.freeze({ full: 1.12, none: 1.45 });
+/** Lo más que gira la clavícula (rad) para acercar el hombro al borde cuando el brazo no llega. */
+export const LEDGE_SHOULDER_MAX = 0.5;
+
+const ARMS = [
+  { side: 'Left', arm: 'LeftArm', fore: 'LeftForeArm', hand: 'LeftHand', weight: 'handL' },
+  { side: 'Right', arm: 'RightArm', fore: 'RightForeArm', hand: 'RightHand', weight: 'handR' }
+];
+
+/**
+ * Dónde se apoya una mano en el borde: el punto de arriba del obstáculo más cercano a su hombro (delante de él si el
+ * borde está delante; debajo si el cuerpo ya va por encima).
+ * @param {{ topY: number, minX: number, maxX: number, minZ: number, maxZ: number }} ledge shared/physics/vault.js findVaultLedge
+ * @param {{ x: number, z: number }} shoulder
+ * @param {THREE.Vector3} out
+ */
+export function ledgeHandPoint(ledge, shoulder, out) {
+  return out.set(
+    Math.max(ledge.minX, Math.min(ledge.maxX, shoulder.x)),
+    ledge.topY + LEDGE_PALM_UP,
+    Math.max(ledge.minZ, Math.min(ledge.maxZ, shoulder.z))
+  );
+}
+
+/** Peso por alcance: 1 si la mano llega al punto sin estirar del todo el brazo, 0 si queda fuera de su alcance. */
+export function ledgeReachWeight(dist, armLength) {
+  const r = dist / Math.max(armLength, 1e-6);
+  if (r <= LEDGE_REACH.full) return 1;
+  if (r >= LEDGE_REACH.none) return 0;
+  const u = (LEDGE_REACH.none - r) / (LEDGE_REACH.none - LEDGE_REACH.full);
+  return u * u * (3 - 2 * u);
+}
+
+/**
+ * Manos en el borde DE VERDAD del obstáculo (el que da findVaultLedge), con el salto por clip o por pose: cada mano va
+ * al punto del borde más cercano a su hombro mientras su peso del salto (handL, handR) lo pida y el brazo llegue. Si no
+ * llega (obstáculo muy bajo, o el cuerpo ya pasó), la mano sigue al clip o a la pose de antes. Trepando una reja o una
+ * ventana alta (VAULT_CLIMB) no llega casi nunca: la simulación sube el cuerpo enseguida y el hombro queda de 0,5 a 1,1 m
+ * por encima del borde, con un brazo de 0,46 m; ahí siguen mandando las manos de la pose (applyVaultHands).
+ * @param {Map<string, THREE.Object3D>} bones
+ * @param {(upper: any, lower: any, end: any, target: THREE.Vector3, blend: number) => void} ik solveTwoBoneIK
+ * @param {ReturnType<typeof createVaultPoseState>} s progreso del salto (stepVaultPose con el moveMode de verdad)
+ * @param {{ topY: number, minX: number, maxX: number, minZ: number, maxZ: number } | null} ledge
+ * @param {((bones: any, prefix: string, hand: any, target: THREE.Vector3, maxAngle: number) => number) | null} [protract]
+ *   protractToReach (boneIK.js): adelanta el hombro lo que le falte al brazo
+ * @returns {number} cuánto quedó apoyada la mano que más (0 = ninguna)
+ */
+export function applyLedgeHands(bones, ik, s, ledge, protract = null) {
+  if (!ledge || !vaultPoseActive(s)) return 0;
+  const k = KEYS[s.mode];
+  let most = 0;
+  for (const a of ARMS) {
+    const base = key(k, a.weight, s.p) * s.blend;
+    if (base <= 0.01) continue;
+    const upper = bones.get(a.arm);
+    const lower = bones.get(a.fore);
+    const hand = bones.get(a.hand);
+    if (!upper || !lower || !hand) continue;
+    upper.getWorldPosition(_shoulder);
+    lower.getWorldPosition(_elbow);
+    hand.getWorldPosition(_wrist);
+    const armLength = _shoulder.distanceTo(_elbow) + _elbow.distanceTo(_wrist);
+    ledgeHandPoint(ledge, _shoulder, _target);
+    const w = base * ledgeReachWeight(_shoulder.distanceTo(_target), armLength);
+    if (w <= 0.01) continue;
+    if (protract) protract(bones, a.side, hand, _target, LEDGE_SHOULDER_MAX * w);
+    ik(upper, lower, hand, _target, w);
+    most = Math.max(most, w);
+  }
+  return most;
+}
 
 /**
  * Manos en el borde del obstáculo (lo último: manda sobre la guardia del arma mientras se apoya).

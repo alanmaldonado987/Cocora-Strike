@@ -134,8 +134,16 @@ function shuttersClosed(map, sill) {
   return false;
 }
 
-/** Obstáculo fijo del mapa (cerca, baranda, muro bajo, reja...). */
-function findVaultableStatic(map, x, y, z, yaw) {
+/** Distancias (m) delante del jugador a las que se busca el obstáculo. */
+const VAULT_PROBES = Object.freeze([0.58, 0.88, 1.18]);
+/** Más cerca, por si con las del salto no sale nada: quien ya lo empezó (un avatar ajeno, visto unos pasos tarde) tiene el borde encima. */
+const LEDGE_NEAR_PROBES = Object.freeze([0.34, 0.12]);
+
+/**
+ * El choque saltable más cercano delante de (x, z) mirando hacia yaw, con los pies en y. Sin comprobar dónde se cae.
+ * @returns {{ obstacle: any, dist: number } | null}
+ */
+function nearestVaultable(map, x, y, z, yaw, probes = VAULT_PROBES) {
   const fx = Math.sin(yaw);
   const fz = Math.cos(yaw);
   const nearby = map.colliders.queryNear(x + fx * 0.95, z + fz * 0.95, 1.6);
@@ -143,7 +151,7 @@ function findVaultableStatic(map, x, y, z, yaw) {
   let bestObstacle = null;
   let bestDist = Infinity;
 
-  for (const probeD of [0.58, 0.88, 1.18]) {
+  for (const probeD of probes) {
     const px = x + fx * probeD;
     const pz = z + fz * probeD;
     for (let i = 0; i < nearby.length; i++) {
@@ -169,6 +177,32 @@ function findVaultableStatic(map, x, y, z, yaw) {
       }
     }
   }
+  return bestObstacle ? { obstacle: bestObstacle, dist: bestDist } : null;
+}
+
+/**
+ * El borde de arriba del obstáculo que se salta o se trepa desde (x, y, z) mirando hacia yaw: el mismo que elige el
+ * salto (findVaultableObstacle), sin exigir sitio para caer. Solo para dibujar: el avatar de tercera persona lleva ahí
+ * las manos (client/js/player/tpVault.js). No ve los vehículos (el capó lo anima su clip).
+ * @returns {{ topY: number, minX: number, maxX: number, minZ: number, maxZ: number } | null} la huella del choque y su alto
+ */
+export function findVaultLedge(map, x, y, z, yaw) {
+  if (!map || !map.colliders) return null;
+  // Primero como lo busca el salto (así sale el mismo obstáculo); si no, pegado al cuerpo
+  const found = nearestVaultable(map, x, y, z, yaw) || nearestVaultable(map, x, y, z, yaw, LEDGE_NEAR_PROBES);
+  if (!found) return null;
+  const c = found.obstacle;
+  if (c.type === 'cylinder') return { topY: c.maxY, minX: c.x - c.r, maxX: c.x + c.r, minZ: c.z - c.r, maxZ: c.z + c.r };
+  return { topY: c.maxY, minX: c.minX, maxX: c.maxX, minZ: c.minZ, maxZ: c.maxZ };
+}
+
+/** Obstáculo fijo del mapa (cerca, baranda, muro bajo, reja...). */
+function findVaultableStatic(map, x, y, z, yaw) {
+  const fx = Math.sin(yaw);
+  const fz = Math.cos(yaw);
+  const found = nearestVaultable(map, x, y, z, yaw);
+  const bestObstacle = found ? found.obstacle : null;
+  const bestDist = found ? found.dist : Infinity;
 
   if (!bestObstacle) return null;
   const container = isContainer(bestObstacle);

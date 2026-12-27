@@ -21,7 +21,7 @@ import { landingImpact, landingClipSeconds, landingDipAt, LAND_DIP_SPAN_S, LAND_
 import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole, protractToReach } from './boneIK.js';
 import { createTpSwim } from './tpSwim.js';
 import { createCoverPoseState, stepCoverPose, applyCoverPose, setCoverFromPacked, setCoverFromState } from './coverPose.js';
-import { createVaultPoseState, stepVaultPose, vaultBodyDrop, applyVaultBody, applyVaultHands } from './tpVault.js';
+import { createVaultPoseState, stepVaultPose, vaultBodyDrop, applyVaultBody, applyVaultHands, applyLedgeHands } from './tpVault.js';
 import { applyDownedPose } from './downedPose.js';
 import { reviveYawFor, reviveLeanAfterLook } from './reviveTarget.js';
 import { reviveShiftGoal, stepReviveShiftToward } from '../../../shared/revive.js';
@@ -273,6 +273,15 @@ const FOOT_IK_EPS_M = 0.01;
 let _groundSampler = null;
 export function setSoldierGroundSampler(fn) {
   _groundSampler = typeof fn === 'function' ? fn : null;
+}
+
+/**
+ * (x, y, z, yaw) => el borde del obstáculo que se salta desde ahí (shared/physics/vault.js findVaultLedge) o null. La fija
+ * main.js con el mapa de la partida: con ella las manos van al borde de verdad al saltar y al trepar.
+ */
+let _ledgeFinder = null;
+export function setSoldierLedgeFinder(fn) {
+  _ledgeFinder = typeof fn === 'function' ? fn : null;
 }
 
 let _template = null; // { scene, clips: Map<string, AnimationClip>, aimPose: Map<string, Quaternion>, scale, offsetY }
@@ -1234,6 +1243,12 @@ export function createSoldierAvatar(
     cover: createCoverPoseState(),
     // Salto de obstáculos (tpVault.js): baranda, reja trepada o capó de un carro
     vault: createVaultPoseState(),
+    // Manos en el borde de verdad (tpVault.js applyLedgeHands): el progreso del salto se cuenta siempre, también con
+    // clip; el borde se busca al empezar, desde donde estaba el cuerpo justo antes
+    vaultHands: createVaultPoseState(),
+    ledge: null,
+    ledgeSearched: false,
+    ledgeFrom: { x: 0, y: 0, z: 0, yaw: 0, set: false },
     // Salto con clip de Meshy: cuál, cuánto lleva (s de clip; -1 sin salto) y la altura de los pies al empezar
     vaultClip: null,
     vaultClipT: -1,
@@ -1545,6 +1560,24 @@ export function createSoldierAvatar(
     // Con los clips de Meshy el cuerpo entero es del clip y la pose procedural solo hace de respaldo, salvo al trepar una
     // reja alta o un contenedor (VAULT_CLIMB): no hay clip de trepar y las manos tienen que llegar al borde de arriba
     stepVaultPose(st.vault, hasVaultClips && st.moveMode !== MOVE_MODE.VAULT_CLIMB ? null : st.moveMode, dt);
+    stepVaultPose(st.vaultHands, st.moveMode, dt);
+    // (no dentro de un vehículo o del avión: ahí la posición del cuerpo no es la del mundo)
+    if (isVaultMoveMode(st.moveMode) && st.state === PLAYER_STATE.GROUND && (!root.parent || root.parent.isScene)) {
+      if (!st.ledgeSearched && _ledgeFinder) {
+        st.ledgeSearched = true;
+        const from = st.ledgeFrom;
+        st.ledge = (from.set ? _ledgeFinder(from.x, from.y, from.z, from.yaw) : null) || _ledgeFinder(root.position.x, root.position.y, root.position.z, root.rotation.y) || null;
+        // (sin borde, p. ej. el capó de un carro: no se vuelve a buscar en este salto)
+      }
+    } else {
+      st.ledgeSearched = false;
+      if (st.vaultHands.blend <= 0.01) st.ledge = null;
+      st.ledgeFrom.x = root.position.x;
+      st.ledgeFrom.y = root.position.y;
+      st.ledgeFrom.z = root.position.z;
+      st.ledgeFrom.yaw = root.rotation.y;
+      st.ledgeFrom.set = true;
+    }
     // Con clip, la altura la pone el clip (su cadera pasa ~1,3 m): se descuenta el arco de la simulación hasta ese alto
     // (VAULT_CLIP_CLEAR) y solo lo que pasa de él (rejas trepadas) sube el cuerpo; al final del clip se suelta para
     // aterrizar donde diga la simulación. Saliendo del agua trepando, no (lo lleva tpSwim.js)
@@ -1974,7 +2007,8 @@ export function createSoldierAvatar(
     const droneHands = interact.dronePiloting();
 
     // 6f) Salto de obstáculos (tpVault.js): las manos en el borde de la baranda, la reja o el capó
-    applyVaultHands(bones, solveTwoBoneIK, _vaultAxes, st.vault);
+    // Con el borde de verdad a mano (applyLedgeHands) las manos van a él; si no, a donde las lleva la pose
+    if (!applyLedgeHands(bones, solveTwoBoneIK, st.vaultHands, st.ledge, protractToReach)) applyVaultHands(bones, solveTwoBoneIK, _vaultAxes, st.vault);
 
     // 7) Dedos cerrados sobre lo que sostiene cada mano
     if (handRigR || handRigL) {
@@ -2821,8 +2855,12 @@ export function createSoldierAvatar(
     setHealDone(done) {
       heal.setServerDone(done);
     },
-    /** Gesto de la tecla E en tercera persona (tpInteract.js: 'door' | 'flip' | 'loot' | 'gift' | 'crate'). */
-    playInteract(kind) {
+    /**
+     * Gesto de la tecla E en tercera persona (tpInteract.js: 'door' | 'flip' | 'loot' | 'gift' | 'crate').
+     * @param {string} kind
+     * @param {{ x: number, y: number, z: number } | null} [target] lo que se toca (mundo): la mano izquierda va ahí
+     */
+    playInteract(kind, target = null) {
       if (kind === 'door') {
         // Corriendo: la puerta se abre de un empujón (cuerpo entero, el de Meshy). Si no, el gesto de la manija con el torso
         // y el brazo (las piernas siguen la marcha). En los dos el arma va un momento al cuerpo: si no, el fusil o el RPG
@@ -2830,10 +2868,12 @@ export function createSoldierAvatar(
         const kick = (st.interactSpeed || 0) > DOOR_KICK_MIN_SPEED && playOneShot(PARKOUR_CLIPS.doorKick, DOOR_KICK_SECONDS, DOOR_GESTURE_WEIGHT);
         if (kick || playOneShot(DOOR_OPEN_UPPER_CLIP, 0.9, DOOR_GESTURE_WEIGHT)) {
           st.doorLeft = kick ? DOOR_KICK_SECONDS : 0.9;
+          // Con la manija a mano (y sin patada), la izquierda va a ella por encima del clip
+          if (target && !kick) interact.play(kind, target);
           return;
         }
       }
-      interact.play(kind);
+      interact.play(kind, target);
     },
     /** Dónde lleva el escudo ('front' | 'back' | 'none'; shieldProp.js): la izquierda en el asa, o el arma larga por fuera. */
     setShieldPose(pose) {

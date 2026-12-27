@@ -13,6 +13,40 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Las zonas de impacto siguen a la cabeza al mirar arriba y abajo (27 de diciembre de 2026)
+
+Tercer paso de la lista de cinemática inversa («mirar hacia donde se apunta»). **El dibujo ya lo hacía**: torso, cuello y cabeza siguen la mirada (`soldierAvatar.js`, paso 2 de la pose) y el servidor inclinaba las zonas con ella. Lo que no cuadraba eran las zonas con el dibujo.
+
+- **Medido con la receta de `tools/hitbox_measure.mjs`** (centro de la cabeza dibujada frente al de su zona; su radio es 13 cm). De frente coincidían (3 cm). Mirando abajo la cabeza dibujada baja y la zona no bajaba: 8 cm de diferencia a 0,5 rad y 17 a 1 rad de pie; 21 agachado andando. Mirando arriba la zona se echaba atrás menos que el dibujo: 9 cm a 1 rad de pie, 15 agachado andando.
+- **Arreglo** (`hitboxLook`, `hitboxWaistY` y `rayHitsBody` en `shared/hitbox.js`): mirando abajo las zonas de encima de la cintura, además de adelantarse, bajan (14 cm la cabeza a 1 rad, con el ángulo elevado a 1,5); mirando arriba se echan atrás con 0,44 m por metro y radián en vez de 0,30; y agachado la cintura desde la que se mueven es 0,75 m en vez de 1 m.
+- **Después:** de pie, 4 cm o menos en toda la mirada; andando, 8 o menos; agachado andando, 8 o menos.
+- **Sin tocar.** Agachado y quieto, el centro de la zona de la cabeza va 13 cm por delante del punto medio de los huesos también de frente: esa cápsula está ajustada a la piel, no a los huesos, y no se cambió; respecto a ese punto de partida ahora se mueve con la mirada a 8 cm o menos. La puntería de los bots (`bodyPoint`) sigue sin contar la mirada del blanco.
+- **Cambia el combate:** un tiro a la cabeza de quien mira muy abajo o muy arriba ahora da donde se ve la cabeza. Lo usan el servidor y la distancia de puntería del cliente (el mismo código). **Hay que reiniciar el servidor.**
+- Pruebas: `miraZonas` (nueva). Pasan `hitbox`, `cover`, `melee` y `bulletSim`. Sin probar en una partida.
+
+## La mano va a lo que se toca con la tecla E (27 de diciembre de 2026)
+
+Segundo paso de la cinemática inversa. En tercera persona la mano izquierda iba a un punto fijo delante del cuerpo; el punto real (la manija, el objeto) solo lo usaba la primera persona.
+
+- **El punto real llega al avatar.** `playInteract(kind, target)` (`soldierAvatar.js`) y `play(k, target)` (`tpInteract.js`) reciben un punto del mundo. El jugador propio le pasa el mismo que a la primera persona (`viewmodel.js`); para los demás, `remoteGesture` de `main.js` lo saca del aviso del servidor: la manija con `doorGrip` (donde está la hoja antes de girar), el objeto recogido, el regalo y la tapa de la caja.
+- **Cómo llega la mano.** Si el punto queda delante y a menos de 1,7 m del hombro, el tronco se inclina lo que le falte al brazo (hasta 0,35 rad en puertas y 0,6 en objetos, regalos y cajas), el hombro se adelanta y la mano va al punto; si aun así no llega, el brazo queda estirado hacia él. Detrás o lejos, la mano va a su punto de siempre. En la puerta se suma al clip de abrir (no a la patada).
+- **La columna de este esqueleto va Spine02 → Spine01 → Spine de abajo arriba.** Inclinar `Spine` casi no mueve el hombro; hay que inclinar desde `Spine02`.
+- **Medido con el avatar en Node** (distancia mínima de la mano al punto): manija a 0,55 m del cuerpo, de 21 cm a 4; a 0,80 m, de 42 a 27; a 1,10 m, de 71 a 55. Tapa de caja a 0,60 m, de 59 a 38; regalo, de 76 a 56; objeto en el suelo, de 89 a 69.
+- **Lo que no se logra.** La mano solo toca la manija estando casi pegado a la puerta; a un metro se queda a medio camino. Lo del suelo no se alcanza de pie: haría falta doblar las rodillas y bajar el cuerpo, que este gesto no hace.
+- **Solo dibujo.** La inclinación del tronco (hasta 21 cm en la cabeza, durante 0,6 a 0,8 s) no la conoce el servidor: las zonas de impacto siguen donde estaban.
+- Pruebas: `manoToca` (nueva). Pasan `tpInteract`, `viewmodelInteract`, `fpInteract` e `interactTimeline`. **Sin ver en pantalla:** solo medido.
+
+## Manos en el borde al saltar (27 de diciembre de 2026)
+
+Primer paso de usar más cinemática inversa en las animaciones. Al saltar con los clips de Meshy las manos seguían al clip, hecho para un muro de 1,4 m, sin mirar dónde estaba el borde.
+
+- **El borde de verdad** (`findVaultLedge` en `shared/physics/vault.js`): el mismo obstáculo que elige el salto, sin exigir sitio para caer. La elección se sacó a `nearestVaultable`, que usan los dos. No ve los vehículos: el capó lo sigue animando su clip.
+- **Las manos** (`applyLedgeHands` en `client/js/player/tpVault.js`): cada mano va al punto del borde más cercano a su hombro, con el peso que ya tenía cada salto (`handL`, `handR`). Si el brazo no llega, adelanta el hombro (`protractToReach`) y va estirado hacia el borde con menos peso; pasado 1,45 largos de brazo, se suelta y manda el clip. El avatar busca el borde una vez por salto, desde donde estaba el cuerpo justo antes (`setSoldierLedgeFinder`, lo conecta `main.js`).
+- **Medido con el avatar de verdad en Node**, alto de la mano izquierda sobre el alféizar durante el salto: en una ventana de 1,01 m pasaba hasta 19 cm por encima y ahora hasta 11 (el objetivo es 5, la palma); en una de 1,19 m se metía 16 cm en el muro en la mitad del salto y ahora queda de 1 a 5 cm por encima (los primeros pasos, con el peso aún subiendo, sigue 14 cm por debajo).
+- **Lo que no cambia.** Obstáculos de menos de ~0,75 m: el hombro pasa a más de 0,8 m y la mano no llega; sigue al clip, 45 a 85 cm por encima. Trepar (`VAULT_CLIMB`, rejas y ventanas altas): la simulación sube el cuerpo enseguida y el hombro queda de 0,5 a 1,1 m sobre el borde con un brazo de 0,46 m; las manos siguen a la pose de antes. Arreglar eso pide cambiar la trayectoria del cuerpo, no las manos.
+- Pruebas: `manosBorde` (nueva; carga los 20 cuerpos, tarda). Pasan `vaultObstacles`, `parkourClips`, `soldierClips` y `puertasDiaNoche`. **Sin ver en pantalla:** solo medido.
+- Siguiente en el orden acordado: mano en la puerta o el cofre al abrir, y luego mirar hacia donde se apunta (ese mueve cabeza y tronco: hay que cuidar las zonas de impacto del servidor).
+
 ## Mapa nuevo: Castillo San Felipe (27 de diciembre de 2026)
 
 Escenario pequeño nuevo, `castillo_san_felipe`, elegible en la sala y en Resurgimiento y Carrera de armas como el Pueblo atómico y el Carguero.

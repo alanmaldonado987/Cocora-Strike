@@ -238,8 +238,49 @@ export function coverBodyDrop(p) {
 
 /** Al mirar arriba o abajo el tronco se inclina: lo que se mueve hacia delante (m) por metro sobre la cintura y radián. */
 const LEAN = 0.3;
+/**
+ * Mirando hacia arriba el cuerpo dibujado se echa atrás más que hacia delante al mirar abajo (medido con el avatar: la
+ * cabeza, 0,6 m sobre la cintura, retrocede 0,14 m a 0,5 rad y 0,27 m a 1 rad).
+ */
+const LEAN_UP = 0.44;
+/**
+ * Mirando hacia abajo el tronco se dobla y la cabeza, además de adelantarse, BAJA: 5 cm a 0,5 rad, 8 a 0,75 y 14 a 1 rad
+ * (de pie, andando y agachado andando). Sin esto la zona de la cabeza quedaba hasta 17 cm por encima de la dibujada
+ * (su radio es 13). Metros que baja la cabeza a 1 rad; crece con el ángulo elevado a 1,5 y es proporcional a la altura
+ * sobre la cintura.
+ */
+const LOOK_DOWN_DROP = 0.14;
+/** Alto de la cabeza sobre la cintura de pie (m): la referencia de LOOK_DOWN_DROP. */
+const HEAD_OVER_WAIST = 0.6;
 const WAIST_Y = 1.0;
+/**
+ * Agachado la cadera va a 0,7-0,8 m: con la cintura de estar de pie (1 m) la cabeza, a 1,3 m, casi no se movía con la
+ * mirada y la dibujada sí (22 cm atrás mirando arriba, 19 abajo).
+ */
+const CROUCH_WAIST_Y = 0.75;
+
+/** Altura (m) desde la que la mirada mueve las zonas de impacto en esta postura. */
+export function hitboxWaistY(pose) {
+  return typeof pose === 'string' && pose.startsWith('crouch') ? CROUCH_WAIST_Y : WAIST_Y;
+}
 const LEANS = new Set(['stand', 'walk', 'air', 'crouch', 'crouchWalk', ...LOCO8_KEYS.flatMap((k) => [`walk_${k}`, `crouchWalk_${k}`])]);
+
+const _look = { lean: 0, drop: 0 };
+/**
+ * Cómo mueve la mirada las zonas de impacto por encima de la cintura (objeto reutilizado): `lean`, metros hacia delante
+ * por metro sobre la cintura (negativo: hacia atrás); `drop`, metros hacia abajo por metro sobre la cintura.
+ * @param {number | undefined} pitch mirada (rad; negativa hacia abajo)
+ * @param {string} pose postura de impacto (hitboxPoseOf)
+ */
+export function hitboxLook(pitch, pose) {
+  _look.lean = 0;
+  _look.drop = 0;
+  if (!pitch || !LEANS.has(pose)) return _look;
+  const p = Math.max(-1, Math.min(1, pitch));
+  _look.lean = -p * (p > 0 ? LEAN_UP : LEAN);
+  if (p < 0) _look.drop = (LOOK_DOWN_DROP * Math.pow(-p, 1.5)) / HEAD_OVER_WAIST;
+  return _look;
+}
 
 /**
  * Entrada de un rayo (origen o, dirección unitaria d) en la cápsula a-b de radio r; -1 si no la toca. Dentro de ella, 0.
@@ -324,16 +365,21 @@ export function rayHitsBody(o, d, body, maxDist, inflate = 0) {
   const s = Math.sin(yaw), c = Math.cos(yaw);
   const lox = rx * c - rz * s, loz = rx * s + rz * c;
   const ldx = d.x * c - d.z * s, ldz = d.x * s + d.z * c;
-  const lean = body.pitch && LEANS.has(body.pose) ? -Math.max(-1, Math.min(1, body.pitch)) * LEAN : 0;
+  const look = hitboxLook(body.pitch, body.pose);
+  const lean = look.lean;
+  const drop = look.drop;
+  const waist = lean || drop ? hitboxWaistY(body.pose) : WAIST_Y;
   let best = Infinity;
   let zone = null;
   let core = Infinity; // lo primero que no es un brazo
   let coreZone = null;
   for (let i = 0; i < pose.length; i++) {
     const k = pose[i];
-    const za = k[3] + (lean && k[2] > WAIST_Y ? (k[2] - WAIST_Y) * lean : 0);
-    const zb = k[6] + (lean && k[5] > WAIST_Y ? (k[5] - WAIST_Y) * lean : 0);
-    const t = rayCapsule(lox, ry, loz, ldx, d.y, ldz, k[1], k[2], za, k[4], k[5], zb, k[7] + inflate);
+    const ha = k[2] > waist ? k[2] - waist : 0;
+    const hb = k[5] > waist ? k[5] - waist : 0;
+    const za = k[3] + ha * lean;
+    const zb = k[6] + hb * lean;
+    const t = rayCapsule(lox, ry, loz, ldx, d.y, ldz, k[1], k[2] - ha * drop, za, k[4], k[5] - hb * drop, zb, k[7] + inflate);
     if (t < 0 || t > maxDist) continue;
     if (t < best) {
       best = t;

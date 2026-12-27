@@ -21,7 +21,12 @@ const SUELO = {
     { p: [14, 1.7, 13], t: [8, 0.6, 4], fov: 60 }, // plaza y peñascos
     { p: [50, 1.7, -186], t: [56, 0.8, -193], fov: 60 }, // muro de piedra
     { p: [-28, 1.7, -40], t: [-52, 0.5, -60], fov: 65 }, // sendero y orilla del puente colgante
-    { p: [186, 1.7, -120], t: [178, 2, -148], fov: 65 } // pasto y finca
+    { p: [186, 1.7, -120], t: [178, 2, -148], fov: 65 }, // pasto y finca
+    { p: [3, 1.7, -177], t: [3, 7, -192], fov: 65 }, // árbol de selva
+    { p: [68, 1.7, -54], t: [61, 4, -47], fov: 65 }, // árbol de niebla
+    { p: [-72, 1.7, -304], t: [-72, 4, -295], fov: 65 }, // guadua
+    { p: [243, 1.7, 209], t: [243, 1, 213], fov: 65 }, // mata para esconderse
+    { p: [-52, 3, -128], t: [-50, 0, -108], fov: 65 } // vado y rápidos
   ]
 };
 const args = process.argv.slice(2);
@@ -32,7 +37,7 @@ const opt = (name, def) => {
 const out = path.resolve(args[0] && !args[0].startsWith('--') ? args[0] : 'capturas/look');
 const maps = opt('--mapas', Object.keys(VISTAS).join(',')).split(',');
 const ground = args.includes('--suelo');
-const picks = opt('--vistas', ground ? '1,2,3,4,5,6' : '1,6').split(',').map(Number);
+const picks = opt('--vistas', ground ? '1,2,3,4,5,6,7,8,9,10,11' : '1,6').split(',').map(Number);
 const looks = opt('--looks', 'suave,cine').split(',');
 const night = args.includes('--noche');
 const PORT = Number(process.env.PORT || 3106);

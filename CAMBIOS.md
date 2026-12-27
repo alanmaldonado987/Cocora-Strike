@@ -1789,7 +1789,15 @@ Por probar en el juego a FPS normales:
 - **Nubes de bolas:** al empezar cada partida, en todos los mapas, `testEnvironment.reset()` encendía las nubes viejas encima de las del cielo. Corregido, y ahora la orden `nubes` del campo de pruebas apaga las que se ven.
 - **Costo** (RTX 3050, 1920×1080, Práctica): entre 0,4 y 0,9 ms más por fotograma en alta, y entre 0,1 y 0,4 ms en media. Falta medir en un portátil sin tarjeta dedicada.
 - **Capturas:** `node tools/capture_look.mjs capturas/materiales --mapas cocora --suelo --looks cine-,cine`, el antes a la izquierda.
-- **Pendiente:** el agua y su espuma, los árboles, los costales y la plaza de las ruinas siguen con aspecto de caricatura; y los demás mapas.
+- **Pendiente:** los costales y la plaza de las ruinas siguen con aspecto de caricatura; y los demás mapas. El agua y los árboles, en la sección 74.
+
+## 74. Agua y árboles realistas en el Valle del Cocora
+
+- **Qué se ve:** río con color según la profundidad real, ondas con la corriente, reflejo del cielo y espuma en hilos; copas con hojas pequeñas en capas, corteza con vetas y matas cubiertas de hojas. Solo en el Cocora, en calidad media y alta, con el mismo interruptor `REAL` de la sección 73.
+- **Cómo:** `client/js/world/realWater.js` (río y espuma de las rocas) y `client/js/world/realLeaves.js` (copas, matas, palmas y guadua). Son solo shaders: no cambian la geometría, las colisiones ni el servidor, y no se descarga nada nuevo. La malla del río lleva un atributo nuevo, `aRiver`, con la profundidad y los rápidos.
+- **Costo** (RTX 3050, 1920×1080, sumado al de la sección 73): entre 0,2 y 1,3 ms más por fotograma en alta y entre 0,3 y 1,0 ms en media. Falta medir en un portátil sin tarjeta dedicada.
+- **Capturas:** `node tools/capture_look.mjs capturas/naturaleza --mapas cocora --suelo --looks cine-,cine`. Las vistas 7 a 11 son de árboles, guadua, mata y vado.
+- **Pendiente:** las hojas de la guadua, las palmas y los helechos conservan sus láminas grandes; solo cambió su color.
 
 ## Qué incluir en el commit
 

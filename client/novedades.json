@@ -1,5 +1,15 @@
 [
   {
+    "id": 8,
+    "fecha": "2026-12-26",
+    "titulo": "Río y monte del Cocora",
+    "cambios": [
+      "El río del Cocora parece agua de montaña: deja ver el fondo en la orilla, se oscurece en lo hondo, refleja el cielo y corre con la corriente.",
+      "Los árboles tienen hojas pequeñas y tupidas, y la corteza tiene vetas.",
+      "Las matas para esconderse ya no son bolas lisas: están cubiertas de hojas. Todo esto se ve en calidad media y alta."
+    ]
+  },
+  {
     "id": 7,
     "fecha": "2026-12-26",
     "titulo": "El Cocora más real",

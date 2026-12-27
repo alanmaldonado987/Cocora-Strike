@@ -1,5 +1,16 @@
 [
   {
+    "id": 9,
+    "fecha": "2026-12-26",
+    "titulo": "El Gran Malecón más real",
+    "cambios": [
+      "El césped del Gran Malecón tiene textura, zonas secas y pasto con volumen cerca de ti.",
+      "Los árboles, las palmas y los setos tienen hojas pequeñas y verdes, de cerca y de lejos, en vez de manchas cafés.",
+      "Las vías muestran grietas y desgaste, y los pisos y muros tienen grano y manchas de lluvia.",
+      "El monte del horizonte y la otra orilla del río ya no parecen cartón pintado. Todo esto se ve en calidad media y alta."
+    ]
+  },
+  {
     "id": 8,
     "fecha": "2026-12-26",
     "titulo": "Río y monte del Cocora",

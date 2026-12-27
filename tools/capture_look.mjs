@@ -27,7 +27,20 @@ const SUELO = {
     { p: [-72, 1.7, -304], t: [-72, 4, -295], fov: 65 }, // guadua
     { p: [243, 1.7, 209], t: [243, 1, 213], fov: 65 }, // mata para esconderse
     { p: [-52, 3, -128], t: [-50, 0, -108], fov: 65 } // vado y rápidos
-  ]
+  ],
+  // [cx, altura, cz] del corredor, como en cargas_vistas.mjs
+  malecon_rio: [
+    { p: [188, 1.7, -52], t: [182, 1.5, -69], fov: 60 }, // plaza de Shakira y césped
+    { p: [225, 1.7, -50], t: [205, 1.2, -66], fov: 60 }, // locales de comida
+    { p: [-228, 1.7, -22], t: [-240, 6, -45], fov: 65 }, // adoquín de la Luna del Río
+    { p: [-20, 1.7, -8], t: [-31, 0.5, -23], fov: 65 }, // glorieta de la 72
+    { p: [105, 1.7, -28], t: [140, 1, -55], fov: 65 }, // separador con árboles
+    { p: [190, 1.7, -25], t: [150, 1.5, -29], fov: 65 }, // franja verde del separador
+    { p: [385, 1.7, 14], t: [425, 1, -12], fov: 65 }, // puente de La Campiña
+    { p: [560, 1.7, 30], t: [590, 3, 60], fov: 65 }, // bodegas y patio
+    { p: [715, 1.7, -8], t: [740, 6, -25], fov: 65 }, // glorieta de la Aleta
+    { p: [-60, 1.7, -70], t: [-110, 1, -100], fov: 65 } // orilla y horizonte
+  ].map((v) => ({ ...v, rotated: true, base: 0 }))
 };
 const args = process.argv.slice(2);
 const opt = (name, def) => {

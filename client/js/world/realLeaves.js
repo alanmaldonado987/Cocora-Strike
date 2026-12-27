@@ -30,7 +30,12 @@ export function setLeafAtlas(tex) {
   leafAtlas.value = tex;
 }
 
-const LEAF_PARS = `
+/**
+ * Funciones de los ramilletes. La textura tiene un solo ramillete, que ocupa toda la imagen o su mitad de arriba en V.
+ * @param {boolean} halfAtlas
+ * @param {string} mean brillo medio de la hoja (GLSL)
+ */
+export const leafPars = (halfAtlas, mean) => `
 uniform sampler2D tLeaves;
 uniform vec3 uLeafTone;
 uniform float uLeafSize;
@@ -51,9 +56,9 @@ vec2 lfCell(vec2 p, vec2 dx, vec2 dy, float salt) {
   mat2 turn = mat2(cos(a), sin(a), -sin(a), cos(a));
   vec2 q = turn * (fract(p) - 0.5) * 0.92 + 0.5;
   vec2 inside = step(vec2(0.01), q) * step(q, vec2(0.99));
-  vec2 half1 = vec2(1.0, 0.5);
-  vec4 s = textureGrad(tLeaves, vec2(q.x, 0.5 + q.y * 0.5), turn * dx * half1, turn * dy * half1);
-  float lum = dot(s.rgb, vec3(0.2126, 0.7152, 0.0722)) / ${LEAF_MEAN};
+  vec2 half1 = vec2(1.0, ${halfAtlas ? '0.5' : '1.0'});
+  vec4 s = textureGrad(tLeaves, vec2(q.x, ${halfAtlas ? '0.5 + q.y * 0.5' : 'q.y'}), turn * dx * half1, turn * dy * half1);
+  float lum = dot(s.rgb, vec3(0.2126, 0.7152, 0.0722)) / ${mean};
   return vec2(mix(1.0, lum, 0.62) * (0.8 + 0.4 * lfHash(id + salt + 5.3)), s.a * inside.x * inside.y);
 }
 // ¿El centro del ramillete de p cae a menos de r del centro de la tarjeta? Se quita entero: el borde queda de hojas
@@ -73,6 +78,7 @@ vec2 lfLayers(vec2 p, vec2 mid, float r) {
   return vec2(c.x * 0.5, max(max(a.y, b.y), c.y));
 }
 `;
+const LEAF_PARS = leafPars(true, String(LEAF_MEAN));
 
 const COLOR = {
   tone: `

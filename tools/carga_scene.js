@@ -12,6 +12,8 @@ export async function buildMap(mapId, seed) {
   world.timeOfDay = 'day';
   world.applyCloudiness('partly', seed);
   if (!(await world.buildFromSeedAsync(seed, mapId))) throw new Error(`no se armó ${mapId}`);
+  const { syncRealMaterials } = await import('/js/world/realMaterials.js');
+  syncRealMaterials(mapId, 'alta');
   if (localPlayer.avatar?.root) localPlayer.avatar.root.visible = false;
   await new Promise((r) => setTimeout(r, 2500)); // texturas y piezas que llegan aparte
 }
@@ -57,6 +59,12 @@ async function render(view, width, height, draw = null) {
   for (let i = 0; i < 14; i++) {
     settle();
     await new Promise((r) => setTimeout(r, 50));
+  }
+  // (el pasto se arma con unos milisegundos por cuadro: aquí, hasta acabar)
+  const cover = world.groundCover;
+  for (let i = 0, before = -1; i < 2000 && (cover?.building || cover?.tiles.size !== before); i++) {
+    before = cover?.tiles.size;
+    cover?.update(at);
   }
   const prevRatio = renderer.getPixelRatio();
   const prevSize = renderer.getSize(new THREE.Vector2());
@@ -107,12 +115,13 @@ export async function shot(view, { width, height, quality, filter }) {
  */
 export async function shotLooks(view, looks, { width, height, quality }) {
   const { renderer, world } = window.__cocoro;
-  const [{ SceneUpscaler }, { createPostFx }, { cineLut }, { REAL }] = await Promise.all(['core/upscaler', 'core/postFx', 'core/cineLook', 'world/realMaterials'].map((m) => import(`/js/${m}.js`)));
+  const [{ SceneUpscaler }, { createPostFx }, { cineLut }, { REAL, REAL_MAPS }] = await Promise.all(['core/upscaler', 'core/postFx', 'core/cineLook', 'world/realMaterials'].map((m) => import(`/js/${m}.js`)));
   const up = new SceneUpscaler(renderer, { scale: 1, samples: 4 });
   const canvases = await render(view, width, height, (scene, cam, copy) => looks.map((name) => {
     // `cine-` es el filtro de cine sin los materiales realistas (world/realMaterials.js)
     const look = name.replace('-', '');
-    REAL.value = name === look && world.mapData.mapId === 'cocora' ? 1 : 0;
+    REAL.value = name === look && REAL_MAPS.has(world.mapData.mapId) ? 1 : 0;
+    if (world.groundCover?.lawn) world.groundCover.group.visible = REAL.value > 0;
     const fx = createPostFx(renderer, { look });
     fx.setLut(cineLut(world.mapData.mapId, world.timeOfDay === 'night'));
     up.setPostFx(fx);

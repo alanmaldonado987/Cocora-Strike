@@ -1799,6 +1799,16 @@ Por probar en el juego a FPS normales:
 - **Capturas:** `node tools/capture_look.mjs capturas/naturaleza --mapas cocora --suelo --looks cine-,cine`. Las vistas 7 a 11 son de árboles, guadua, mata y vado.
 - **Pendiente:** las hojas de la guadua, las palmas y los helechos conservan sus láminas grandes; solo cambió su color.
 
+## 75. Materiales realistas en el Gran Malecón
+
+El Malecón usa el mismo interruptor `REAL` del Cocora: calidad media y alta, y `?sinmateriales` lo apaga. No descarga nada nuevo ni cambia mallas, colisiones o el servidor.
+
+- **`client/js/world/realMalecon.js`** clasifica los materiales del mapa ya armado y les pone su parche: césped, asfalto (grietas y desgaste; conserva la pintura), pisos, muros (chorreaduras), setos, hojas, flores, árboles lejanos y la otra orilla. El horizonte pintado cambia los círculos verdes por copas.
+- **`client/js/world/maleconLawn.js`** dibuja el mapa una vez desde arriba para saber dónde hay césped a la vista, y `groundCover.js` siembra ahí pasto bajo, a 38 m del jugador. Guarda una rejilla de unos 16 MB de memoria.
+- **Costo** (RTX 3050, 1920×1080, Práctica, cuatro puntos): alta, de −0,3 a +2,3 ms por cuadro (lo peor, el bosque: 23,4 → 25,7); media, de +0,1 a +1,5 (20,3 → 21,8). En baja queda apagado. La medida varía cerca de 1 ms. Sin medir en un portátil con gráficos integrados.
+- Pruebas: `realMalecon`, `realMaterials`, `groundCover`. Capturas: `node tools/capture_look.mjs <carpeta> --mapas malecon_rio --suelo --looks cine-,cine`.
+- **Pendiente:** contenedores, Luna del Río, carrusel y vehículos conservan su aspecto; la silueta de los árboles lejanos sigue siendo de pocas caras. Faltan el Pueblo atómico y el Carguero.
+
 ## Qué incluir en el commit
 
 - **Sí:** `client/`, `rust/`, `panel/`, `desktop/`, `shared/`, `test/`, `tools/`, `CAMBIOS.md`, `CLAUDE.md` y los `.md` de `docs/`. El juego necesita los `.glb` nuevos de `client/assets/` (el mapa pesa unos 21 MB).

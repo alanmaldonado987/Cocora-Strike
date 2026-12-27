@@ -331,6 +331,7 @@ const world = new VoxelWorld(scene);
 world.applyQualityPreset(quality);
 world.applyPointLightBudget(quality.pointLights ?? 6);
 world.groundCover.setCoverage(Boolean(quality.foliageCoverage)); // antes de compilar nada; no se toca en caliente
+world.lawnRenderer = renderer;
 // Ningún mapa se arma al abrir el juego ni en la sala: se arma al pulsar JUGAR (o al recibir el inicio de la partida)
 // con su pantalla de carga (buildMatchMap, ui/mapLoading.js). Solo la vista cenital de depuración arma uno aquí
 const debugCenital72 = urlParams.get('debug_cam') === 'calle72_cenital';

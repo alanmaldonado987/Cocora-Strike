@@ -10,9 +10,9 @@ import { REAL, applySoftClouds, injectGrassRoots, injectRealHillside, injectReal
 
 const shaderOf = (type) => ({ uniforms: {}, vertexShader: THREE.ShaderLib[type].vertexShader, fragmentShader: THREE.ShaderLib[type].fragmentShader });
 
-test('solo en el Cocora y en calidad media o alta', () => {
+test('solo en el Cocora y el Malecón, en calidad media o alta', () => {
   for (const map of MAP_IDS) for (const q of Object.keys(QUALITY_PRESETS)) {
-    assert.equal(wantsRealMaterials(map, q, ''), map === 'cocora' && (q === 'media' || q === 'alta'), `${map} ${q}`);
+    assert.equal(wantsRealMaterials(map, q, ''), (map === 'cocora' || map === 'malecon_rio') && (q === 'media' || q === 'alta'), `${map} ${q}`);
   }
   assert.equal(wantsRealMaterials('cocora', 'alta', '?sinmateriales'), false);
   assert.equal(wantsRealMaterials(undefined, 'alta', ''), false);

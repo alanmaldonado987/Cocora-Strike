@@ -1,5 +1,6 @@
 // client/js/world/realMaterials.js
-// Materiales realistas del Valle del Cocora (etapa 2 del aspecto de cine). Reusa las texturas del terreno (terrainPbr.js):
+// Materiales realistas (etapa 2 del aspecto de cine): el interruptor de todos los mapas y los del Valle del Cocora. Los del
+// Gran Malecón van en realMalecon.js. Reusa las texturas del terreno (terrainPbr.js):
 // no descarga ni sube nada más. Un solo interruptor (REAL.value) los enciende para el mapa y la calidad del momento, sin
 // recompilar: apagado, cada material se ve como antes.
 // - Roca: proyección por los tres lados en coordenadas de mundo, así el grano mide lo mismo en una piedra chica y en una cueva.
@@ -13,6 +14,9 @@ import { terrainPbrTextures } from './terrainPbr.js';
 /** 1: materiales realistas. Compartido por todos los shaders. */
 export const REAL = { value: 0 };
 
+/** Mapas con materiales realistas. */
+export const REAL_MAPS = new Set(['cocora', 'malecon_rio']);
+
 /** Calidades que pagan las lecturas de más por píxel. */
 const REAL_QUALITIES = new Set(['media', 'alta']);
 
@@ -22,7 +26,7 @@ const REAL_QUALITIES = new Set(['media', 'alta']);
  * @param {string} qualityId
  */
 export function wantsRealMaterials(mapId, qualityId, search = globalThis.location?.search ?? '') {
-  return mapId === 'cocora' && REAL_QUALITIES.has(qualityId) && !new URLSearchParams(search).has('sinmateriales');
+  return REAL_MAPS.has(mapId) && REAL_QUALITIES.has(qualityId) && !new URLSearchParams(search).has('sinmateriales');
 }
 
 /** Se llama en cada fotograma: solo cambia un número. */
@@ -190,7 +194,7 @@ export function injectGrassRoots(shader) {
 }
 
 /** Ruido y dosel de bosque visto de lejos: copas redondas con la luz arriba. */
-const FAR_PARS = `
+export const FAR_PARS = `
 uniform float uReal;
 vec2 farHash(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
 float farNoise(vec2 p) {

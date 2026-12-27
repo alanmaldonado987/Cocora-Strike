@@ -13,6 +13,18 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Viento de los árboles: el tronco quieto y las hojas moviéndose (27 de diciembre de 2026)
+
+Reporte del usuario: en el Cocora los árboles se movían enteros, con toda la estructura. El viento desplazaba cada vértice en proporción a su altura (`createWindFoliageMaterial`), así que el árbol se inclinaba como un bloque, tronco incluido: medio metro en la punta de un árbol de 16 m.
+
+- **Pesos por vértice** (`client/js/world/treeSway.js`, atributo `aSway` que hornea `unityNature.js` en el modelo y en su versión lejana): cuánto tiembla como hoja (0 a 1) y cuánto se dobla con la racha (metros de «altura», con el cuadrado de la altura desde donde el tronco cede: la base no se mueve).
+- **Qué es hoja en cada especie.** Los modelos traen una sola malla y una sola textura, así que no hay piezas separadas. Árbol de selva y de niebla: las tarjetas que usan la mitad de abajo del atlas (v > 0,5), la misma regla de `treeCrown.js`. Palmas y plátano: la copa empieza a una altura fija y lo que se aleja del eje es hoja. Guadua: hojas a todo lo alto.
+- **Cuánto cede el tronco** (`TREE_SWAY`): árbol de selva y de niebla, nada hasta el 40-45 % de la altura y arriba un 22 % del vaivén de antes; palma de cera, cimbrea desde el pie (50 %); palma de selva, desde el 10 % (50 %); guadua, entera desde el pie (85 %); plátano, desde el 15 % (45 %).
+- **Sombreador** (variante `-sway` de `createWindFoliageMaterial` en `materials.js`, `uLeafAmp`): las hojas tiemblan cada una con su fase, hasta 11 cm en los árboles altos y 7 en el plátano. Es un programa nuevo; se crea con los prototipos, antes del precalentado. Arbustos, cafetos, pasto y helechos siguen con el viento de siempre (en una mata baja inclinarse desde el pie es lo correcto).
+- **Visto en una partida** (práctica, Cocora, calidad alta): dos fotogramas con el viento en momentos distintos y su diferencia. En el árbol de selva el tronco no cambia y las hojas sí; en la palma de cera el tronco cede a lo largo y el penacho se mueve; la guadua se dobla entera. Sin errores de sombreador. No se vio en movimiento continuo (el navegador de prueba va a pocos FPS).
+- **Sin tocar.** Los árboles del Malecón, los frutales y los procedurales de respaldo usan otro material. La sombra de los árboles no sigue al viento (ya era así).
+- Pruebas: `vientoArboles` (nueva; carga los modelos de verdad). Pasan `copasLejanas`, `fruitTrees` y `gpuWarmUp`.
+
 ## Las zonas de impacto siguen a la cabeza al mirar arriba y abajo (27 de diciembre de 2026)
 
 Tercer paso de la lista de cinemática inversa («mirar hacia donde se apunta»). **El dibujo ya lo hacía**: torso, cuello y cabeza siguen la mirada (`soldierAvatar.js`, paso 2 de la pose) y el servidor inclinaba las zonas con ella. Lo que no cuadraba eran las zonas con el dibujo.

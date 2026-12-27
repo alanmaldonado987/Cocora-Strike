@@ -158,7 +158,8 @@ function createWindFoliageMaterial(
   side = THREE.FrontSide,
   rimOutline = true,
   map = null,
-  hasVertexColors = !map
+  hasVertexColors = !map,
+  leafAmp = 0
 ) {
   const mat = new THREE.MeshToonMaterial({
     vertexColors: hasVertexColors,
@@ -170,13 +171,17 @@ function createWindFoliageMaterial(
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 4;
   }
+  // leafAmp > 0: viento por vértice (treeSway.js, atributo aSway): el tronco quieto o cediendo desde la base y las hojas
+  // temblando cada una con su fase, hasta leafAmp metros. Es otro programa (la geometría tiene que traer aSway)
+  const perVertex = leafAmp > 0;
   // El caché de shaders de three usa el texto de onBeforeCompile: distinguir la variante sin contorno
-  mat.customProgramCacheKey = () => (rimOutline ? 'wind-foliage-rim' : 'wind-foliage-flat');
+  mat.customProgramCacheKey = () => (rimOutline ? 'wind-foliage-rim' : 'wind-foliage-flat') + (perVertex ? '-sway' : '');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWindTime = windUniform;
     shader.uniforms.uSwayAmp = { value: swayAmp };
+    if (perVertex) shader.uniforms.uLeafAmp = { value: leafAmp };
     shader.vertexShader =
-      `uniform float uWindTime;\nuniform float uSwayAmp;\n` +
+      `uniform float uWindTime;\nuniform float uSwayAmp;\n${perVertex ? 'uniform float uLeafAmp;\nattribute vec2 aSway;\n' : ''}` +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
         `
@@ -187,9 +192,18 @@ function createWindFoliageMaterial(
         #else
           vec3 instWorld = vec3(0.0);
         #endif
-        float gust = sin(uWindTime * 2.0 + instWorld.x * 0.08 + instWorld.z * 0.07) * hMask * uSwayAmp;
+        ${perVertex
+          ? `// Racha: el árbol cede desde donde diga aSway.y (la base, quieta). Hojas: cada una tiembla con su fase
+        float windPhase = uWindTime * 2.0 + instWorld.x * 0.08 + instWorld.z * 0.07;
+        float gust = sin(windPhase) * aSway.y * uSwayAmp;
+        float leafAmp = aSway.x * uLeafAmp;
+        vec2 leafPhase = transformed.xz * 0.9 + transformed.y * 0.6;
+        transformed.x += gust + (sin(windPhase + leafPhase.x) * 0.6 + sin(uWindTime * 3.3 + leafPhase.y + instWorld.x) * 0.4) * leafAmp;
+        transformed.z += gust * 0.65 + cos(windPhase * 1.1 + leafPhase.y) * 0.5 * leafAmp;
+        transformed.y += sin(uWindTime * 2.7 + leafPhase.x + leafPhase.y) * 0.25 * leafAmp;`
+          : `float gust = sin(uWindTime * 2.0 + instWorld.x * 0.08 + instWorld.z * 0.07) * hMask * uSwayAmp;
         transformed.x += gust;
-        transformed.z += gust * 0.65;
+        transformed.z += gust * 0.65;`}
         `
       );
     if (!rimOutline) return;
@@ -231,9 +245,12 @@ export function createCardFoliageMaterial(windUniform, swayAmp, map, tintPetals)
   return mat;
 }
 
-/** Material de vegetación con viento, textura y gradiente vertical de luz en vértices ("chunky stylized"). */
-export function createTexturedWindFoliageMaterial(windUniform, swayAmp, map, hasVertexColors = true) {
-  return createWindFoliageMaterial(windUniform, swayAmp, THREE.FrontSide, true, map, hasVertexColors);
+/**
+ * Material de vegetación con viento, textura y gradiente vertical de luz en vértices ("chunky stylized").
+ * leafAmp > 0: viento por vértice (treeSway.js); la geometría tiene que traer el atributo aSway.
+ */
+export function createTexturedWindFoliageMaterial(windUniform, swayAmp, map, hasVertexColors = true, leafAmp = 0) {
+  return createWindFoliageMaterial(windUniform, swayAmp, THREE.FrontSide, true, map, hasVertexColors, leafAmp);
 }
 
 /**

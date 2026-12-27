@@ -22,6 +22,12 @@ export const CASTILLO_Y = 16;
 export const CASTILLO_HALF = Object.freeze({ x: 116, z: 170 });
 /** Medio lado del suelo que se dibuja (m); más allá, el mar. */
 export const CASTILLO_GROUND_HALF = 210;
+/**
+ * Lado de los trozos en que va partido el modelo (m): con 240 son los cuatro cuadrantes alrededor del centro. Medido con
+ * tools/perf/mapa_fps.mjs en una Intel UHD 620, sin tope de fotogramas, en la peor vista: 80 m (32 trozos) daba 85 FPS;
+ * cuatro cuadrantes, 125; un solo trozo, 127 pero más triángulos por fotograma. Ahí pesan las llamadas de dibujo.
+ */
+export const CASTILLO_CHUNK = 240;
 /** Alturas sobre la calle (m): pie de la muralla y cada plataforma. */
 export const CASTILLO_H = Object.freeze({ hill: 6, t1: 14, orange: 19, teal: 19.5, purple: 24.5, bonete: 33.5, block: 17.6 });
 /** Talud de las murallas: lo que se abre la base por metro de alto. */
@@ -311,6 +317,21 @@ function flatAt(x, n, r = 1.6) {
 }
 
 // ---------- Pretiles: merlones y sitios de cañón (también los usa el dibujo) ----------
+/**
+ * Cuánto se retira el pretil de cada punta del lado i de un anillo (m): en una esquina saliente de menos de 90° una
+ * caja de 1 m de fondo pegada a la punta sobresale por el otro lado, en el aire.
+ */
+export function parapetMargins(ring, i) {
+  const n = ring.length;
+  const at = (k) => {
+    const a = ring[(k + n - 1) % n], p = ring[k], b = ring[(k + 1) % n];
+    const e1 = [p[0] - a[0], p[1] - a[1]], e2 = [b[0] - p[0], b[1] - p[1]];
+    const inner = Math.PI - Math.atan2(e1[0] * e2[1] - e1[1] * e2[0], e1[0] * e2[0] + e1[1] * e2[1]);   // ángulo de adentro
+    return inner < Math.PI / 2 ? Math.min(3, 1 / Math.tan(inner) + 0.05) : 0.15;
+  };
+  return [at(i), at((i + 1) % n)];
+}
+
 /** Merlones de una plataforma: cajas giradas { x, n, len, ang } y sitios de cañón tras las cañoneras. */
 export function parapetPieces(tier) {
   const ring = tier.ring, gapEvery = tier.gapEvery ?? 5.2, gap = tier.gap ?? 1.25;
@@ -321,11 +342,18 @@ export function parapetPieces(tier) {
     if (len < 2.2) continue;
     const dx = (b[0] - a[0]) / len, dn = (b[1] - a[1]) / len, ix = -dn, inn = dx;   // (ix, inn): hacia adentro
     const count = Math.max(1, Math.round(len / gapEvery)), seg = len / count;
+    const [m0, m1] = parapetMargins(ring, i);
     for (let k = 0; k < count; k++) {
-      const s0 = k * seg + (k === 0 ? 0.15 : gap / 2), s1 = (k + 1) * seg - (k === count - 1 ? 0.15 : gap / 2);
+      const s0 = k * seg + (k === 0 ? m0 : gap / 2), s1 = (k + 1) * seg - (k === count - 1 ? m1 : gap / 2);
       if (s1 - s0 < 0.6) continue;
       const x = a[0] + dx * ((s0 + s1) / 2) + ix * 0.5, n = a[1] + dn * ((s0 + s1) / 2) + inn * 0.5;
-      if (!inRampZone(x, n, 0.4) && Math.abs(castilloHeight(x, n, false) - tier.top) < 0.1) merlons.push({ x, n, len: s1 - s0, ang: Math.atan2(dn, dx) });
+      // entero sobre su plataforma y fuera de las rampas: se miran el centro y las dos puntas (uno largo con solo el
+      // centro fuera del hueco de una rampa quedaba medio en el aire)
+      const clear = [s0 + 0.2, (s0 + s1) / 2, s1 - 0.2].every((s) => {
+        const px = a[0] + dx * s + ix * 0.5, pn = a[1] + dn * s + inn * 0.5;
+        return !inRampZone(px, pn, 0.4) && Math.abs(castilloHeight(px, pn, false) - tier.top) < 0.1;
+      });
+      if (clear) merlons.push({ x, n, len: s1 - s0, ang: Math.atan2(dn, dx) });
       if (tier.cannons && k > 0 && len > 9) spots.push({ x: a[0] + dx * k * seg + ix * 2.6, n: a[1] + dn * k * seg + inn * 2.6, h: tier.top, ang: Math.atan2(-inn, -ix), len });
     }
   }
@@ -552,6 +580,7 @@ export function* generateCastilloSteps(seed) {
     spawnPoints: castilloSpawnPoints(),
     teamBases,
     teamSlots: { A: teamSlotsNear(teamBases.A, Math.PI), B: teamSlotsNear(teamBases.B, 0) },
-    scenarioPieces: [{ model: 'castillo', x: 0, z: 0, yaw: 0 }]
+    // El modelo va en cuatro cuadrantes alrededor del centro: el cliente no dibuja los que quedan fuera de la vista
+    scenarioPieces: [-1, 0].flatMap((i) => [-1, 0].map((j) => ({ model: `castillo_${i}_${j}`, x: (i + 0.5) * CASTILLO_CHUNK, z: (j + 0.5) * CASTILLO_CHUNK, yaw: 0, y: CASTILLO_Y })))
   });
 }

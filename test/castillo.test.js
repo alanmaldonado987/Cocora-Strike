@@ -125,3 +125,16 @@ test('la malla de los bots llega de la calle a cada plataforma', async () => {
   nav.query.destroy();
   nav.navMesh.destroy();
 });
+
+test('cada trozo del modelo es una pieza del mapa y los suelos no dan sombra', async () => {
+  const fs = await import('node:fs');
+  const glb = fs.readFileSync(new URL('../client/assets/models/scenarios/castillo_san_felipe/castillo_san_felipe.glb', import.meta.url));
+  const json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString('utf8'));
+  const holders = json.scenes[0].nodes.map((i) => json.nodes[i].name).sort();
+  const pieces = map.scenarioPieces.map((p) => p.model).sort();
+  assert.deepEqual(holders, pieces, 'vuelve a correr npm run castillo');
+  for (const p of map.scenarioPieces) assert.equal(p.y, CASTILLO_Y);
+  const names = json.materials.map((m) => m.name);
+  for (const ground of ['castillo_piso_sinsombra', 'castillo_cesped_sinsombra', 'castillo_calle_sinsombra']) assert.ok(names.includes(ground), ground);
+  assert.ok(glb.length < 3 * 1024 * 1024, 'el modelo pesa más de 3 MB');
+});

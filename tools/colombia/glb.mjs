@@ -1,7 +1,7 @@
 // Ayudas comunes: texturas hechas por código (sharp) y escritura de GLB con gltf-transform.
 import sharp from 'sharp';
 import { Document, NodeIO } from '@gltf-transform/core';
-import { EXTMeshoptCompression, KHRMeshQuantization } from '@gltf-transform/extensions';
+import { EXTMeshoptCompression, EXTTextureWebP, KHRMeshQuantization } from '@gltf-transform/extensions';
 import { MeshoptEncoder } from 'meshoptimizer';
 
 export function rng(seed) {
@@ -78,8 +78,9 @@ export async function bakeTextures(size, fn, normalStrength = 2) {
       nrm[i + 2] = (nz * 0.5 + 0.5) * 255;
     }
   }
-  const png = (buf) => sharp(buf, { raw: { width: size, height: size, channels: 3 } }).png({ compressionLevel: 9 }).toBuffer();
-  return { color: await png(col), normal: await png(nrm), orm: await png(orm) };
+  // WebP: un tercio de lo que pesan en PNG (el juego ya las lee así en el barco)
+  const img = (buf, quality) => sharp(buf, { raw: { width: size, height: size, channels: 3 } }).webp({ quality, effort: 5 }).toBuffer();
+  return { color: await img(col, 86), normal: await img(nrm, 92), orm: await img(orm, 80) };
 }
 
 // parts: [{ name, geometry (BufferGeometry de three), material: { name, color, roughness, metalness, textures?, doubleSided? } }]
@@ -93,8 +94,19 @@ export async function writeGlb(file, parts, { compress = false, extras = null, g
   if (extras) doc.getRoot().getAsset().copyright = extras;
   const mats = new Map();
   const texs = new Map();
+  let usesWebp = false;
+  /** Un nodo por grupo (part.group): el juego busca las piezas de un escenario por nombre de nodo. */
+  const holders = new Map();
+  const holderOf = (name) => {
+    if (!holders.has(name)) { const h = doc.createNode(name); scene.addChild(h); holders.set(name, h); }
+    return holders.get(name);
+  };
   const tex = (png, name) => {
-    if (!texs.has(png)) texs.set(png, doc.createTexture(name).setImage(png).setMimeType('image/png'));
+    if (!texs.has(png)) {
+      const webp = png.subarray(8, 12).toString('latin1') === 'WEBP';
+      if (webp) usesWebp = true;
+      texs.set(png, doc.createTexture(name).setImage(png).setMimeType(webp ? 'image/webp' : 'image/png'));
+    }
     return texs.get(png);
   };
   for (const part of parts) {
@@ -135,9 +147,10 @@ export async function writeGlb(file, parts, { compress = false, extras = null, g
     const node = doc.createNode(part.name).setMesh(mesh);
     if (part.extras) node.setExtras(part.extras);
     if (part.translation) node.setTranslation(part.translation);
-    (holder || scene).addChild(node);
+    (part.group ? holderOf(part.group) : holder || scene).addChild(node);
   }
   const io = new NodeIO();
+  if (usesWebp) { io.registerExtensions([EXTTextureWebP]); doc.createExtension(EXTTextureWebP).setRequired(true); }
   if (compress) {
     await MeshoptEncoder.ready;
     io.registerExtensions([EXTMeshoptCompression, KHRMeshQuantization]).registerDependencies({ 'meshopt.encoder': MeshoptEncoder });

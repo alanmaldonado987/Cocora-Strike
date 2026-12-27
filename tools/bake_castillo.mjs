@@ -2,14 +2,15 @@
 // (shared/map/scenarios/castillo.js) y lo escribe en client/assets/models/scenarios/castillo_san_felipe/.
 // Las calles y los edificios de alrededor (solo decorado) salen de tools/colombia/castillo_osm.json.
 // Modelo propio hecho por código; planta © colaboradores de OpenStreetMap (ODbL).
-// Ejes: +X este, −Z norte, +Y arriba. El origen del modelo queda sobre el piso que hay en el centro del mapa, porque
-// el juego apoya cada pieza en el terreno de su sitio (scenarioPieces.js).
+// Ejes: +X este, −Z norte, +Y arriba, con y = 0 en la calle. Sale partido en trozos de CASTILLO_CHUNK m (un nodo por
+// trozo), cada uno una pieza del escenario.
 import fs from 'node:fs';
 import * as THREE from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { bakeTextures, fbm, rng, writeGlb } from './colombia/glb.mjs';
 import {
   BATTER, CASTILLO_GROUND_HALF, CASTILLO_HALF, CASTILLO_RAMPS, RAMP_LANDING, CASTILLO_TIERS, T1_BASE,
-  castilloHeight, castilloHill, castilloProps, inRampZone, inRing, offsetRing, parapetPieces
+  CASTILLO_CHUNK, castilloHeight, castilloHill, castilloProps, inRampZone, inRing, offsetRing, parapetMargins, parapetPieces
 } from '../shared/map/scenarios/castillo.js';
 import { CASTILLO_RINGS } from '../shared/map/scenarios/castillo.data.js';
 
@@ -17,7 +18,6 @@ const out = process.argv[2] || 'client/assets/models/scenarios/castillo_san_feli
 const osm = JSON.parse(fs.readFileSync(new URL('./colombia/castillo_osm.json', import.meta.url), 'utf8'));
 for (const w of osm) w.pts = w.pts.map(([x, n]) => [x + 22, n - 54]);        // al marco centrado de castillo.data.js
 const R = rng(1657);
-const Y0 = castilloHeight(0, 0, false);
 
 // ---------- Malla ----------
 class Mesh {
@@ -35,10 +35,20 @@ class Mesh {
     const g = geo.index ? geo.toNonIndexed() : geo;
     if (matrix) g.applyMatrix4(matrix);
     const p = g.attributes.position, uv = g.attributes.uv;
-    for (let i = 0; i < p.count; i++) {
-      this.p.push(p.getX(i), p.getY(i), p.getZ(i));
-      if (uvScale) this.uv.push((p.getX(i) + p.getZ(i)) * uvScale, p.getY(i) * uvScale); else this.uv.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0);
-      if (this.c) this.c.push(col[0], col[1], col[2]);
+    for (let i = 0; i < p.count; i += 3) {
+      // Con uvScale la textura se proyecta según hacia dónde mira cada cara (en metros): una sola proyección dejaba
+      // las tapas de las cajas estiradas
+      let axis = 0;
+      if (uvScale) {
+        const a = new THREE.Vector3().fromBufferAttribute(p, i), n = new THREE.Vector3().fromBufferAttribute(p, i + 1).sub(a).cross(new THREE.Vector3().fromBufferAttribute(p, i + 2).sub(a));
+        axis = Math.abs(n.y) >= Math.abs(n.x) && Math.abs(n.y) >= Math.abs(n.z) ? 1 : Math.abs(n.x) >= Math.abs(n.z) ? 0 : 2;
+      }
+      for (let k = i; k < i + 3; k++) {
+        const x = p.getX(k), y = p.getY(k), z = p.getZ(k);
+        this.p.push(x, y, z);
+        if (uvScale) this.uv.push((axis === 0 ? z : x) * uvScale, (axis === 1 ? z : y) * uvScale); else this.uv.push(uv ? uv.getX(k) : 0, uv ? uv.getY(k) : 0);
+        if (this.c) this.c.push(col[0], col[1], col[2]);
+      }
     }
   }
   geometry() {
@@ -50,8 +60,9 @@ class Mesh {
     return g;
   }
 }
-const stone = new Mesh(), floor = new Mesh(), grass = new Mesh(), paint = new Mesh(true);
-const V = (x, h, n) => new THREE.Vector3(x, h - Y0, -n);         // (este, alto sobre la calle, norte)
+const stone = new Mesh(), floor = new Mesh(), grass = new Mesh(), paint = new Mesh(true), timber = new Mesh(), street = new Mesh();
+const TW = 1 / 1.4;                                              // metros de madera por vuelta de textura
+const V = (x, h, n) => new THREE.Vector3(x, h, -n);              // (este, alto sobre la calle, norte)
 const UP = new THREE.Vector3(0, 1, 0);
 const hex = (h) => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
 const TM = (x, h, n, ry = 0) => new THREE.Matrix4().compose(V(x, h, n), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new THREE.Vector3(1, 1, 1));
@@ -67,13 +78,15 @@ const ccw = (r) => {
 };
 
 // ---------- Piezas ----------
-function wallBand(top, yTop, base, yBase, mesh = stone) {
+function wallBand(top, yTop, base, yBase, mesh = stone, up = 0.3) {
   let u = 0;
   const n = top.length;
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
     const len = Math.hypot(top[j][0] - top[i][0], top[j][1] - top[i][1]);
-    const outward = new THREE.Vector3(top[j][1] - top[i][1], 0.3, top[j][0] - top[i][0]);
+    // up: hacia dónde mira la cara además de hacia afuera (una moldura que vuela mira hacia abajo)
+    const edge = Math.hypot(top[j][1] - top[i][1], top[j][0] - top[i][0]) || 1;
+    const outward = new THREE.Vector3((top[j][1] - top[i][1]) / edge, up, (top[j][0] - top[i][0]) / edge);
     mesh.quad(V(base[i][0], yBase, base[i][1]), V(base[j][0], yBase, base[j][1]), V(top[j][0], yTop, top[j][1]), V(top[i][0], yTop, top[i][1]),
       [u * SW, yBase * SW], [(u + len) * SW, yBase * SW], [(u + len) * SW, yTop * SW], [u * SW, yTop * SW], outward);
     u += len;
@@ -91,7 +104,7 @@ function tier(t) {
   const { ring, base: yBase, top: yTop } = t;
   wallBand(ring, yTop - 0.35, offsetRing(ring, (yTop - yBase) * BATTER), yBase);
   const cord = offsetRing(ring, 0.18);
-  wallBand(cord, yTop - 0.3, ring, yTop - 0.35); wallBand(cord, yTop - 0.05, cord, yTop - 0.3); wallBand(ring, yTop, cord, yTop - 0.05);
+  wallBand(cord, yTop - 0.3, ring, yTop - 0.35, stone, -3); wallBand(cord, yTop - 0.05, cord, yTop - 0.3, stone, 0); wallBand(ring, yTop, cord, yTop - 0.05, stone, 3);
   cap(ring, yTop);
   for (let i = 0; i < ring.length; i++) {
     const a = ring[i], b = ring[(i + 1) % ring.length];
@@ -99,8 +112,9 @@ function tier(t) {
     const dx = (b[0] - a[0]) / len, dn = (b[1] - a[1]) / len, ix = -dn, inn = dx;
     const pieces = Math.max(1, Math.round(len));
     let run = null;
+    const [m0, m1] = parapetMargins(ring, i);
     const flush = () => {
-      if (!run) return;
+      if (!run || run[1] - run[0] < 1.2) { run = null; return; }
       const mid = (run[0] + run[1]) / 2;
       stone.add(new THREE.BoxGeometry(run[1] - run[0], 0.55, 1.0), TM(a[0] + dx * mid + ix * 0.5, yTop + 0.275, a[1] + dn * mid + inn * 0.5, Math.atan2(dn, dx)), null, SW);
       run = null;
@@ -108,7 +122,7 @@ function tier(t) {
     for (let k = 0; k < pieces; k++) {
       const s0 = (k / pieces) * len, s1 = ((k + 1) / pieces) * len, m = (s0 + s1) / 2;
       const x = a[0] + dx * m + ix * 0.5, n = a[1] + dn * m + inn * 0.5;
-      const ok = !inRampZone(x, n, 0.3) && Math.abs(castilloHeight(x, n, false) - yTop) < 0.1;
+      const ok = m > m0 && m < len - m1 && !inRampZone(x, n, 0.3) && Math.abs(castilloHeight(x, n, false) - yTop) < 0.1;
       if (ok) run = run ? [run[0], s1] : [s0, s1]; else flush();
     }
     flush();
@@ -125,8 +139,9 @@ for (const t of CASTILLO_TIERS) tier(t);
   for (let n = -164; n < 164; n += S) {
     for (let x = -108; x < 108; x += S) {
       const cx = x + S / 2, cn = n + S / 2;
-      if (!inRing(cx, cn, site) || inRing(cx, cn, inner)) continue;
       const h = [[x, n], [x + S, n], [x + S, n + S], [x, n + S]].map(([px, pn]) => [px, pn, castilloHill(px, pn)]);
+      // la celda entra si alguna esquina queda fuera del pie de la muralla: con el centro quedaban huecos en escalera
+      if (!inRing(cx, cn, site) || h.every(([px, pn]) => inRing(px, pn, inner))) continue;
       if (h.every((q) => q[2] < 0.002)) continue;
       const P = h.map(([px, pn, ph]) => V(px, ph + 0.03, pn)), U = h.map(([px, pn]) => [px / 6, pn / 6]);
       grass.quad(P[0], P[1], P[2], P[3], U[0], U[1], U[2], U[3], UP);
@@ -135,6 +150,8 @@ for (const t of CASTILLO_TIERS) tier(t);
 }
 
 // ---------- Rampas ----------
+/** Lo que sobresale el piso de una rampa del piso que tapa (m): con menos de 4 cm parpadea visto de lejos. */
+const LIFT = 0.045;
 for (const r of CASTILLO_RAMPS) {
   const dx = r.b[0] - r.a[0], dn = r.b[1] - r.a[1], len = Math.hypot(dx, dn), sx = (-dn / len) * (r.w / 2), sn = (dx / len) * (r.w / 2);
   const low = r.access ? -0.6 : r.a[2] - 0.4;
@@ -142,24 +159,24 @@ for (const r of CASTILLO_RAMPS) {
   // la pendiente acaba en M y de ahí a B va el descanso llano (las de acceso suben parejas hasta B)
   const f = r.access ? 1 : (len - RAMP_LANDING) / len;
   const M = A.map((p, k) => [p[0] + (B[k][0] - p[0]) * f, p[1] + (B[k][1] - p[1]) * f]);
-  const top = r.b[2] + 0.02;
-  floor.quad(V(A[0][0], r.a[2] + 0.02, A[0][1]), V(M[0][0], top, M[0][1]), V(M[1][0], top, M[1][1]), V(A[1][0], r.a[2] + 0.02, A[1][1]), [0, 0], [(len * f) / 4, 0], [(len * f) / 4, r.w / 4], [0, r.w / 4], UP);
+  const top = r.b[2] + LIFT;
+  floor.quad(V(A[0][0], r.a[2] + LIFT, A[0][1]), V(M[0][0], top, M[0][1]), V(M[1][0], top, M[1][1]), V(A[1][0], r.a[2] + LIFT, A[1][1]), [0, 0], [(len * f) / 4, 0], [(len * f) / 4, r.w / 4], [0, r.w / 4], UP);
   if (f < 1) floor.quad(V(M[0][0], top, M[0][1]), V(B[0][0], top, B[0][1]), V(B[1][0], top, B[1][1]), V(M[1][0], top, M[1][1]), [(len * f) / 4, 0], [len / 4, 0], [len / 4, r.w / 4], [(len * f) / 4, r.w / 4], UP);
   for (const [k, sgn] of [[0, -1], [1, 1]]) {              // muros de los costados
     const side = new THREE.Vector3(sgn * sx, 0, -sgn * sn);
-    stone.quad(V(A[k][0], low, A[k][1]), V(M[k][0], low, M[k][1]), V(M[k][0], top, M[k][1]), V(A[k][0], r.a[2] + 0.02, A[k][1]),
+    stone.quad(V(A[k][0], low, A[k][1]), V(M[k][0], low, M[k][1]), V(M[k][0], top, M[k][1]), V(A[k][0], r.a[2] + LIFT, A[k][1]),
       [0, low * SW], [len * f * SW, low * SW], [len * f * SW, r.b[2] * SW], [0, r.a[2] * SW], side);
     if (f < 1) stone.quad(V(M[k][0], low, M[k][1]), V(B[k][0], low, B[k][1]), V(B[k][0], top, B[k][1]), V(M[k][0], top, M[k][1]),
       [len * f * SW, low * SW], [len * SW, low * SW], [len * SW, r.b[2] * SW], [len * f * SW, r.b[2] * SW], side);
   }
-  stone.quad(V(B[0][0], low, B[0][1]), V(B[1][0], low, B[1][1]), V(B[1][0], r.b[2] + 0.02, B[1][1]), V(B[0][0], r.b[2] + 0.02, B[0][1]),   // testero
+  stone.quad(V(B[0][0], low, B[0][1]), V(B[1][0], low, B[1][1]), V(B[1][0], r.b[2] + LIFT, B[1][1]), V(B[0][0], r.b[2] + LIFT, B[0][1]),   // testero
     [0, low * SW], [r.w * SW, low * SW], [r.w * SW, r.b[2] * SW], [0, r.b[2] * SW], new THREE.Vector3(dx, 0, -dn));
   if (r.access) {                                           // descansos redondos de los giros
     for (const [px, pn, ph] of [r.a, r.b]) {
       const c = new THREE.CylinderGeometry(r.w / 2, r.w / 2, ph + 0.6, 20, 1, true);
-      stone.add(c, TM(px, (ph - 0.6) / 2 + 0.02, pn), null, SW);
+      stone.add(c, TM(px, (ph - 0.6) / 2 + LIFT, pn), null, SW);
       const top = new THREE.CircleGeometry(r.w / 2, 20); top.rotateX(-Math.PI / 2);
-      floor.add(top, TM(px, ph + 0.025, pn));
+      floor.add(top, TM(px, ph + LIFT + 0.01, pn));
     }
   }
 }
@@ -179,21 +196,21 @@ function garita(x, n, h) {
   }
 }
 function cannon(x, n, h, ang) {
-  const iron = hex(0x24211f), wood = hex(0x5b3421);
+  const iron = hex(0x24211f);
   const base = TM(x, h, n, ang - Math.PI / 2);            // el tubo (a lo largo de −Z local) apunta hacia `ang`
   const at = (m) => base.clone().multiply(m);
   const pts = [[0.0, -0.3], [0.07, -0.26], [0.06, -0.16], [0.2, -0.04], [0.23, 0], [0.21, 0.08], [0.2, 0.9], [0.185, 1.5], [0.15, 2.5], [0.14, 2.62], [0.17, 2.8], [0.16, 2.86], [0.08, 2.86], [0.08, 2.5]].map(([r, z]) => new THREE.Vector2(r, z));
   const tube = new THREE.LatheGeometry(pts, 12); tube.rotateX(-Math.PI / 2);
   paint.add(tube, at(new THREE.Matrix4().makeTranslation(0, 0.8, 1.2).multiply(new THREE.Matrix4().makeRotationX(0.05))), iron);
   for (const s of [-1, 1]) {
-    paint.add(new THREE.BoxGeometry(0.13, 0.42, 1.9), at(new THREE.Matrix4().makeTranslation(s * 0.3, 0.5, 0.5)), wood);
-    paint.add(new THREE.BoxGeometry(0.13, 0.2, 0.6), at(new THREE.Matrix4().makeTranslation(s * 0.3, 0.76, -0.05)), wood);
+    timber.add(new THREE.BoxGeometry(0.13, 0.42, 1.9), at(new THREE.Matrix4().makeTranslation(s * 0.3, 0.5, 0.5)), null, TW);
+    timber.add(new THREE.BoxGeometry(0.13, 0.2, 0.6), at(new THREE.Matrix4().makeTranslation(s * 0.3, 0.76, -0.05)), null, TW);
     for (const z of [-0.15, 1.15]) {
       const w = new THREE.CylinderGeometry(0.2, 0.2, 0.13, 12); w.rotateZ(Math.PI / 2);
-      paint.add(w, at(new THREE.Matrix4().makeTranslation(s * 0.52, 0.2, z)), hex(0x3d2416));
+      timber.add(w, at(new THREE.Matrix4().makeTranslation(s * 0.52, 0.2, z)), null, TW);
     }
   }
-  for (const z of [-0.15, 1.15]) paint.add(new THREE.BoxGeometry(1.1, 0.14, 0.16), at(new THREE.Matrix4().makeTranslation(0, 0.22, z)), wood);
+  for (const z of [-0.15, 1.15]) timber.add(new THREE.BoxGeometry(1.1, 0.14, 0.16), at(new THREE.Matrix4().makeTranslation(0, 0.22, z)), null, TW);
 }
 const WOOD = [0x8a6a44, 0x7a5a38, 0x94744c];
 for (const p of castilloProps()) {
@@ -203,7 +220,7 @@ for (const p of castilloProps()) {
     stone.add(new THREE.BoxGeometry(p.alongN ? 0.9 : 3.4, 1.15, p.alongN ? 3.4 : 0.9), TM(p.x, p.h + 0.575, p.n), null, SW);
   } else if (p.kind === 'cajas') {
     const box = (cx, cy, cn, w, h, d, col) => {
-      paint.add(new THREE.BoxGeometry(w, h, d), TM(p.x + cx, p.h + cy, p.n + cn), hex(col));
+      timber.add(new THREE.BoxGeometry(w, h, d), TM(p.x + cx, p.h + cy, p.n + cn), null, TW * (0.9 + (col % 3) * 0.08));
       for (const sx of [-1, 1]) for (const sn of [-1, 1]) paint.add(new THREE.BoxGeometry(0.09, h + 0.02, 0.09), TM(p.x + cx + sx * (w / 2), p.h + cy, p.n + cn + sn * (d / 2)), hex(0x4f3a22));   // esquineros
     };
     box(-0.55, 0.6, 0, 1.2, 1.2, 1.2, WOOD[0]);
@@ -212,7 +229,7 @@ for (const p of castilloProps()) {
   } else if (p.kind === 'barriles') {
     for (const [bx, bn] of [[-0.48, -0.28], [0.48, -0.28], [0, 0.52]]) {
       const pts = [[0.36, 0], [0.44, 0.3], [0.46, 0.52], [0.44, 0.75], [0.36, 1.05], [0.0, 1.05]].map(([r, y]) => new THREE.Vector2(r, y));
-      paint.add(new THREE.LatheGeometry(pts, 12), TM(p.x + bx, p.h, p.n + bn), hex(0x6b4a2c));
+      timber.add(new THREE.LatheGeometry(pts, 12), TM(p.x + bx, p.h, p.n + bn), null);
       for (const y of [0.22, 0.83]) paint.add(new THREE.CylinderGeometry(0.455, 0.455, 0.06, 12, 1, true), TM(p.x + bx, p.h + y, p.n + bn), hex(0x2c2a28));
     }
   } else if (p.kind === 'casa') {
@@ -258,7 +275,7 @@ for (const p of castilloProps()) {
   const all = [outer, hole].flat();
   for (const f of tri2d(outer, [hole])) {
     const [a, b, c] = f.map((i) => all[i]);
-    paint.tri(V(a[0], 0, a[1]), V(b[0], 0, b[1]), V(c[0], 0, c[1]), [0, 0], [0, 0], [0, 0], UP, hex(0x8f897b));
+    street.tri(V(a[0], 0, a[1]), V(b[0], 0, b[1]), V(c[0], 0, c[1]), [a[0] / 7, a[1] / 7], [b[0] / 7, b[1] / 7], [c[0] / 7, c[1] / 7], UP);
   }
   wallBand(outer, 0, outer, -6);                           // muelle: el suelo cae al mar
   const inPlay = (p, pad = 0) => Math.abs(p[0]) < CASTILLO_HALF.x + pad && Math.abs(p[1]) < CASTILLO_HALF.z + pad;
@@ -288,7 +305,7 @@ for (const p of castilloProps()) {
       for (const f of tri2d(ring)) { const [a, b, c] = f.map((i) => ring[i]); paint.tri(V(a[0], h, a[1]), V(b[0], h, b[1]), V(c[0], h, c[1]), [0, 0], [0, 0], [0, 0], UP, hex(0xb4aea3)); }
     } else if ((t.leisure === 'garden' || t.landuse === 'grass' || t.leisure === 'park' || t.leisure === 'pitch') && w.pts.length > 3 && w.pts.every((p) => Math.max(Math.abs(p[0]), Math.abs(p[1])) < G - 1)) {
       const ring = ccw(w.pts);
-      for (const f of tri2d(ring)) { const [a, b, c] = f.map((i) => ring[i]); grass.tri(V(a[0], 0.05, a[1]), V(b[0], 0.05, b[1]), V(c[0], 0.05, c[1]), [a[0] / 6, a[1] / 6], [b[0] / 6, b[1] / 6], [c[0] / 6, c[1] / 6], UP); }
+      for (const f of tri2d(ring)) { const [a, b, c] = f.map((i) => ring[i]); grass.tri(V(a[0], 0.07, a[1]), V(b[0], 0.07, b[1]), V(c[0], 0.07, c[1]), [a[0] / 6, a[1] / 6], [b[0] / 6, b[1] / 6], [c[0] / 6, c[1] / 6], UP); }
     }
   }
 }
@@ -304,10 +321,10 @@ async function wallTex() {
     const fu = uu * cols - col, fv = v * rows - row;
     const joint = sat(1 - Math.min(fu, 1 - fu, Math.min(fv, 1 - fv) * (cols / rows) * 1.6) / 0.03);
     const p = pore(u, v), holes = sat((p - 0.66) * 5);
-    let c = mix([0.66, 0.62, 0.52], [0.9, 0.85, 0.72], big(u, v) * 0.55 + tint[row * cols + col] * 0.45);
+    let c = mix([0.74, 0.69, 0.58], [0.96, 0.91, 0.78], big(u, v) * 0.55 + tint[row * cols + col] * 0.45);
     const drip = sat((streak(u, v * 0.08) - 0.5) * 3.2) * (0.35 + 0.65 * moss(u, v));      // chorreras oscuras de humedad
     c = mix(c, [0.3, 0.3, 0.26], drip * 0.55);
-    c = mix(c, [0.36, 0.4, 0.27], sat((moss(u + 0.3, v + 0.1) - 0.6) * 4) * 0.4);
+    c = mix(c, [0.42, 0.44, 0.32], sat((moss(u + 0.3, v + 0.1) - 0.64) * 4) * 0.3);
     c = mix(c, [0.3, 0.27, 0.22], holes * 0.6);
     c = mix(c, [0.36, 0.33, 0.28], joint * 0.7);
     return { color: c, height: 0.55 + (p - 0.5) * 0.4 - holes * 0.3 - joint * 0.4, rough: 0.95, metal: 0 };
@@ -334,14 +351,69 @@ async function grassTex() {
     return { color: c, height: f, rough: 1, metal: 0 };
   }, 2);
 }
-const [tw, tf, tg] = await Promise.all([wallTex(), floorTex(), grassTex()]);
-const parts = [
-  { name: 'murallas', geometry: stone.geometry(), material: { name: 'castillo_piedra', textures: tw } },
-  { name: 'pisos', geometry: floor.geometry(), material: { name: 'castillo_piso', textures: tf } },
-  { name: 'cesped', geometry: grass.geometry(), material: { name: 'castillo_cesped', textures: tg } },
-  { name: 'detalles', geometry: paint.geometry(), material: { name: 'castillo_color', roughness: 0.85 } }
+async function woodTex() {
+  const grain = fbm(151, 5, 4), fine = fbm(167, 4, 64), worn = fbm(181, 4, 4);
+  return bakeTextures(512, (u, v) => {
+    // tablas de 5 por vuelta, con veta a lo largo y juntas oscuras
+    const plank = Math.floor(v * 5), fv = v * 5 - plank;
+    const joint = sat(1 - Math.min(fv, 1 - fv) / 0.035);
+    const rings = 0.5 + 0.5 * Math.sin((u * 3 + grain(u * 0.3 + plank * 0.37, v) * 5 + fine(u, v * 0.12) * 2) * Math.PI * 2);
+    const f = fine(u * 0.15, v * 2);
+    let c = mix([0.3, 0.19, 0.11], [0.52, 0.36, 0.21], rings * 0.5 + f * 0.5);
+    c = mix(c, [0.5, 0.45, 0.38], sat((worn(u, v) - 0.56) * 3) * 0.45);            // gris de intemperie
+    c = mix(c, [0.1, 0.07, 0.05], joint * 0.8);
+    return { color: c, height: 0.4 + rings * 0.25 + f * 0.2 - joint * 0.45, rough: 0.86, metal: 0 };
+  }, 2.6);
+}
+async function streetTex() {
+  const big = fbm(203, 6, 4), fine = fbm(211, 5, 64), stain = fbm(223, 4, 4);
+  return bakeTextures(512, (u, v) => {
+    // losas de concreto de 3,5 m con junta, manchas y grano
+    const gx = Math.abs(((u * 2) % 1) - 0.5), gy = Math.abs(((v * 2) % 1) - 0.5);
+    const joint = sat((Math.max(gx, gy) - 0.485) / 0.015);
+    const f = fine(u, v), b = big(u, v);
+    let c = mix([0.47, 0.45, 0.41], [0.6, 0.58, 0.53], b * 0.55 + f * 0.45);
+    c = mix(c, [0.33, 0.32, 0.3], sat((stain(u, v) - 0.58) * 4) * 0.5);
+    c = mix(c, [0.25, 0.24, 0.22], joint * 0.7);
+    return { color: c, height: 0.5 + (f - 0.5) * 0.3 - joint * 0.4, rough: 0.97, metal: 0 };
+  }, 2);
+}
+const [tw, tf, tg, tm, ts] = await Promise.all([wallTex(), floorTex(), grassTex(), woodTex(), streetTex()]);
+// Los materiales «sinsombra» no dan sombra (scenarioPieces.js): el suelo solo la recibe
+const layers = [
+  ['murallas', stone, { name: 'castillo_piedra', textures: tw }],
+  ['pisos', floor, { name: 'castillo_piso_sinsombra', textures: tf }],
+  ['cesped', grass, { name: 'castillo_cesped_sinsombra', textures: tg }],
+  ['calle', street, { name: 'castillo_calle_sinsombra', textures: ts }],
+  ['madera', timber, { name: 'castillo_madera', textures: tm }],
+  ['detalles', paint, { name: 'castillo_color', roughness: 0.85 }]
 ];
-const tris = parts.reduce((s, p) => s + p.geometry.attributes.position.count / 3, 0);
+// Por trozos de CASTILLO_CHUNK m: cada uno es una pieza del escenario (castillo.js), con su geometría alrededor de su
+// centro. Así el juego no dibuja los trozos que quedan fuera de la vista (ni fuera de cada pasada de sombra).
+const parts = [];
+let tris = 0;
+for (const [name, mesh, material] of layers) {
+  const g = mesh.geometry();
+  const P = g.attributes.position, cells = new Map();
+  for (let t = 0; t < P.count; t += 3) {
+    const cx = (P.getX(t) + P.getX(t + 1) + P.getX(t + 2)) / 3, cz = (P.getZ(t) + P.getZ(t + 1) + P.getZ(t + 2)) / 3;
+    const key = `${Math.floor(cx / CASTILLO_CHUNK)}_${Math.floor(cz / CASTILLO_CHUNK)}`;
+    if (!cells.has(key)) cells.set(key, []);
+    cells.get(key).push(t);
+  }
+  for (const [key, list] of cells) {
+    const [i, j] = key.split('_').map(Number), ox = (i + 0.5) * CASTILLO_CHUNK, oz = (j + 0.5) * CASTILLO_CHUNK;
+    let geo = new THREE.BufferGeometry();
+    for (const attr of Object.keys(g.attributes)) {
+      const src = g.attributes[attr], size = src.itemSize, arr = new src.array.constructor(list.length * 3 * size);
+      list.forEach((t, k) => { for (let v = 0; v < 3; v++) for (let c = 0; c < size; c++) arr[(k * 3 + v) * size + c] = src.array[(t + v) * size + c] - (attr === 'position' ? [ox, 0, oz][c] : 0); });
+      geo.setAttribute(attr, new THREE.BufferAttribute(arr, size, src.normalized));
+    }
+    geo = mergeVertices(geo, 1e-4);
+    tris += list.length;
+    parts.push({ name: `${name}_${key}`, group: `castillo_${key}`, geometry: geo, material });
+  }
+}
 fs.mkdirSync(new URL('.', new URL(`file:///${process.cwd().replace(/\\/g, '/')}/${out}`)), { recursive: true });
-await writeGlb(out, parts, { compress: true, group: 'castillo', extras: 'Modelo propio hecho por código. Planta: © colaboradores de OpenStreetMap (ODbL).' });
-console.log(`${out}: ${Math.round(tris)} triángulos, ${(fs.statSync(out).size / 1e6).toFixed(1)} MB (origen a ${Y0} m sobre la calle)`);
+await writeGlb(out, parts, { compress: true, extras: 'Modelo propio hecho por código. Planta: © colaboradores de OpenStreetMap (ODbL).' });
+console.log(`${out}: ${Math.round(tris)} triángulos en ${new Set(parts.map((p) => p.group)).size} trozos y ${parts.length} mallas, ${(fs.statSync(out).size / 1e6).toFixed(1)} MB`);

@@ -195,25 +195,10 @@ function cannon(x, n, h, ang) {
   }
   for (const z of [-0.15, 1.15]) paint.add(new THREE.BoxGeometry(1.1, 0.14, 0.16), at(new THREE.Matrix4().makeTranslation(0, 0.22, z)), wood);
 }
-function palm(p) {
-  const trunk = new THREE.CylinderGeometry(0.16, 0.26, p.alto, 7); trunk.translate(0, p.alto / 2, 0); trunk.rotateZ(p.lean);
-  paint.add(trunk, TM(p.x, p.h, p.n), hex(0x8b775d));
-  const top = new THREE.Vector3(-Math.sin(p.lean) * p.alto, p.alto, 0);
-  for (let k = 0; k < 9; k++) {
-    const a = (k / 9) * Math.PI * 2 + p.giro, L = 3 + ((k * 37) % 10) * 0.12, col = hex([0x3f7d34, 0x4b8b3b, 0x356b30][k % 3]);
-    const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), side = new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(0.55);
-    const o = V(p.x, p.h, p.n).add(top), m = o.clone().addScaledVector(dir, L * 0.55).setY(o.y + 0.7), e = o.clone().addScaledVector(dir, L).setY(o.y - 1.1);
-    for (const hint of [UP, UP.clone().negate()]) {
-      paint.quad(o.clone().sub(side.clone().multiplyScalar(0.3)), o.clone().add(side.clone().multiplyScalar(0.3)), m.clone().add(side), m.clone().sub(side), [0, 0], [0, 0], [0, 0], [0, 0], hint, col);
-      paint.tri(m.clone().sub(side), m.clone().add(side), e, [0, 0], [0, 0], [0, 0], hint, col);
-    }
-  }
-}
 const WOOD = [0x8a6a44, 0x7a5a38, 0x94744c];
 for (const p of castilloProps()) {
   if (p.kind === 'garita') garita(p.x, p.n, p.h);
   else if (p.kind === 'canon') cannon(p.x, p.n, p.h, p.ang);
-  else if (p.kind === 'palma') palm(p);
   else if (p.kind === 'muro') {
     stone.add(new THREE.BoxGeometry(p.alongN ? 0.9 : 3.4, 1.15, p.alongN ? 3.4 : 0.9), TM(p.x, p.h + 0.575, p.n), null, SW);
   } else if (p.kind === 'cajas') {

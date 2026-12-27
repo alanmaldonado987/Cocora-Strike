@@ -66,7 +66,7 @@ test('los puntos de aparición, los puestos de las bases y el botín quedan dond
 
 test('los objetos chocan y están sobre su piso', () => {
   const props = castilloProps();
-  for (const kind of ['garita', 'canon', 'muro', 'cajas', 'barriles', 'palma', 'casa', 'asta', 'monumento']) assert.ok(props.some((p) => p.kind === kind), kind);
+  for (const kind of ['garita', 'canon', 'muro', 'cajas', 'barriles', 'palma', 'platano', 'mata', 'casa', 'asta', 'monumento']) assert.ok(props.some((p) => p.kind === kind), kind);
   for (const p of props.filter((q) => q.kind === 'muro' || q.kind === 'canon' || q.kind === 'barriles')) {
     const near = map.colliders.queryNear(p.x, -p.n, 1.2);
     assert.ok(near.some((c) => c.meta?.model === p.kind), `${p.kind} sin choque`);

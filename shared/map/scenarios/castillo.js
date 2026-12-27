@@ -4,7 +4,7 @@
 //
 // Todo el castillo es terreno: una rejilla de alturas de 50 cm (plataformas escalonadas, murallas en talud, pretiles y
 // rampas) que el jugador pisa y contra la que choca como contra un barranco (playerController: maxStepHeight y
-// maxWalkableSlope). Encima van pocos objetos con caja o cilindro: garitas, cañones, cobertura, palmas y el monumento.
+// maxWalkableSlope). Encima van pocos objetos con caja o cilindro: garitas, cañones, cobertura, plantas y el monumento.
 // El dibujo sale de las mismas medidas (tools/bake_castillo.mjs -> scenarios/castillo_san_felipe/castillo_san_felipe.glb):
 // si cambias una altura, una rampa o un objeto aquí, vuelve a correr `npm run castillo`.
 //
@@ -12,6 +12,7 @@
 
 import { CELL_SIZE, GRID_SIZE, MOVEMENT_CONFIG, SURFACE, WATER_LEVEL, WORLD_HALF } from '../../config.js';
 import { createRNG } from '../../math.js';
+import { natureTrunk } from '../natureColliders.js';
 import { CASTILLO_RINGS } from './castillo.data.js';
 import { scenarioGrids, scenarioIndexes, addBoundaryWalls, lootFromSpots, assembleScenario, scenarioStorm } from './scenarioBase.js';
 
@@ -335,7 +336,8 @@ export function parapetPieces(tier) {
 let cachedProps = null;
 /**
  * Objetos del castillo, los mismos para chocar y para dibujar: { kind, x, n, h (alto del piso sobre la calle), ... }.
- * garita, canon (ang), muro (largo a lo largo de x o de n: `alongN`), cajas, barriles, palma, asta, casa y monumento.
+ * garita, canon (ang), muro (largo a lo largo de x o de n: `alongN`), cajas, barriles, asta, casa y monumento; y las
+ * plantas (palma, platano, mata, con scale y rotY), que no van en el modelo: las siembra el cliente (map.props).
  */
 export function castilloProps() {
   if (cachedProps) return cachedProps;
@@ -388,17 +390,27 @@ export function castilloProps() {
     out.push({ kind: kinds[placed % kinds.length], x: +x.toFixed(2), n: +n.toFixed(2), h, alongN: rnd() < 0.5 });
     placed++;
   }
-  // Palmas en la ladera y al pie del cerro
-  for (let tries = 0, k = 0; tries < 5000 && k < 44; tries++) {
-    const x = -104 + rnd() * 208, n = -158 + rnd() * 316;
-    if (!inRing(x, n, CASTILLO_RINGS.site) || inRing(x, n, offsetRing(T1_BASE, 4)) || inRampZone(x, n, 5) || taken.some((q) => Math.hypot(q[0] - x, q[1] - n) < 7)) continue;
-    taken.push([x, n]);
-    out.push({ kind: 'palma', x: +x.toFixed(2), n: +n.toFixed(2), h: castilloHeight(x, n), alto: 7 + rnd() * 5, lean: (rnd() - 0.5) * 0.12, giro: rnd() * 6.28 });
-    k++;
-  }
+  // Vegetación del juego (client/js/world/unityNature.js), sembrada con el sistema del valle (map.props): palmas de
+  // selva y plátanos en la ladera y al pie del cerro, y arbustos de sigilo en la ladera. Nada sobre la piedra.
+  const plant = (kind, count, gap, scaleMin, scaleRange, where) => {
+    for (let tries = 0, k = 0; tries < 6000 && k < count; tries++) {
+      const x = -104 + rnd() * 208, n = -158 + rnd() * 316;
+      if (!inRing(x, n, CASTILLO_RINGS.site) || inRing(x, n, offsetRing(T1_BASE, 3.5)) || inRampZone(x, n, 5)) continue;
+      if (!where(castilloHill(x, n)) || taken.some((q) => Math.hypot(q[0] - x, q[1] - n) < gap)) continue;
+      taken.push([x, n]);
+      out.push({ kind, x: +x.toFixed(2), n: +n.toFixed(2), h: castilloHeight(x, n), scale: +(scaleMin + rnd() * scaleRange).toFixed(2), rotY: +(rnd() * 6.28).toFixed(2) });
+      k++;
+    }
+  };
+  plant('palma', 46, 7, 0.8, 0.45, () => true);
+  plant('platano', 26, 4.5, 0.8, 0.4, (h) => h < 4.5);
+  plant('mata', 34, 4, 0.82, 0.5, (h) => h > 0.4);
   cachedProps = out;
   return out;
 }
+
+/** Qué lista de map.props dibuja cada planta (foliage.js las siembra como en el valle). */
+const PLANTS = Object.freeze({ palma: 'junglePalms', platano: 'plantains', mata: 'stealthBushes' });
 
 /** Choques de los objetos (el terreno ya trae murallas, pretiles y rampas). */
 function addPropColliders(idx) {
@@ -408,7 +420,12 @@ function addPropColliders(idx) {
     if (p.kind === 'garita') colliders.addCylinder(p.x, z, 1.15, y, y + 4.2, 'scenario_prop', { model: 'garita' });
     else if (p.kind === 'canon') colliders.addCylinder(p.x, z, 0.85, y, y + 1.15, 'scenario_prop', { model: 'canon' });
     else if (p.kind === 'barriles') colliders.addCylinder(p.x, z, 0.95, y, y + 1.05, 'scenario_prop', { model: 'barriles' });
-    else if (p.kind === 'palma') colliders.addCylinder(p.x, z, 0.28, y, y + p.alto, 'trunk', { model: 'palma' });
+    else if (p.kind === 'palma' || p.kind === 'platano') {
+      // el tronco, donde está en el modelo (natureColliders.js), con las etiquetas del valle
+      const palm = p.kind === 'palma';
+      const t = natureTrunk(palm ? 'junglePalms' : 'plantains', p.x, z, p.scale, p.rotY);
+      colliders.addCylinder(t.x, t.z, t.r, y - 0.25, y + (palm ? 11 : 3.2) * p.scale, palm ? 'palm_trunk' : 'tree_trunk');
+    } else if (p.kind === 'mata') idx.stealthBushGrid.register(p.x, z, 1.38);
     else if (p.kind === 'asta') colliders.addCylinder(p.x, z, 0.16, y, y + 15, 'scenario_prop', { model: 'asta' });
     else if (p.kind === 'muro') {
       const hx = p.alongN ? 0.45 : 1.7, hz = p.alongN ? 1.7 : 0.45;
@@ -422,7 +439,7 @@ function addPropColliders(idx) {
       colliders.addBox(p.x - 2.6, p.x + 2.6, y, y + 0.65, z - 2.6, z + 2.6, true, 'scenario_prop', { model: 'monumento' }, true);
       colliders.addBox(p.x - 1.6, p.x + 1.6, y, y + 7.6, z - 1.6, z + 1.6, false, 'scenario_house', { model: 'monumento' });
     }
-    if (p.kind !== 'palma') exclusion.register(p.x, z, 1.6);
+    exclusion.register(p.x, z, PLANTS[p.kind] ? 1.25 : 1.6);
   }
 }
 
@@ -509,6 +526,9 @@ export function* generateCastilloSteps(seed) {
       if (x > A.minX && x < A.maxX && z > A.minZ && z < A.maxZ) physicsHeightGrid[gz * (GRID_SIZE + 1) + gx] = CASTILLO_Y - 0.5;
     }
   }
+  for (const p of castilloProps()) {
+    if (PLANTS[p.kind]) map.props[PLANTS[p.kind]].push({ x: p.x, y: CASTILLO_Y + p.h, z: -p.n, scale: p.scale, rotY: p.rotY });
+  }
   const playBounds = { minX: -HX, maxX: HX, minZ: -HZ, maxZ: HZ };
   // Bases: el extremo norte y el extremo sur del recinto bajo
   const teamBases = { A: { x: 12, z: -98 }, B: { x: -4, z: 128 } };
@@ -523,6 +543,8 @@ export function* generateCastilloSteps(seed) {
     groundStyle: 'castillo',
     // Sin matas de pasto sembradas: casi todo es piedra (groundCover.js)
     groundCover: false,
+    // Las plantas de map.props se siembran con el sistema del valle (world.js: los otros escenarios no lo usan)
+    plantProps: true,
     biome: 'ocean',
     seaLevel: WATER_LEVEL,
     // El borde son calles abiertas: sin reja

@@ -9,6 +9,7 @@ import { SHIP_DOOR_STYLES } from '/shared/map/scenarios/ship.js';
 import { SHIP_DECK, SHIP_HATCHES, SHIP_PROFILE } from '/shared/map/scenarios/barco.data.js';
 import { loadCocoraGltf } from './cocoraAssets.js';
 import { DoorBatcher } from './doorBatch.js';
+import { applyRealScenario, shipMaterialKind } from './realScenarios.js';
 
 /** Desde más lejos que esto (m) de una escotilla no se distingue lo que hay abajo. */
 const HATCH_SEE_M = 26;
@@ -172,7 +173,11 @@ export async function buildShipModel(world, group, map, isCurrent) {
     node.traverse((o) => {
       if (!o.isMesh) return;
       // Luz sencilla (Lambert): el barco llena la pantalla y con el material de las casas costaba ~8 ms en una gráfica integrada
-      const mat = (o.material = cheap(o.material));
+      let mat = cheap(o.material);
+      // El radar gira: con el óxido en medidas del mundo se vería correr por él
+      if (name === 'radar') mat = mat.clone();
+      else applyRealScenario(mat, shipMaterialKind(mat.name, name === 'interior'));
+      o.material = mat;
       // El casco y la cubierta no dan sombra a nadie que se vea; la torre, las grúas y las máquinas de cubierta, sí
       o.castShadow = name !== 'interior' && !mat.transparent && !/hull_|deck_|hazard/.test(o.name);
       o.receiveShadow = !mat.transparent;

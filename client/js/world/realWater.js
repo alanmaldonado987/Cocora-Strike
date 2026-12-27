@@ -1,7 +1,7 @@
 // client/js/world/realWater.js
 // Río y laguna del Cocora con el aspecto de cine (interruptor REAL de realMaterials.js): color según la profundidad de
 // verdad, ondas que bajan con la corriente, reflejo del cielo y espuma deshecha. Apagado, el agua se ve como antes.
-// La malla y sus colores siguen en terrain.js; la espuma de las rocas, en water.js.
+// La malla y sus colores siguen en terrain.js; la espuma de las rocas, en water.js. También el mar del Carguero (seaPlane.js).
 import * as THREE from 'three';
 import { REAL } from './realMaterials.js';
 
@@ -119,6 +119,88 @@ export function injectRealFoam(shader) {
     float ring = (1.0 - smoothstep(0.42, 0.95, r)) * smoothstep(0.1, 0.4, r);
     diffuseColor.rgb = vec3(0.62, 0.66, 0.64);
     diffuseColor.a = ring * smoothstep(0.5, 1.05, n + ring * 0.42) * 0.62;
+  }
+  #include <alphatest_fragment>`);
+}
+
+/** El mar lee el ruido a escalas donde rwHash deja cuadros a la vista: usa otro azar por casilla. */
+const SEA_NOISE = WATER_NOISE.replace(/float rwHash[^\n]+/, 'float rwHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }');
+
+/**
+ * Mar abierto del Carguero (seaPlane.js): oleaje de tres tamaños, agua honda casi negra que refleja el cielo y crestas rotas
+ * de espuma. La corrida del barco llega en `run` (m hacia la popa), no en la textura.
+ * @param {{ uniforms: Record<string, unknown>, vertexShader: string, fragmentShader: string }} shader Standard
+ * @param {{ value: number }} time segundos
+ * @param {{ value: number }} run
+ */
+export function injectRealSea(shader, time, run) {
+  Object.assign(shader.uniforms, { uReal: REAL, uWaterTime: time, uSeaRun: run });
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vSeaAt;')
+    .replace('#include <project_vertex>', '#include <project_vertex>\nvSeaAt = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>\n${SEA_NOISE}\nuniform float uSeaRun;\nvarying vec3 vSeaAt;\nvec3 seaNormal = vec3(0.0, 1.0, 0.0);\nfloat seaFoam = 0.0;`)
+    .replace('#include <alphatest_fragment>', `if (uReal > 0.5) {
+    vec2 at = vSeaAt.xz - vec2(0.0, uSeaRun);
+    float t = uWaterTime;
+    // Una onda más chica que el píxel titila: se apaga a lo lejos
+    float px = max(length(dFdx(vSeaAt.xz)), length(dFdy(vSeaAt.xz)));
+    mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
+    vec2 kSwell = vec2(0.035, 0.075);
+    vec3 swell = rwNoise(at * kSwell + vec2(t * 0.05, t * 0.11));
+    vec2 kWave = vec2(0.16, 0.3);
+    vec3 wave = rwNoise(turn * at * kWave + vec2(-t * 0.21, t * 0.3) + swell.x);
+    vec2 kChop = vec2(0.75, 1.25);
+    vec3 chop = rwNoise(at * turn * kChop + vec2(t * 0.8, t * 0.55) + wave.x * 1.4);
+    vec3 fine = rwNoise(at * 3.4 + vec2(-t * 1.3, t * 1.1) + chop.x);
+    vec2 slope = swell.yz * kSwell * 1.7 * (1.0 - smoothstep(6.0, 20.0, px))
+      + (wave.yz * kWave * 0.5) * turn * (1.0 - smoothstep(1.5, 6.0, px))
+      + turn * (chop.yz * kChop * 0.13) * (1.0 - smoothstep(0.3, 1.4, px))
+      + fine.yz * 3.4 * 0.03 * (1.0 - smoothstep(0.08, 0.35, px));
+    seaNormal = normalize(vec3(-slope.x, 1.0, -slope.y));
+    float crest = swell.x * 0.45 + wave.x * 0.4 + chop.x * 0.15;
+    // Borregos: solo en las crestas más altas, deshechos en hilos
+    seaFoam = smoothstep(0.7, 0.8, crest) * smoothstep(0.42, 0.75, chop.x * 0.55 + fine.x * 0.45) * (1.0 - smoothstep(0.8, 4.0, px)) * 0.8;
+    vec3 body = mix(vec3(0.01, 0.034, 0.048), vec3(0.022, 0.085, 0.096), smoothstep(0.35, 0.8, crest));
+    diffuseColor.rgb = mix(body, vec3(0.62, 0.66, 0.67), seaFoam);
+  }
+  #include <alphatest_fragment>`)
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (uReal > 0.5) roughnessFactor = mix(0.22, 0.9, seaFoam);')
+    .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif (uReal > 0.5) metalnessFactor = 0.0;')
+    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (uReal > 0.5) normal = normalize((viewMatrix * vec4(seaNormal, 0.0)).xyz);')
+    .replace('#include <opaque_fragment>', `#ifdef USE_FOG
+  if (uReal > 0.5) {
+    vec3 eye = normalize(cameraPosition - vSeaAt);
+    float mirror = 0.025 + 0.975 * pow(1.0 - clamp(dot(eye, seaNormal), 0.0, 1.0), 5.0);
+    vec3 up = reflect(-eye, seaNormal);
+    outgoingLight = mix(outgoingLight, fogColor * vec3(0.74, 0.86, 0.95) * mix(0.62, 1.0, smoothstep(0.5, 0.0, up.y)), min(mirror, 0.5) * (1.0 - seaFoam));
+  }
+  #endif
+  #include <opaque_fragment>`);
+}
+
+/** Estela del casco: los hilos dibujados se deshacen en espuma revuelta que se abre y se apaga. */
+export function injectRealWake(shader, time, run) {
+  Object.assign(shader.uniforms, { uReal: REAL, uWaterTime: time, uSeaRun: run });
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vSeaAt;')
+    .replace('#include <project_vertex>', '#include <project_vertex>\nvSeaAt = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>\n${SEA_NOISE}\nuniform float uSeaRun;\nvarying vec3 vSeaAt;`)
+    .replace('#include <alphatest_fragment>', `if (uReal > 0.5) {
+    vec2 at = vSeaAt.xz - vec2(0.0, uSeaRun);
+    float t = uWaterTime;
+    vec3 big = rwNoise(at * vec2(0.55, 0.3) + vec2(t * 0.1, 0.0));
+    mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
+    vec3 mid = rwNoise(turn * at * 1.35 + big.yz * 0.5 + vec2(0.0, t * 0.3));
+    vec3 low = rwNoise(at * turn * 3.7 + mid.yz * 0.45);
+    float small = rwNoise(turn * turn * at * 9.5 + low.yz * 0.4).x;
+    float churn = big.x * 0.32 + mid.x * 0.3 + low.x * 0.22 + small * 0.16;
+    float thick = vColor.a;
+    // Donde hay menos espuma quedan solo encajes; junto al casco, una lámina
+    float lace = smoothstep(0.7 - thick * 0.42, 1.05 - thick * 0.34, churn + 0.08);
+    diffuseColor.rgb = vec3(0.6, 0.65, 0.67) * (0.6 + 0.5 * low.x + 0.2 * small);
+    diffuseColor.a = clamp(lace * 0.85 + thick * 0.16, 0.0, 1.0) * smoothstep(0.0, 0.12, thick);
   }
   #include <alphatest_fragment>`);
 }

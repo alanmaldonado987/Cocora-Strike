@@ -10,9 +10,9 @@ import { REAL, applySoftClouds, injectGrassRoots, injectRealHillside, injectReal
 
 const shaderOf = (type) => ({ uniforms: {}, vertexShader: THREE.ShaderLib[type].vertexShader, fragmentShader: THREE.ShaderLib[type].fragmentShader });
 
-test('solo en el Cocora y el Malecón, en calidad media o alta', () => {
+test('en los mapas que se juegan (no en los sectores sueltos del Malecón), en calidad media o alta', () => {
   for (const map of MAP_IDS) for (const q of Object.keys(QUALITY_PRESETS)) {
-    assert.equal(wantsRealMaterials(map, q, ''), (map === 'cocora' || map === 'malecon_rio') && (q === 'media' || q === 'alta'), `${map} ${q}`);
+    assert.equal(wantsRealMaterials(map, q, ''), !map.startsWith('malecon_') || map === 'malecon_rio' ? q === 'media' || q === 'alta' : false, `${map} ${q}`);
   }
   assert.equal(wantsRealMaterials('cocora', 'alta', '?sinmateriales'), false);
   assert.equal(wantsRealMaterials(undefined, 'alta', ''), false);
@@ -22,7 +22,9 @@ test('al cambiar de mapa o de calidad se apaga', () => {
   syncRealMaterials('cocora', 'alta');
   assert.equal(REAL.value, 1);
   syncRealMaterials('carguero', 'alta');
-  assert.equal(REAL.value, 0);
+  assert.equal(REAL.value, 1);
+  syncRealMaterials(undefined, 'alta');
+  assert.equal(REAL.value, 0, 'el campo de pruebas no los usa');
   syncRealMaterials('cocora', 'alta');
   syncRealMaterials('cocora', 'baja');
   assert.equal(REAL.value, 0);

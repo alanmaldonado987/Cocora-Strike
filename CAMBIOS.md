@@ -1807,7 +1807,19 @@ El Malecón usa el mismo interruptor `REAL` del Cocora: calidad media y alta, y 
 - **`client/js/world/maleconLawn.js`** dibuja el mapa una vez desde arriba para saber dónde hay césped a la vista, y `groundCover.js` siembra ahí pasto bajo, a 38 m del jugador. Guarda una rejilla de unos 16 MB de memoria.
 - **Costo** (RTX 3050, 1920×1080, Práctica, cuatro puntos): alta, de −0,3 a +2,3 ms por cuadro (lo peor, el bosque: 23,4 → 25,7); media, de +0,1 a +1,5 (20,3 → 21,8). En baja queda apagado. La medida varía cerca de 1 ms. Sin medir en un portátil con gráficos integrados.
 - Pruebas: `realMalecon`, `realMaterials`, `groundCover`. Capturas: `node tools/capture_look.mjs <carpeta> --mapas malecon_rio --suelo --looks cine-,cine`.
-- **Pendiente:** contenedores, Luna del Río, carrusel y vehículos conservan su aspecto; la silueta de los árboles lejanos sigue siendo de pocas caras. Faltan el Pueblo atómico y el Carguero.
+- **Pendiente:** contenedores, Luna del Río, carrusel y vehículos conservan su aspecto; la silueta de los árboles lejanos sigue siendo de pocas caras. El Pueblo atómico y el Carguero están en la sección 76.
+
+## 76. Materiales realistas en el Pueblo atómico y el Carguero
+
+Con esto, los cuatro mapas usan el interruptor `REAL`: calidad media y alta, y `?sinmateriales` lo apaga. No descarga nada nuevo ni cambia mallas, colisiones o el servidor.
+
+- **`client/js/world/realScenarios.js`** tiene un parche por clase de material, que funciona en Standard, Lambert y Toon.
+  - Pueblo: arena, patios secos con calvas, calle remendada, aceras, tablas descascaradas, tejas, madera gris, pintura con polvo y rocas en capas. Las lomas de afuera (`horizonLandscape.js`) tienen cárcavas y arena que trepa. En los patios crece pasto con volumen (`puebloLawnField`), no en caminos ni casas.
+  - Carguero: casco y mamparos de plancha soldada en vez de ladrillos, cubierta con óxido y charcos, torre y grúas con chorreaduras. El marco negro de los contenedores toma el color de su marca; el óxido va en las medidas del contenedor y cae con él.
+- **`realWater.js`** suma el mar abierto y la estela (`injectRealSea`, `injectRealWake`), que usa `seaPlane.js`.
+- **Costo** (RTX 3050, 1920×1080, Práctica, cuatro puntos por mapa): alta, de +0,3 a +1,6 ms por cuadro (lo peor, el Pueblo desde arriba: 16,7 → 18,3); media, de +0,2 a +1,2. En baja queda apagado. Sin medir en un portátil con gráficos integrados.
+- Pruebas: `realScenarios`, `realMaterials`. Capturas: `node tools/capture_look.mjs <carpeta> --mapas pueblo_atomico,carguero --suelo --looks cine-,cine`.
+- **Pendiente:** los contenedores HD de prueba (`?contenedores=hd`) conservan su aspecto.
 
 ## Qué incluir en el commit
 

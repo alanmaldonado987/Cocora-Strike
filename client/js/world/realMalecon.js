@@ -9,7 +9,7 @@ import { terrainPbrTextures } from './terrainPbr.js';
 import { leafPars } from './realLeaves.js';
 
 /** Capas de los arreglos del terreno (TERRAIN_PBR_LAYERS) y su color medio (lineal): dividiendo por él queda solo el detalle. */
-const LAYER = Object.freeze({
+export const LAYER = Object.freeze({
   sand: { id: 2, mean: [0.462, 0.343, 0.165] },
   riverbed: { id: 3, mean: [0.282, 0.272, 0.193] },
   rock: { id: 4, mean: [0.08, 0.092, 0.106] },
@@ -80,7 +80,7 @@ const WORLD_VERTEX = `
   #endif
   vRealAt = vec3((vRealAt.x + vRealAt.z) * 0.70710678, vRealAt.y, (vRealAt.z - vRealAt.x) * 0.70710678);`;
 
-const GROUND_PARS = `
+export const GROUND_PARS = `
 ${FAR_PARS}
 uniform sampler2DArray tPbrAlbedo;
 uniform sampler2DArray tPbrNormal;
@@ -99,7 +99,7 @@ float realLum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 `;
 
 const vec = (a) => `vec3(${a.map((n) => n.toFixed(4)).join(', ')})`;
-const layer = (l, scale) => `realLayer(rp * ${scale.toFixed(4)}, rdx * ${scale.toFixed(4)}, rdy * ${scale.toFixed(4)}, ${l.id}.0, ${vec(l.mean)}, tilt)`;
+export const layer = (l, scale) => `realLayer(rp * ${scale.toFixed(4)}, rdx * ${scale.toFixed(4)}, rdy * ${scale.toFixed(4)}, ${l.id}.0, ${vec(l.mean)}, tilt)`;
 
 /** Cuerpo de cada parche de suelo y muro. Entran `rp` (metros), `rdx`, `rdy`; cambian diffuseColor, tilt, realOrm. */
 const GROUND = {
@@ -183,7 +183,7 @@ const GROUND = {
 };
 
 /** Encadena un parche después de los que ya tenga el material (asfalto gastado, desvanecido del follaje…). */
-function chain(mat, key, patch) {
+export function chain(mat, key, patch) {
   const prev = mat.onBeforeCompile;
   const prevKey = mat.customProgramCacheKey.bind(mat);
   // customProgramCacheKey de three devuelve el texto de onBeforeCompile: se fija antes de cambiarlo

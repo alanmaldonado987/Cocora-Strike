@@ -19,6 +19,9 @@ const SUN_SHADOW_HALF = 56;
 // Trazadoras viajeras (effects.js): una bala dura en el aire hasta ~0,7 s, así que caben más a la vez
 const TRACER_POOL_SIZE = 128;
 
+/** Pared de la tormenta: entera hasta `nearM` metros de la cámara y, desde `farM`, con esa parte (`far`) de su opacidad. */
+export const STORM_WALL = Object.freeze({ nearM: 25, farM: 90, far: 0.28 });
+
 export const skyMethods = {
   initLightingInstancedCloudsAndPools() {
     this.scene.background = this.clearSkyColor.clone();
@@ -368,6 +371,16 @@ export const skyMethods = {
     // Transparente de doble cara: three lo dibujaba en dos pases (caras de atrás y de delante) a pantalla casi completa
     // cerca del borde de la zona; con color plano un pase basta (no cambia el programa)
     mat.forceSinglePass = true;
+    mat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vStormAt;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvStormAt = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vStormAt;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+diffuseColor.a *= mix(1.0, ${STORM_WALL.far.toFixed(2)}, smoothstep(${STORM_WALL.nearM.toFixed(1)}, ${STORM_WALL.farM.toFixed(1)}, distance(vStormAt, cameraPosition)));`);
+    };
+    mat.customProgramCacheKey = () => 'storm-wall-v1';
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.y = 110;
     mesh.visible = false;

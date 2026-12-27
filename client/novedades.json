@@ -1,5 +1,13 @@
 [
   {
+    "id": 11,
+    "fecha": "2026-12-27",
+    "titulo": "Tormenta más clara de lejos",
+    "cambios": [
+      "La pared morada de la tormenta ya no tiñe todo el paisaje: de lejos es tenue y, al acercarte al borde de la zona, se marca como siempre."
+    ]
+  },
+  {
     "id": 10,
     "fecha": "2026-12-26",
     "titulo": "Pueblo atómico y Carguero más reales",

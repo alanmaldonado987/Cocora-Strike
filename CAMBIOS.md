@@ -1821,6 +1821,10 @@ Con esto, los cuatro mapas usan el interruptor `REAL`: calidad media y alta, y `
 - Pruebas: `realScenarios`, `realMaterials`. Capturas: `node tools/capture_look.mjs <carpeta> --mapas pueblo_atomico,carguero --suelo --looks cine-,cine`.
 - **Pendiente:** los contenedores HD de prueba (`?contenedores=hd`) conservan su aspecto.
 
+## 77. Pared de la tormenta más tenue de lejos
+
+La pared morada de la zona tenía la misma opacidad en todas partes y teñía el paisaje entero. Ahora se ve entera hasta 25 m de la cámara y baja hasta el 28 % desde los 90 m (`STORM_WALL` en `client/js/world/sky.js`). Vale en todos los mapas y calidades. No cambian la zona, el daño ni el tinte de quien está dentro de la tormenta. Prueba: `paredTormenta`.
+
 ## Qué incluir en el commit
 
 - **Sí:** `client/`, `rust/`, `panel/`, `desktop/`, `shared/`, `test/`, `tools/`, `CAMBIOS.md`, `CLAUDE.md` y los `.md` de `docs/`. El juego necesita los `.glb` nuevos de `client/assets/` (el mapa pesa unos 21 MB).

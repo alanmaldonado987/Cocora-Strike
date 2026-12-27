@@ -583,16 +583,11 @@ export class DroneControl {
     }
   }
 
-  /** Recordatorio de los drones guardados o en el aire (abajo a la izquierda). */
+  /**
+   * Los drones guardados o en el aire se ven en la barra rápida (casillas J y K: ui/hud.js updateDroneSlot lee
+   * `items` y `active`); las fichas de abajo a la izquierda ya no se muestran.
+   */
   refreshChips() {
-    const parts = [];
-    for (const type of ['atlas', 'halcon']) {
-      const key = type === 'atlas' ? 'J' : 'K';
-      const name = DRONE_TYPES[type].name;
-      if (this.active[type]) parts.push(`<span class="live">${key} · ${name} en el aire</span>`);
-      else if (this.items[type]) parts.push(`<span>${key} · ${name} listo</span>`);
-    }
-    this.ui.chips.innerHTML = parts.join('');
-    this.ui.chips.classList.toggle('hidden', parts.length === 0);
+    this.ui.chips.classList.add('hidden');
   }
 }

@@ -16,7 +16,7 @@ import {
 import { addOrientedBox } from './orientedBox.js';
 import { ERA_STRUCTURE_MODELS, eraStructureSize, placeEraStructures } from './eraStructures.js';
 import { ERA_COLLISION_PROXY } from './eraCollisionProxy.data.js';
-import { placeDestructibleHouses } from './destructibleHouses.js';
+import { placeDestructibleHousesSteps } from './destructibleHouses.js';
 import { salentoTownRect } from './salentoTown.js';
 import { BRIDGE_CROSSINGS, BRIDGE_LAND_OVERLAP, BRIDGE_SECTIONS, bridgeForCrossing, bridgeSectionOfX } from './bridges.js';
 
@@ -333,7 +333,12 @@ export function* buildStructuresSteps(ctx) {
         let target = -Infinity;
         let nearRoot = false;
         for (let i = 0; i < roots.length; i += 3) {
-          const d = Math.hypot(wx - (tx + roots[i]), wz - (tz + roots[i + 1]));
+          // (una raíz a más de `reach` en x o en z está más lejos que eso: sin calcular la distancia, que es lo caro)
+          const dx = wx - (tx + roots[i]);
+          if (dx > reach || dx < -reach) continue;
+          const dz = wz - (tz + roots[i + 1]);
+          if (dz > reach || dz < -reach) continue;
+          const d = Math.hypot(dx, dz);
           if (d > reach) continue;
           if (d < 1.5) nearRoot = true;
           target = Math.max(target, treeY + roots[i + 2] + ROOT_BURY - d * ROOT_MOUND_SLOPE);
@@ -641,7 +646,9 @@ export function* buildStructuresSteps(ctx) {
   // Edificaciones de época (GLB del repo CocoraStrike) alrededor de los POIs, con colisión de caja
   const eraStructures = placeEraStructures(ctx);
   // Casas de Salento destructibles por fragmentos (destructibleHouses.js), con puerta y ventanas Meshy
-  const destructibleHouses = placeDestructibleHouses(ctx);
+  yield;
+  const destructibleHouses = yield* placeDestructibleHousesSteps(ctx);
+  yield;
 
   // Actualizar acantilados rocosos por pendiente tras todas las nivelaciones de terrazas y cuevas
   for (let gz = 0; gz < GRID_SIZE; gz++) {

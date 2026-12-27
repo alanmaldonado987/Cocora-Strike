@@ -757,7 +757,7 @@ export const LOOT_TYPES = {
   ammo: { id: 'ammo', label: 'Caja de Munición (+36)', color: '#84cc16', amount: 36, pickupRadius: 1.75, autoPickup: true },
   medkit: { id: 'medkit', label: 'Botiquín (+50 HP)', color: '#f43f5e', heal: 50, pickupRadius: 1.75, autoPickup: true },
   bandage: { id: 'bandage', label: 'Vendas Rápidas (+20 HP)', color: '#2dd4bf', heal: 20, pickupRadius: 1.7, autoPickup: true },
-  // Bebida (shared/drinks.js): cuál es va en `variant`; se lleva una y se toma con L
+  // Bebida (shared/drinks.js): cuál es va en `variant`; se lleva una de cada una; L toma la elegida y 6 elige
   drink: { id: 'drink', label: 'Bebida', color: '#f59e0b', pickupRadius: 1.7, autoPickup: true },
   // Chaleco antibalas: deja el blindaje al 100 % (cubre balas al cuerpo, no a la cabeza; ver shared/armor.js)
   armor: { id: 'armor', label: 'Blindaje (100 %)', color: '#9ca3af', pickupRadius: 1.8, autoPickup: true },
@@ -813,12 +813,17 @@ export const BOT_DIFFICULTIES = {
   }
 };
 
+/**
+ * Fases de la zona del Valle del Cocora: 6 minutos desde que todos aterrizan hasta que se cierra del todo
+ * (195 s detenida y 165 s cerrándose). Antes eran 3 min 17 s con 28 s para equiparse y se sentía apurada.
+ * El borde va a 1,8-2,5 m/s (hasta ~4,5 por el lado hacia el que se corre el centro): se le gana caminando.
+ */
 export const STORM_PHASES = [
-  { waitSec: 28, shrinkSec: 32, targetRadius: 245, dps: 1 },
-  { waitSec: 18, shrinkSec: 26, targetRadius: 160, dps: 2 },
-  { waitSec: 15, shrinkSec: 22, targetRadius: 92, dps: 5 },
-  { waitSec: 12, shrinkSec: 18, targetRadius: 38, dps: 8 },
-  { waitSec: 10, shrinkSec: 16, targetRadius: 0, dps: 10 }
+  { waitSec: 70, shrinkSec: 48, targetRadius: 245, dps: 1 },
+  { waitSec: 45, shrinkSec: 38, targetRadius: 160, dps: 2 },
+  { waitSec: 35, shrinkSec: 32, targetRadius: 92, dps: 5 },
+  { waitSec: 25, shrinkSec: 26, targetRadius: 38, dps: 8 },
+  { waitSec: 20, shrinkSec: 21, targetRadius: 0, dps: 10 }
 ];
 /**
  * Fases del Gran Malecón (malecon_rio): corredor de ~1,4 km a lo largo del río que arranca con un radio de ~890 m.
@@ -898,7 +903,10 @@ export const PLAYER_INPUT_BUTTONS = {
   PARACHUTE: 1 << 5,
   PRONE: 1 << 6,
   // Cubrirse / recostarse en la pared (shared/physics/cover.js): pulsar para entrar o salir
-  COVER: 1 << 7
+  COVER: 1 << 7,
+  // Acaba de disparar un arma de fuego (MOVEMENT_CONFIG.sprintFireHoldSec): mientras dura no esprinta, trota con el
+  // arma arriba. Lo pone el cliente en cada paso, así predice lo mismo que simula el servidor
+  FIRE_HOLD: 1 << 8
 };
 
 // ==================== FASE 2: CINEMÁTICA Y SENSACIÓN DE MOVIMIENTO (GAME FEEL) ====================
@@ -907,6 +915,7 @@ export const MOVEMENT_CONFIG = {
   // Velocidades objetivo base en suelo (m/s) — idénticas al balance original
   walkSpeed: 5.5,
   sprintSpeed: 8.2,
+  sprintFireHoldSec: 0.4,     // tras un disparo, tiempo sin esprintar (se sigue al trote con el arma apuntando)
   crouchSpeed: 3.4,
   proneSpeed: 1.15,           // arrastrándose cuerpo a tierra
   proneTransitionSec: 0.45,   // tirarse al suelo o levantarse: sin avanzar mientras dura

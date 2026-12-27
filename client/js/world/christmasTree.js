@@ -5,6 +5,8 @@
 
 /** Fase de cada color de luz (mismas del proyecto): titilan en ola. */
 const LIGHT_PHASES = [0, 1.3, 2.6, 3.9, 5.2];
+/** Emisión de la estrella de la cúspide (su material traía un dorado apagado, #b27b20 a 1,05). */
+const STAR_GLOW = Object.freeze({ color: '#ffd27a', intensity: 1.6 });
 /** Solo se anima cerca (m): de lejos no se nota y se ahorra el trabajo. */
 const ANIMATE_DIST = 420;
 
@@ -23,6 +25,12 @@ export const christmasTreeMethods = {
         lights.push({ mat: m, base: m.emissiveIntensity, phase: LIGHT_PHASES[(Number(light[1]) - 1) % LIGHT_PHASES.length] });
       }
       if (/^Estrella_(principal|cruzada)/.test(o.name)) {
+        // La estrella encendida: dorado claro, lo bastante para que el brillo del postproceso la tome
+        if (m?.emissive && !seen.has(m)) {
+          seen.add(m);
+          m.emissive.set(STAR_GLOW.color);
+          m.emissiveIntensity = STAR_GLOW.intensity;
+        }
         o.matrixAutoUpdate = true;
         stars.push({ mesh: o, base: o.rotation.y, dir: o.name.includes('cruzada') ? -1 : 1 });
       }

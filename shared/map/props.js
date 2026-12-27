@@ -5,6 +5,7 @@
 import { fitRockCollider, BOULDER_HULL, COBBLE_HULL } from './rockShape.js';
 import { natureTrunk, fallenLogBox } from './natureColliders.js';
 import { addOrientedBox } from './orientedBox.js';
+import { coffeePlotAt } from './coffeePlots.js';
 import {
   fbm2D,
   getRiverCenterWorldX,
@@ -17,6 +18,11 @@ import {
   WORLD_HALF,
   WORLD_SIZE
 } from '../config.js';
+
+/** Margen (m) alrededor de la parcela de café que también queda libre: el tronco de un árbol del borde no pisa el surco. */
+const PLOT_MARGIN = 1;
+/** Hasta dónde llegan los choques de un objeto desde el punto que reservó (m): el tronco caído mide 3,9 m. */
+const GHOST_REACH = 6;
 
 /**
  * Naturaleza orgánica (palmas, cafetos, arbustos, rocas), obstáculos tácticos de cobertura y fauna.
@@ -63,11 +69,11 @@ export function buildProps(ctx) {
     bridges,
     caserioEste,
     coffeeTerraceZones,
-    colliders,
+    colliders: mapColliders,
     craterInnerR,
     craterX,
     craterZ,
-    exclusion,
+    exclusion: mapExclusion,
     fincaOcaso,
     fincaPalma,
     getSlopeAt,
@@ -80,11 +86,36 @@ export function buildProps(ctx) {
     puestoSur,
     rng,
     salento,
-    stealthBushGrid,
+    stealthBushGrid: mapStealthBushGrid,
     trailSegments,
     wildlifeSpawns,
     seed
   } = ctx;
+
+  // Parcelas de café (coffeePlots.js): dentro no va nada más que las matas. Lo que el reparto pone ahí reserva su
+  // sitio igual que antes (así el resto del mapa queda donde estaba), pero ni choca ni se dibuja, y al final se
+  // borra su reserva para que las hileras sigan de largo. Cada sitio reserva primero y agrega sus choques después,
+  // así que basta con mirar la última reserva.
+  const inPlot = (x, z) => coffeePlotAt(x, z, PLOT_MARGIN) !== null;
+  /** @type {{ x: number, z: number, r: number }[]} */
+  const plotGhosts = [];
+  /** @type {{ x: number, z: number } | null} */
+  let ghost = null;
+  const exclusion = {
+    canPlace: (x, z, r) => mapExclusion.canPlace(x, z, r),
+    register(x, z, r) {
+      ghost = inPlot(x, z) ? { x, z } : null;
+      if (ghost) plotGhosts.push({ x, z, r });
+      mapExclusion.register(x, z, r);
+    }
+  };
+  const nearGhost = (x, z) => ghost !== null && Math.hypot(x - ghost.x, z - ghost.z) < GHOST_REACH;
+  const colliders = /** @type {typeof mapColliders} */ (/** @type {unknown} */ ({
+    addBox: (minX, maxX, minY, maxY, minZ, maxZ, ...rest) =>
+      nearGhost((minX + maxX) / 2, (minZ + maxZ) / 2) ? null : mapColliders.addBox(minX, maxX, minY, maxY, minZ, maxZ, ...rest),
+    addCylinder: (x, z, ...rest) => (nearGhost(x, z) ? null : mapColliders.addCylinder(x, z, ...rest))
+  }));
+  const stealthBushGrid = { register: (x, z, r) => { if (!inPlot(x, z)) mapStealthBushGrid.register(x, z, r); } };
 
   // ==================== 6. NATURALEZA 100% ORGÁNICA Y ALEATORIA (CERO PATRONES EN CUADRÍCULA) ====================
   const props = {
@@ -854,6 +885,21 @@ export function buildProps(ctx) {
     margin: 40, waterEdge: 5, minAboveWater: 1.0, maxSlope: 0.55, exclusionR: 1.8, registerR: 1.6,
     scaleMin: 0.8, scaleRange: 0.45, forbidTrail: true, key: 'plantains', trunkH: 3.2, tag: 'tree_trunk'
   });
+
+  // Fuera lo que quedó dentro de una parcela de café (las matas no: son el cultivo)
+  const coffee = new Set(props.coffeeBushes.map((c) => `${c.x},${c.z}`));
+  const gone = new Set();
+  for (const g of plotGhosts) {
+    const key = `${g.x},${g.z}`;
+    if (coffee.has(key)) continue;
+    gone.add(key);
+    mapExclusion.unregister(g.x, g.z, g.r);
+  }
+  if (gone.size) {
+    for (const key of Object.keys(props)) {
+      if (key !== 'coffeeBushes') props[key] = props[key].filter((o) => !gone.has(`${o.x},${o.z}`));
+    }
+  }
 
   return {
     props

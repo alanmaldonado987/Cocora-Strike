@@ -621,7 +621,15 @@ export const lootMethods = {
         const s = this.map.findSafeLootPlacement(item.x + Math.cos(a) * r, item.y, item.z + Math.sin(a) * r);
         if (hasLineOfSight(this.map, { x: item.x, y: item.y + 0.5, z: item.z }, { x: s.x, y: s.y + 0.3, z: s.z }, 0.2)) spot = s;
       }
-      spot ??= this.map.findSafeLootPlacement(item.x + Math.cos(a) * 0.6, item.y, item.z + Math.sin(a) * 0.6);
+      // Sin sitio a la vista hacia ese lado: se prueban los demás (un mueble o una pared al lado del regalo)
+      for (let j = 1; j < 8 && !spot; j++) {
+        const b = a + (j * Math.PI) / 4;
+        const s = this.map.findSafeLootPlacement(item.x + Math.cos(b) * 0.9, item.y, item.z + Math.sin(b) * 0.9);
+        if (hasLineOfSight(this.map, { x: item.x, y: item.y + 0.5, z: item.z }, { x: s.x, y: s.y + 0.3, z: s.z }, 0.2)) spot = s;
+      }
+      // Ninguno a la vista: junto al regalo y a su altura, que es donde alcanzó quien lo abrió. Antes caía a 0,6 m sin
+      // mirar, a veces dentro del mueble en que estaba el regalo, y no se podía recoger
+      spot ??= { x: item.x + Math.cos(a) * 0.25, y: item.y, z: item.z + Math.sin(a) * 0.25, onFlatStructure: Boolean(item.onFlatStructure) };
       const it = this.createLootItem(e.type, spot.x, spot.y, spot.z, spot.onFlatStructure, e.variant || null);
       if (e.sight) it.sight = e.sight;
       if (e.suppressor) it.suppressor = true;
@@ -889,8 +897,8 @@ export const lootMethods = {
       if ((p.shield || 0) >= SHIELD_MAX) return false;
       p.shield = SHIELD_MAX;
     } else if (item.type === DRINK_LOOT_TYPE) {
-      // Bebida: se lleva una (server/room/drinks.js)
-      if (!this.takeDrinkItem(p, item, manual)) return false;
+      // Bebida: una de cada una (server/room/drinks.js)
+      if (!this.takeDrinkItem(p, item)) return false;
     } else if (item.type === 'ammo') {
       p.reserveAmmo += LOOT_TYPES.ammo.amount;
     } else if (item.type === 'medkit') {
@@ -922,7 +930,7 @@ export const lootMethods = {
       shield: p.shield || 0,
       medkits: p.medkits,
       bandages: p.bandages,
-      drink: p.drink || '',
+      drinks: p.drinks || [],
       equipped: p.equipped,
       weapons: p.weapons,
       reserveAmmo: p.reserveAmmo,

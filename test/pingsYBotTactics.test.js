@@ -99,7 +99,9 @@ test('marcas: azul con una pulsación, roja con dos seguidas, la mira sobre la p
 test('marcas: el cliente las manda con la T (la rueda cambia el apuntado en 3.ª persona) y las dibuja en el minimapa', () => {
   const input = fs.readFileSync(new URL('../client/js/core/input.js', import.meta.url), 'utf8');
   assert.match(input, /code === 'KeyT'[\s\S]{0,40}onPingRequest/);
-  assert.doesNotMatch(input, /KeyL/);
+  // La L ya no marca: ahora toma la bebida (shared/drinks.js)
+  assert.doesNotMatch(input, /code === 'KeyL'[^\n]*onPingRequest/);
+  assert.match(input, /code === 'KeyL'[^\n]*tryDrink/);
   // Clic de la rueda: modo de apuntar en tercera persona, ya no marca
   assert.match(input, /button === 1\)[\s\S]{0,60}toggleTpAimMode/);
   const main = fs.readFileSync(new URL('../client/js/main.js', import.meta.url), 'utf8');

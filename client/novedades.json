@@ -1,5 +1,30 @@
 [
   {
+    "id": 6,
+    "fecha": "2026-12-26",
+    "titulo": "Zona más lenta, cultivos despejados y disparo al correr",
+    "cambios": [
+      "De noche las farolas del Valle del Cocora se ven encendidas, los vehículos llevan los faros prendidos y la estrella del árbol de Navidad brilla. En calidad media y alta esas luces sueltan un halo.",
+      "De noche algunas casas del valle tienen la luz prendida y dos ventanas abiertas: se ve el cuarto alumbrado desde afuera, y quien esté adentro queda a la vista. Si la casa recibe una explosión, se queda a oscuras.",
+      "Las partidas de noche ya son de noche de verdad: antes empezaban con el sol y el cielo del día.",
+      "En la finca blanca de zócalo azul, la ventana del costado que da al baño ya se puede cruzar de un salto: antes un muro la partía por la mitad.",
+      "Al abrir un regalo dentro de una casa, lo que suelta ya no cae dentro de un mueble: antes a veces quedaba una bebida o un arma que el juego ofrecía recoger y no se dejaba.",
+      "Mochila nueva en forma de rueda: pulsa I y salen ocho casillas alrededor (mano, secundaria, las dos principales, arrojadizas, curas, bebidas y drones). Apunta con el ratón hacia una o pulsa su número; si llevas varias cosas en esa casilla, cámbialas con la rueda del ratón. En el centro ves qué hace lo que apuntas: el daño del arma, cuánto cura el botiquín o qué efecto da la bebida. Clic, Enter o el mismo número otra vez para usarlo; I o Esc para cerrar.",
+      "Barra rápida nueva abajo: una casilla con icono para cada cosa que usas con una tecla (botiquín, venda, bebida y los dos drones). Lo que no llevas se ve apagado, así sabes qué te falta. La casilla 5 de las armas ahora dice qué arrojadiza tienes elegida, cuántas llevas y cuántas más de otros tipos.",
+      "Las sombras ya no parpadean dentro del avión ni al ir en un vehículo.",
+      "Con muchos jugadores juntos (el avión lleno, una caída en el mismo pueblo) el juego va más fluido: los más cercanos se ven con todo el detalle y los de atrás, algo más simples.",
+      "El recuadro de la bebida está siempre abajo, junto al botiquín y las vendas: dice «Bebida 0» hasta que recoges una. Las bebidas salen al abrir regalos.",
+      "Al pulsar JUGAR el mapa se arma más rápido y la pantalla de carga ya no se queda quieta por segundos. Al abrir el juego, la barra de carga también avanza sin trabarse.",
+      "Bebidas: ahora llevas una de cada una (agua de panela, chicha y lulada) y las recoges al pasar, sin soltar la que tenías. Con la tecla 6 eliges cuál sigue y con L te la tomas; el recuadro de abajo muestra la elegida y cuántas más llevas. Si ya llevas la del suelo, el aviso te lo dice.",
+      "En paracaídas el cuerpo ya no baja tieso: se mece colgado de la tela, las piernas van sueltas, da un tirón al abrirse y reacciona al virar y al frenar.",
+      "El juego ya no se queda congelado varios segundos al entrar a la sala después de abrirlo: esa pausa bajó de unos 5 segundos a cerca de 1 en los equipos con gráfica integrada.",
+      "En el Valle del Cocora la zona tarda 6 minutos en cerrarse del todo, casi el doble que antes: tienes 70 segundos para equiparte antes del primer cierre y el borde avanza más despacio.",
+      "Los cafetales del valle ya no tienen árboles, palmas, rocas ni muros en medio de las hileras: lo que queda cerca está al borde o en las esquinas.",
+      "Al disparar mientras corres, el personaje deja de esprintar un momento, sube el arma y sigue al trote sin detenerse. Si sueltas el gatillo con Shift apretado, vuelve a esprintar. Los puños, las armas blancas y las granadas no cortan la carrera.",
+      "Los disparos hechos corriendo ya dan donde está la cruz: antes, al moverte rápido, muchas balas bien apuntadas no hacían daño aunque el rival estuviera cerca."
+    ]
+  },
+  {
     "id": 5,
     "fecha": "2026-12-25",
     "titulo": "Personajes sin huecos",

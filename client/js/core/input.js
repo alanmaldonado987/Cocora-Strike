@@ -122,6 +122,7 @@ export const inputMethods = {
       if (code === 'Digit3') this.selectPrimarySlot(0);
       if (code === 'Digit4') this.selectPrimarySlot(1);
       if (code === 'Digit5') this.selectOrCycleThrowable();
+      if (code === 'Digit6' && !e.repeat) this.cycleDrink(); // elige cuál de las bebidas toma la L
 
       // Marcar lo que hay en la mira (shared/pings.js): T (dos veces seguidas, enemigo)
       if (code === 'KeyT' && !e.repeat) this.onPingRequest?.();

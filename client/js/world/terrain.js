@@ -24,7 +24,7 @@ import { getCocoraAndeanGrassPbr } from './cocoraVisuals.js';
 import { COFFEE_PLOT_GLSL, coffeePlotAt } from './coffeePlots.js';
 import { trailBranchAt } from './trailBranches.js';
 import { _occSphere, _tmpVecA } from './common.js';
-import { ensureBoundsTree } from './raycastAccel.js';
+import { ensureBoundsTree, boundsTreeWorkerAvailable, buildBoundsTreeInWorker } from './raycastAccel.js';
 
 // ==================== PRESUPUESTO DE RENDER (sin pérdida de calidad) ====================
 // Terreno y vegetación se dividen en bloques para que la cámara y la sombra solar solo
@@ -70,8 +70,9 @@ export const terrainMethods = {
   },
 
   /**
-   * Arma los árboles BVH de a poco, en ratos libres del navegador (~8 ms por tanda), en vez de ~0.6 s seguidos
-   * al cargar el mapa.
+   * Arma los árboles BVH sin parar el juego: en un hilo aparte (raycastAccel.buildBoundsTreeInWorker), una geometría
+   * tras otra. Una sola geometría grande no se puede partir y en el hilo principal eran tareas de ~1 s al entrar a la
+   * partida. Sin hilo (navegador sin Worker, o el trabajador no cargó), de a poco en ratos libres como antes.
    * @param {THREE.BufferGeometry[]} geometries
    */
   scheduleBoundsTrees(geometries) {
@@ -86,7 +87,30 @@ export const terrainMethods = {
       while (queue.length > 0 && performance.now() < until) ensureBoundsTree(queue.pop());
       if (queue.length > 0) idle(work);
     };
-    if (queue.length > 0) idle(work);
+    if (queue.length === 0) return;
+    if (!boundsTreeWorkerAvailable()) {
+      idle(work);
+      return;
+    }
+    // Cada geometría sigue en la cola hasta tener su árbol: flushBoundsTrees arma en el acto las que falten
+    const next = () => {
+      if (this.boundsTreeQueue !== queue || queue.length === 0) return;
+      const geometry = queue[queue.length - 1];
+      buildBoundsTreeInWorker(geometry).then((ok) => {
+        if (this.boundsTreeQueue !== queue) return;
+        if (!ok) {
+          if (!boundsTreeWorkerAvailable()) {
+            idle(work); // el hilo se cayó: lo que queda, en ratos libres
+            return;
+          }
+          ensureBoundsTree(geometry); // el hilo no sirve para esta (posiciones intercaladas): aquí mismo
+        }
+        const i = queue.lastIndexOf(geometry);
+        if (i >= 0) queue.splice(i, 1);
+        next();
+      });
+    };
+    next();
   },
 
   /** Arma ya todos los árboles pendientes (pruebas y herramientas de medición). */

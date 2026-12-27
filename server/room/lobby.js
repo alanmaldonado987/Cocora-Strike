@@ -23,7 +23,7 @@ import {
   attachPhysicsWorldSteps,
   disposePhysicsWorld
 } from '../../shared/mapData.js';
-import { BOT_NAMES } from './constants.js';
+import { BOT_NAMES, MAX_BOTS } from './constants.js';
 import { createBasculeControl } from '../../shared/map/maleconSouthLayout.js';
 import { S2C, quantize } from '../../shared/protocol.js';
 import { isAlly } from '../../shared/teamMode.js';
@@ -238,7 +238,7 @@ export const lobbyMethods = {
       this.botDifficulty = botDifficulty;
     }
     if (typeof botCount === 'number' && Number.isFinite(botCount)) {
-      this.desiredBotCount = Math.max(0, Math.min(8, Math.round(botCount)));
+      this.desiredBotCount = Math.max(0, Math.min(MAX_BOTS, Math.round(botCount)));
       this.syncLobbyBotsCount(this.desiredBotCount);
     }
     if (aircraftType && TRANSPORT_AIRCRAFT_TYPES.includes(aircraftType)) {
@@ -269,7 +269,7 @@ export const lobbyMethods = {
 
   syncLobbyBotsCount(targetBots) {
     if (this.phase !== GAME_PHASE.LOBBY) return;
-    const clamped = Math.max(0, Math.min(8, targetBots));
+    const clamped = Math.max(0, Math.min(MAX_BOTS, targetBots));
     const currentBots = Array.from(this.players.values()).filter((p) => p.isBot);
 
     if (currentBots.length < clamped) {
@@ -286,7 +286,7 @@ export const lobbyMethods = {
   /** Crea un bot en la sala (máximo 8; el modo Equipos puede pasar el tope para rellenar los bandos). */
   _spawnOneBot({ ignoreCap = false } = {}) {
     const currentBots = Array.from(this.players.values()).filter((p) => p.isBot);
-    if (currentBots.length >= 8 && !ignoreCap) return null;
+    if (currentBots.length >= MAX_BOTS && !ignoreCap) return null;
 
     const usedNames = new Set(Array.from(this.players.values()).map((p) => p.name));
     const available = BOT_NAMES.filter((n) => !usedNames.has(n));
@@ -626,7 +626,7 @@ export const lobbyMethods = {
       this.aircraftPreference = aircraftType;
     }
     if (typeof botCount === 'number' && Number.isFinite(botCount)) {
-      this.desiredBotCount = Math.max(0, Math.min(8, Math.round(botCount)));
+      this.desiredBotCount = Math.max(0, Math.min(MAX_BOTS, Math.round(botCount)));
       this.syncLobbyBotsCount(this.desiredBotCount);
     } else if (autoFillBots) {
       const targetBots = Math.max(1, this.desiredBotCount || 6);
@@ -717,7 +717,7 @@ export const lobbyMethods = {
     p.reserveAmmo = 24;
     p.medkits = 0;
     p.bandages = 1;
-    p.drink = '';
+    p.drinks = [];
     this.clearDrinkEffect(p, true);
     // Accesorios de cero en cada partida (antes los de la práctica seguían en el servidor y no en el cliente)
     p.attachments = {};

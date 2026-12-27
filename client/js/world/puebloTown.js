@@ -170,7 +170,7 @@ function addLampLights(group, world, map) {
   const lights = new THREE.Group();
   lights.name = 'postesEncendidos';
   const lamps = map.scenarioProps.filter((p) => p.kind === 'lamp');
-  const glow = new THREE.InstancedMesh(new THREE.SphereGeometry(0.24, 10, 6), new THREE.MeshBasicMaterial({ color: '#ffe2a0' }), lamps.length);
+  const glow = new THREE.InstancedMesh(new THREE.SphereGeometry(0.24, 10, 6), new THREE.MeshBasicMaterial({ color: '#fff0c4' }), lamps.length);
   const m = new THREE.Matrix4();
   lamps.forEach((p, i) => {
     const [x, y, z] = [p.x + Math.sin(p.yaw) * 1.45, PUEBLO_GROUND_Y + 5.02, p.z + Math.cos(p.yaw) * 1.45];

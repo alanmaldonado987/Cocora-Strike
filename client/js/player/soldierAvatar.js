@@ -31,6 +31,7 @@ import { TP_MEASURED_SUPPORT, SUPPORT_REACH, tpSupportOf, tpSupportTarget, tpSup
 import { driveKindFor, handGrips } from '../world/vehicleControls.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation.js';
+import { createChuteSwing, stepChuteSwing } from './chuteSwing.js';
 import { readRestPose, retargetClipsToBody, neutralPoseFor } from './clipRetarget.js';
 import { normalizeBodyForAnim, UNUSED_CLIPS } from './rigProfile.js';
 import { MELEE_HANDS } from '/shared/melee.js';
@@ -200,7 +201,7 @@ const _gripT = new THREE.Vector3();
 const _stockT = new THREE.Vector3();
 const _stockV = new THREE.Vector3();
 const _sway = { x: 0, y: 0, pitch: 0, yaw: 0 };
-const _carryIn = { cls: 'rifle', state: '', moveMode: '', speed: 0, ads: false, firing: false, reloading: false, sliding: false, oneShot: false, deployed: false, dead: false, seated: false, driving: false, swimming: false, airborne: false, busy: false, crouching: false, coverLow: false };
+const _carryIn = { cls: 'rifle', state: '', moveMode: '', speed: 0, ads: false, firing: false, justFired: false, reloading: false, sliding: false, oneShot: false, deployed: false, dead: false, seated: false, driving: false, swimming: false, airborne: false, busy: false, crouching: false, coverLow: false };
 /** Con la animación a saltos (lejos, animLod.js) sin balanceo ni retraso del arma: no se notan y ahorran trabajo. */
 const CARRY_DETAIL_MAX_STRIDE = 2;
 /** Puertas: corriendo a más de esto (m/s) se abren de un empujón; peso del gesto frente a la marcha y lo que dura el empujón. */
@@ -213,6 +214,8 @@ const RECOIL_PITCH = 0.05;
 const RECOIL_DECAY = 16;
 /** Pivote de vuelo (altura del vientre): el cuerpo gira a su alrededor para descenso controlado sin invertirse. */
 const FLIGHT_PIVOT_Y = 1.0;
+/** Del punto de giro de `flight` a los hombros (m): de ahí cuelga el cuerpo en el arnés del paracaídas. */
+const CHUTE_HARNESS_UP = 0.45;
 /**
  * Poses tácticas de manos respecto al cuello (dentro del alcance real de ~0.46 m del brazo para no estirar la malla):
  * - SKYDIVE_HAND: posición Boxman (codos flexionados ~90° a altura de hombros, antebrazos firmes hacia adelante).
@@ -1268,6 +1271,8 @@ export function createSoldierAvatar(
     airInputSide: 0,
     hasAirControl: false,
     aero: createAerodynamicFallState(),
+    // Vaivén del cuerpo colgado del paracaídas (chuteSwing.js): cada avatar se mece con su propio desfase
+    chuteSwing: createChuteSwing(Math.random() * Math.PI * 2),
     aeroInput: { state: PLAYER_STATE.GROUND, pitch: 0, vy: 0, moveFwd: 0, moveSide: 0, yawRate: 0 },
     clock: Math.random() * 10,
     reloadP: -1,
@@ -1285,9 +1290,12 @@ export function createSoldierAvatar(
     lookTorsoLean: 0, // inclinación hacia delante que ya puso la mirada en este fotograma (rad; tronco y cuello)
     lookHeadLean: 0,
     // Nivel de detalle de la animación (ver animLod.js): se actualiza cada animStride llamadas con el dt acumulado;
-    // animTick arranca desfasado para que los soldados lejanos no se actualicen todos en el mismo fotograma
+    // cada soldado tiene su turno (animSlot) para que los que van al mismo paso no se actualicen todos en el mismo fotograma,
+    // tampoco los que pasan a la vez de animarse siempre a hacerlo a saltos (una multitud: animLod.js)
     animStride: 1,
-    animTick: Math.floor(Math.random() * 8),
+    animSlot: Math.floor(Math.random() * 8),
+    animFrame: 0,
+    animTick: 0,
     animDt: 0,
     // Postura del arma (tpCarry.js): la mezclada, la que se pide, apuntando (jugador local), tiempo que sigue arriba tras
     // disparar, sacar el arma (s desde el cambio; -1 sin cambio), fase del paso, mirada con el retraso del peso del arma
@@ -1418,6 +1426,7 @@ export function createSoldierAvatar(
     ci.speed = st.horizSpeed;
     ci.ads = st.ads;
     ci.firing = st.fireHold > 0;
+    ci.justFired = st.fireHold > CARRY_FIRE_HOLD_S - MOVEMENT_CONFIG.sprintFireHoldSec;
     ci.reloading = st.reloadP >= 0;
     ci.sliding = st.choice.clip === SOLDIER_CLIPS.slide;
     ci.oneShot = Boolean(st.oneShot);
@@ -1653,13 +1662,23 @@ export function createSoldierAvatar(
     //     de rodilla lista para aterrizar y brazos levantados con naturalidad a los elevadores (sin estirar huesos).
     if (st.chuteBlend > 0.01) {
       const cb = st.state === PLAYER_STATE.PARACHUTING ? Math.max(0.75, st.chuteBlend) : st.chuteBlend;
+      // Vaivén de quien cuelga (chuteSwing.js): el tronco ya lo lleva `flight`; aquí las piernas sueltas, la cabeza y los mandos
+      const sw = st.chuteSwing;
+      // La cabeza no se mece tanto como el cuerpo (se endereza un poco) y mira hacia donde se vira
+      rotateBoneWorld(bones.get('Spine01'), _lateral, -sw.pitch * 0.25 * cb);
+      rotateBoneWorld(bones.get('Spine01'), _forward, -sw.roll * 0.3 * cb);
+      rotateBoneWorld(bones.get('neck'), _lateral, -sw.pitch * 0.2 * cb);
+      rotateBoneWorld(bones.get('neck'), _forward, -sw.roll * 0.25 * cb);
+      rotateBoneWorld(bones.get('neck'), _upVec, -sw.headTurn * 0.1 * cb);
+      rotateBoneWorld(bones.get('Head'), _upVec, -sw.headTurn * 0.14 * cb);
       if (chuteBike) applyBikePose(cb, dt);
       else {
         for (let i = 0; i < LEG_SIDES.length; i++) {
           const side = LEG_SIDES[i];
-          rotateBoneWorld(bones.get(side.upLeg), _lateral, -0.10 * cb);
-          rotateBoneWorld(bones.get(side.upLeg), _forward, -side.sign * 0.025 * cb);
-          rotateBoneWorld(bones.get(side.leg), _lateral, 0.24 * cb);
+          // Piernas sueltas: se atrasan respecto al tronco, cada una con su desfase, y la rodilla cede con el vaivén
+          rotateBoneWorld(bones.get(side.upLeg), _lateral, (-0.10 + sw.legPitch + side.sign * sw.legAlt) * cb);
+          rotateBoneWorld(bones.get(side.upLeg), _forward, (-side.sign * 0.025 + sw.legRoll) * cb);
+          rotateBoneWorld(bones.get(side.leg), _lateral, (0.24 + sw.knee - side.sign * sw.legAlt * 0.8) * cb);
           rotateBoneWorld(bones.get(side.foot), _lateral, 0.16 * cb);
         }
         if (chuteGrip) {
@@ -1674,7 +1693,13 @@ export function createSoldierAvatar(
             _target.set(_neckLocal.x + ONE_HAND_FREE.x - aero.asymArm * 0.06, _neckLocal.y + ONE_HAND_FREE.y, _neckLocal.z + ONE_HAND_FREE.z);
             solveTwoBoneIK(bones.get('LeftArm'), bones.get('LeftForeArm'), leftHand, flight.localToWorld(_target), cb);
           }
-        } else placeHandsRelativeToNeck(CHUTE_HAND, cb, 0, aero.asymArm * 0.35);
+        } else {
+          // Mandos: al virar baja la mano de ese lado; al frenar (S) bajan las dos
+          _handPose.x = CHUTE_HAND.x;
+          _handPose.y = CHUTE_HAND.y - sw.flare * 0.15;
+          _handPose.z = CHUTE_HAND.z + sw.flare * 0.03;
+          placeHandsRelativeToNeck(_handPose, cb, 0, aero.asymArm * 0.8);
+        }
       }
     }
     // 1d) Pies apoyados en escalones, rampas y laderas
@@ -2478,8 +2503,15 @@ export function createSoldierAvatar(
     st.yawLag = Math.max(-0.14, Math.min(0.14, st.yawLag));
 
     const ramp = st.rampBlend * (1 - airborne);
-    flight.rotation.x = aero.bodyPitch * airborne + ramp * 0.50;
-    flight.rotation.z = aero.bankRoll * airborne;
+    // Colgado del paracaídas el cuerpo se mece (chuteSwing.js): el vaivén entra y sale con el peso del paracaídas, y
+    // gira desde los hombros (el arnés), no desde la cintura: por eso `flight` también se corre un poco
+    const swing = stepChuteSwing(st.chuteSwing, { active: st.state === PLAYER_STATE.PARACHUTING, fwd: ai.moveFwd, steer: aero.asymArm }, dt);
+    const swingPitch = swing.pitch * aero.chuteWeight;
+    const swingRoll = swing.roll * aero.chuteWeight;
+    flight.rotation.x = aero.bodyPitch * airborne + ramp * 0.50 + swingPitch;
+    flight.rotation.z = aero.bankRoll * airborne + swingRoll;
+    flight.position.x = Math.sin(swingRoll) * CHUTE_HARNESS_UP;
+    flight.position.z = -Math.sin(swingPitch) * CHUTE_HARNESS_UP;
     // En paracaídas yaw=0 estricto; en caída libre acotado a ±8° para evitar acople Euler YXZ -> roll
     flight.rotation.y = st.state === PLAYER_STATE.SKYDIVING ? st.yawLag * aero.skydiveWeight : 0;
 
@@ -2495,8 +2527,9 @@ export function createSoldierAvatar(
         parachute.quaternion.copy(flight.quaternion);
         parachute.position.copy(chuteFromPivot).applyQuaternion(flight.quaternion).add(flight.position);
       } else {
-        parachute.rotation.z = -aero.bankRoll * 0.8;
-        parachute.rotation.x = Math.max(-0.14, Math.min(0.14, aero.bodyPitch * 0.5));
+        // (la tela acompaña un poco el vaivén del cuerpo: no queda clavada en el cielo)
+        parachute.rotation.z = -aero.bankRoll * 0.8 + swingRoll * 0.3;
+        parachute.rotation.x = Math.max(-0.14, Math.min(0.14, aero.bodyPitch * 0.5 + swingPitch * 0.3));
       }
     }
 
@@ -3156,7 +3189,9 @@ export function createSoldierAvatar(
       graph.apply(st.choice, st.walkDir, _locoMove);
 
       st.animDt += dt;
-      if (++st.animTick >= st.animStride) {
+      // Le toca en su turno; y como muy tarde a los animStride fotogramas del último (el paso puede cambiar entre medias)
+      st.animFrame = (st.animFrame + 1) % 5040;
+      if (++st.animTick >= st.animStride || (st.animFrame + st.animSlot) % st.animStride === 0) {
         const stepDt = st.animDt;
         st.animTick = 0;
         st.animDt = 0;

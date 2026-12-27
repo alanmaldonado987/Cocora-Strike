@@ -35,7 +35,7 @@ import {
 } from '/shared/mapData.js';
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
 import { HALCON_GUN } from '/shared/drones.js';
-import { drinkOf } from '/shared/drinks.js';
+import { drinkOf, carriedDrinks } from '/shared/drinks.js';
 import { setDrinkAura, clearDrinkAura, clearAllDrinkAuras } from './world/drinkAura.js';
 import { getWaterProfileAt } from '/shared/math.js';
 import { RESPAWN_DELAY_MS } from '/shared/resurgenceMode.js';
@@ -54,13 +54,14 @@ import { createPerfGuard, readStartGpuLevel, rememberGpuLevel, rememberMobileTie
 import { installCheapLighting } from './core/cheapLighting.js';
 import { setTextureLimits } from './core/textureBudget.js';
 import { installMatrixPolicy, skipMatrixWhileHidden } from './core/matrixPolicy.js';
-import { reliefSettings, PERF_RELIEF_MAX } from './core/perfRelief.js';
+import { reliefSettings, PERF_RELIEF_MAX, shadowRedrawDue } from './core/perfRelief.js';
 import { DETAIL_LEVELS, msaaSamplesFor } from './core/detailScaler.js';
 import { createFrameGovernor, gpuLeversFor, gpuLevelCount } from './core/frameGovernor.js';
 import { createFramePacer, createCappedClock } from './core/framePacer.js';
 import { SceneUpscaler, readScaleOverride } from './core/upscaler.js';
 import { applyNearPlane, nearPlaneFor } from './core/nearPlane.js';
 import { createPostFx, postFxConfig } from './core/postFx.js';
+import { yieldForPaint } from './core/yieldToMain.js';
 import { createFrameLoop, MAX_SIM_FRAME_DT } from './core/loop.js';
 import { NetworkManager } from './net/network.js';
 import { reviveTargetIdOf, syncReviveTarget } from './player/reviveTarget.js';
@@ -91,6 +92,8 @@ import { createDevConsole } from './ui/devConsole.js';
 import { createEmoteWheel } from './ui/emoteWheel.js';
 import { updateJavelinHud } from './ui/javelinHud.js';
 import { createCratePanel } from './ui/cratePanel.js';
+import { createBackpackPanel } from './ui/backpackPanel.js';
+import { buildWheel, wheelFootnote } from './ui/backpackModel.js';
 import { createAirdropFx } from './world/airdrops.js';
 import { createVehicleView } from './world/vehicles.js';
 import { createVehicleProxies } from './world/vehicleProxies.js';
@@ -219,7 +222,14 @@ const scaleOverride = readScaleOverride();
 /** Preset con la resolución interna acotada a su presupuesto de píxeles para el tamaño actual de la ventana. */
 const fitToScreen = (q) => budgetedPreset(q, window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
 const upscaler = renderer.isWebGLRenderer
-  ? new SceneUpscaler(renderer, { scale: scaleOverride ?? fitToScreen(quality).renderScaleMax, samples: quality.msaaSamples, filter: quality.upscaleFilter })
+  ? new SceneUpscaler(renderer, {
+      scale: scaleOverride ?? fitToScreen(quality).renderScaleMax,
+      samples: quality.msaaSamples,
+      filter: quality.upscaleFilter,
+      // La escala puede bajar de 1 en plena partida (gobernador): si la escena pasara entonces del lienzo a la textura,
+      // cada programa pediría su otra variante y la GPU las compilaría de golpe (congelado de varios segundos)
+      alwaysTarget: scaleOverride === null && fitToScreen(quality).renderScaleMin < 0.999
+    })
   : null;
 // Postproceso de pmndrs (core/postFx.js: nitidez, brillo, color y viñeta) en calidad media y alta según Ajustes; al
 // cambiar la combinación se crea un compositor nuevo (los efectos de un EffectPass se compilan juntos)
@@ -238,7 +248,7 @@ function applyPostFx() {
   upscaler?.setPostFx(null);
   postFx?.dispose();
   postFx = cfg ? createPostFx(renderer, cfg) : null;
-  upscaler?.setPostFx(postFxBypassed ? null : postFx);
+  upscaler?.setPostFx(postFxBypassed ? null : postFx, Boolean(postFx));
 }
 applyPostFx();
 onSettingsChange(applyPostFx);
@@ -308,7 +318,15 @@ await Promise.all(preloadJobs);
 releaseSharedCocoraModelBytes();
 bootMark('recursos');
 loadingUi.set(56, 'Preparando el mundo…');
-const world = new VoxelWorld(scene);
+// Desde aquí el arranque iba en una sola tarea hasta el final del archivo (2,4 s sin pintar en una gráfica integrada:
+// la barra de carga quieta y el aviso de «congelado»). Se cede el hilo entre sus partes grandes; aún no hay red ni
+// bucle de juego, así que nada más corre en esos huecos
+await yieldForPaint();
+const world = new VoxelWorld(scene, { deferAircraft: true });
+boot.mundo = world.initTimings; // ms de cada parte de crear el mundo
+await yieldForPaint();
+world.initAircraft();
+await yieldForPaint();
 world.applyQualityPreset(quality);
 world.applyPointLightBudget(quality.pointLights ?? 6);
 world.groundCover.setCoverage(Boolean(quality.foliageCoverage)); // antes de compilar nada; no se toca en caliente
@@ -328,6 +346,7 @@ let currentMap = debugCenital72
 /** Semilla y mapa de la próxima partida que anuncia la sala (LOBBY_STATE): el anfitrión los arma al pulsar JUGAR. */
 let lobbyNextMap = { seed: initialMapCfg.seed, mapId: initialMapCfg.mapId };
 bootMark('mundo');
+await yieldForPaint();
 // Pies de los soldados sobre el suelo real (escaleras, puentes, laderas); lee siempre el mapa vigente
 setSoldierGroundSampler((x, z, refY) => currentMap?.getGroundHeightAt?.(x, z, refY) ?? NaN);
 
@@ -357,8 +376,8 @@ const gpuWarmUp = createGpuWarmUp({
   localPlayer,
   world,
   // Con el reescalado la escena se dibuja en una textura (otra variante de cada shader que en el canvas)
-  getSceneTarget: () => (upscaler && upscaler.scale < 0.999 ? upscaler.target : null),
-  extraScenes: () => (upscaler ? [{ scene: upscaler.quadScene, camera: upscaler.quadCamera }] : []),
+  getSceneTarget: () => upscaler?.sceneTarget() ?? null,
+  extraScenes: () => (upscaler ? [{ scene: upscaler.quadScene, camera: upscaler.quadCamera }, ...(postFx?.warmScenes() ?? [])] : []),
   warmGroups: () => warmGroupList
 });
 
@@ -588,7 +607,7 @@ const _prerenderViewport = new THREE.Vector4();
  * Solo con ?previsualizar (experimento: sin beneficio claro medido).
  */
 function prerenderView() {
-  const target = upscaler && upscaler.scale < 0.999 ? upscaler.target : null;
+  const target = upscaler?.sceneTarget() ?? null;
   if (!target || !renderer.isWebGLRenderer) return;
   const prev = renderer.getRenderTarget();
   renderer.getViewport(_prerenderViewport);
@@ -1174,6 +1193,9 @@ const showcase = createShowcase({ scene, getMap: () => (testFieldMatch ? current
 /** Al entrar o salir del campo de pruebas: vitrinas puestas o quitadas, entorno como en el juego. */
 function syncTestFieldScene() {
   testEnvironment.reset();
+  // reset() deja el cielo y las luces como al abrir el juego (de día) y borra la intensidad base: sin esto, una partida
+  // de noche empezaba con el sol y el cielo del día
+  world.applyTimeOfDay(world.timeOfDay || 'day');
   showcase.rebuild();
   if (!testFieldMatch) testFieldPanel?.close();
 }
@@ -1602,7 +1624,8 @@ const net = new NetworkManager(scene, {
     gunFx.clear();
     localPlayer.medkits = me ? me.medkits : 0;
     localPlayer.bandages = me ? me.bandages : 1;
-    localPlayer.drink = typeof me?.drink === 'string' ? me.drink : '';
+    localPlayer.drinks = carriedDrinks(me?.drinks);
+    localPlayer.drinkSel = '';
     localPlayer.drinkEffect = '';
     localPlayer.drinkEffectEnd = 0;
     clearAllDrinkAuras();
@@ -1768,7 +1791,7 @@ const net = new NetworkManager(scene, {
       localPlayer.kills = me.kills;
       localPlayer.medkits = me.medkits;
       localPlayer.bandages = me.bandages ?? localPlayer.bandages;
-      if (typeof me.drink === 'string') localPlayer.drink = me.drink;
+      if (Array.isArray(me.drinks)) localPlayer.drinks = carriedDrinks(me.drinks);
       localPlayer.reserveAmmo = me.reserveAmmo;
       // Aliento autoritativo del servidor; sonido de burbujas mientras se ahoga
       if (typeof me.breath === 'number') {
@@ -2758,7 +2781,7 @@ function applyLootedInventory(data) {
   if (data.shield !== undefined) localPlayer.shield = data.shield;
   localPlayer.medkits = data.medkits;
   localPlayer.bandages = data.bandages ?? localPlayer.bandages;
-  if (typeof data.drink === 'string') localPlayer.drink = data.drink;
+  if (Array.isArray(data.drinks)) localPlayer.drinks = carriedDrinks(data.drinks);
   localPlayer.equipped = data.equipped;
   localPlayer.weapons = data.weapons;
   localPlayer.reserveAmmo = data.reserveAmmo;
@@ -2774,6 +2797,51 @@ const cratePanel = createCratePanel({
   onClose: () => {
     if (inGameView() && localPlayer.alive && !gameMenu.isOpen() && !isMobileMode()) renderer.domElement.requestPointerLock?.();
   }
+});
+
+// Mochila (ui/backpackPanel.js): rueda de ocho sectores con lo que se usa. Tecla I (reasignable) o tocar la barra rápida.
+// Suelta el ratón mientras está abierta; al cerrarla se vuelve a capturar para seguir jugando
+const backpackPanel = createBackpackPanel({
+  getSectors: () => buildWheel(localPlayer, droneControl),
+  getFootnote: () => wheelFootnote(localPlayer),
+  keyLabel: () => keyHint('backpack'),
+  // La rueda ya se cerró cuando llega aquí: lo elegido se hace con el juego de vuelta
+  onAction({ type, id }) {
+    if (type === 'weapon') localPlayer.trySwitchWeapon(id);
+    else if (type === 'throwable') {
+      localPlayer.setWeaponSkins({ ...localPlayer.weaponSkins, throwable: id });
+      net.selectThrowable(id);
+      localPlayer.trySwitchWeapon('throwable');
+    } else if (type === 'drink') {
+      localPlayer.drinkSel = id;
+      localPlayer.onDrinkSelected?.(id);
+    } else if (type === 'heal') localPlayer.tryRequestHeal(id);
+    else if (type === 'drone') net.droneUse(id);
+  },
+  onOpen() {
+    scoreboard.hide();
+    if (document.pointerLockElement) document.exitPointerLock?.();
+  },
+  onClose() {
+    if (inGameView() && localPlayer.alive && !gameMenu.isOpen() && !settingsMenu.isOpen() && !cratePanel.isOpen() && !isMobileMode()) {
+      requestRawPointerLock(renderer.domElement);
+    }
+  }
+});
+/** ¿Se puede abrir la mochila ahora? En partida, vivo y sin otro menú encima. */
+const canOpenBackpack = () =>
+  inGameView() && localPlayer.alive && !settingsMenu.isOpen() && !gameMenu.isOpen() && !practiceArsenal.isOpen() && !testFieldPanel.isOpen() &&
+  !cratePanel.isOpen() && !devConsole.isOpen() && !droneControl?.isControlling?.();
+window.addEventListener('keydown', (e) => {
+  if (e.repeat || mapKey(e.code) !== 'KeyI' || e.ctrlKey || e.metaKey || settingsMenu.isCapturing()) return;
+  const el = document.activeElement;
+  if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT')) return;
+  if (backpackPanel.isOpen()) backpackPanel.close();
+  else if (canOpenBackpack()) backpackPanel.open();
+});
+// En pantalla táctil (o con el ratón suelto) tocar la barra rápida abre la mochila
+document.querySelector('.consumables-row')?.addEventListener('click', () => {
+  if (!backpackPanel.isOpen() && canOpenBackpack()) backpackPanel.open();
 });
 
 const practiceArsenal = createPracticeArsenal({
@@ -2999,7 +3067,7 @@ window.addEventListener('blur', () => scoreboard.hide());
 document.addEventListener('pointerlockchange', () => {
   // Clic en el juego con la consola abierta: vuelve el ratón, la consola se cierra (si no, las teclas irían al jugador)
   if (document.pointerLockElement && devConsole.isOpen()) devConsole.close();
-  if (!document.pointerLockElement && inGameView() && !settingsMenu.isOpen() && !cratePanel.isOpen() && !devConsole.isOpen() && !testFieldPanel.isOpen()) gameMenu.open();
+  if (!document.pointerLockElement && inGameView() && !settingsMenu.isOpen() && !cratePanel.isOpen() && !backpackPanel.isOpen() && !devConsole.isOpen() && !testFieldPanel.isOpen()) gameMenu.open();
 });
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'Escape' || document.pointerLockElement || settingsMenu.isOpen() || !inGameView()) return;
@@ -3039,6 +3107,8 @@ document.addEventListener('pointerlockchange', () => {
 });
 // Caja militar abierta: se cierra al alejarse, al morir o si la caja desapareció
 setInterval(() => {
+  // La mochila se cierra al morir, al caer abatido o al salir de la partida
+  if (backpackPanel.isOpen() && (!localPlayer.alive || localPlayer.downed || !inGameView())) backpackPanel.close();
   if (!cratePanel.isOpen()) return;
   const item = world.lootItemsData.get(cratePanel.openId());
   const far = !item || Math.hypot(item.x - localPlayer.x, item.z - localPlayer.z) > 3.6 || Math.abs(item.y - localPlayer.y) > 2.2;
@@ -3210,7 +3280,11 @@ localPlayer.getSpectateTargets = () => {
   return out;
 };
 localPlayer.onHealRequest = (itemType) => net.requestHeal(itemType);
-localPlayer.onDrinkRequest = () => net.requestDrink();
+localPlayer.onDrinkRequest = (id) => net.requestDrink(id);
+localPlayer.onDrinkSelected = (id) => {
+  const drink = drinkOf(id);
+  if (drink) hud.showToast(`Bebida elegida: ${drink.label} (${drink.hint})`, 'cup-soda');
+};
 localPlayer.onGrenadePin = () => audio.playGrenadePin(localPlayer.weaponSkins?.throwable);
 localPlayer.onCancelHealRequest = () => net.cancelHeal();
 localPlayer.onHealCancelledLocal = () => hud.showToast('Curación cancelada', 'circle-x');
@@ -3439,7 +3513,7 @@ const touchControls = isMobileMode()
       world,
       droneControl,
       isBlocked: () =>
-        !inGameView() || settingsMenu.isOpen() || gameMenu.isOpen() || cratePanel.isOpen() || practiceArsenal.isOpen() || testFieldPanel.isOpen(),
+        !inGameView() || settingsMenu.isOpen() || gameMenu.isOpen() || cratePanel.isOpen() || backpackPanel.isOpen() || practiceArsenal.isOpen() || testFieldPanel.isOpen(),
       openPause: () => gameMenu.open(),
       openEmotes: () =>
         emoteWheel.openPicker((id) => {
@@ -3865,6 +3939,9 @@ let governor = makeGovernor(quality);
 let lastFrameAt = null;
 let shadowEvery = Math.max(1, quality.shadowEvery || 1);
 let shadowFrame = 0;
+/** Metros que avanzó la cámara dentro del avión o de un vehículo desde el último mapa de sombras, y dónde estaba. */
+let shadowCarried = 0;
+const shadowCamAt = [NaN, 0, 0];
 renderer.shadowMap.autoUpdate = shadowEvery <= 1;
 // Tope de FPS elegido en Ajustes (0 = sin tope) y tiempo acumulado de los fotogramas de requestAnimationFrame saltados
 let fpsCapMs = 0;
@@ -3908,7 +3985,7 @@ function applyGovernorLevels() {
   const bypass = Boolean(postFx) && detail <= DETAIL_LEVELS[DETAIL_LEVELS.length - 1];
   if (bypass !== postFxBypassed) {
     postFxBypassed = bypass;
-    upscaler?.setPostFx(bypass ? null : postFx);
+    upscaler?.setPostFx(bypass ? null : postFx, Boolean(postFx));
   }
   const cpu = governor ? governor.level.cpu : 0;
   if (cpu !== perfReliefLevel) applyPerfRelief(cpu);
@@ -4144,7 +4221,17 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
   // Mapa de sombras a ritmo del preset (ver QUALITY_PRESETS.shadowEvery)
   if (renderer.shadowMap.enabled && shadowEvery > 1) {
     shadowFrame = (shadowFrame + 1) % shadowEvery;
-    renderer.shadowMap.needsUpdate = shadowFrame === 0;
+    // Dentro del avión o de un vehículo no se espera el ciclo entero: su sombra se quedaría atrás (perfRelief.js)
+    const ce = camera.matrixWorld.elements;
+    const carried = localPlayer.state === PLAYER_STATE.PLANE || localPlayer.state === PLAYER_STATE.VEHICLE;
+    if (carried && !Number.isNaN(shadowCamAt[0])) shadowCarried += Math.hypot(ce[12] - shadowCamAt[0], ce[13] - shadowCamAt[1], ce[14] - shadowCamAt[2]);
+    else if (!carried) shadowCarried = 0;
+    shadowCamAt[0] = ce[12];
+    shadowCamAt[1] = ce[13];
+    shadowCamAt[2] = ce[14];
+    const due = shadowRedrawDue(shadowFrame, shadowCarried);
+    if (due) shadowCarried = 0;
+    renderer.shadowMap.needsUpdate = due;
   }
   if (!gpuReady) return; // shaders aún compilando en paralelo: no dibujar todavía
   if (!draw && !gpuWarmUp.isPending()) return;

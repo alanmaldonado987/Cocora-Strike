@@ -86,6 +86,15 @@ export class SpatialExclusionGrid {
     }
     arr.push({ x, z, r: radius });
   }
+
+  /** Quita una reserva hecha con los mismos valores (un objeto que al final no se colocó). */
+  unregister(x, z, radius) {
+    const cs = this.cellSize;
+    const arr = radius > LARGE_RADIUS ? this.large : this.buckets.get(this._key(Math.floor(x / cs), Math.floor(z / cs)));
+    const i = arr ? arr.findIndex((o) => o.x === x && o.z === z && o.r === radius) : -1;
+    if (i >= 0) arr.splice(i, 1);
+    return i >= 0;
+  }
 }
 
 /**

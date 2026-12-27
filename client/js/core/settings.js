@@ -26,6 +26,7 @@ export const KEY_ACTIONS = Object.freeze([
   { id: 'medkit', code: 'KeyH', label: 'Botiquín' },
   { id: 'bandage', code: 'KeyQ', label: 'Venda' },
   { id: 'drink', code: 'KeyL', label: 'Tomar la bebida' },
+  { id: 'backpack', code: 'KeyI', label: 'Mochila (todo lo que llevas)' },
   { id: 'grenade', code: 'KeyG', label: 'Granada' },
   { id: 'parachute', code: 'KeyF', label: 'Paracaídas' },
   { id: 'camera', code: 'KeyV', label: 'Cámara 1ra / 3ra' },

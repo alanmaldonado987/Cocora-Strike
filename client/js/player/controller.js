@@ -26,6 +26,7 @@ import {
   DEPLOY_CONFIG
 } from '/shared/mapData.js';
 import { createWeaponInventory } from '/shared/weapons.js';
+import { drinkToTake, nextDrink } from '/shared/drinks.js';
 import { classifyFootstepSurface } from '/shared/footstepSurface.js';
 import { capturePredictionCarry } from '/shared/physics/reconcile.js';
 import { getSettings } from '../core/settings.js';
@@ -318,12 +319,18 @@ export class LocalPlayerController {
 
     this.onJumpRequest = null;
     this.onShootRequest = null;
+    /** Hasta cuándo (performance.now) no se esprinta por haber disparado (MOVEMENT_CONFIG.sprintFireHoldSec; weapons.js). */
+    this.sprintFireUntil = 0;
     this.onReloadRequest = null;
     this.onSwitchWeaponRequest = null;
     this.onHealRequest = null;
     this.onDrinkRequest = null;
-    // Bebida que lleva ('' = ninguna), la que le hace efecto y cuándo se acaba (performance.now(); shared/drinks.js)
-    this.drink = '';
+    // Bebidas que lleva (una de cada una), la elegida para tomar (tecla 6), la que le hace efecto y cuándo se acaba
+    // (performance.now(); shared/drinks.js)
+    /** @type {string[]} */
+    this.drinks = [];
+    this.drinkSel = '';
+    this.onDrinkSelected = null;
     this.drinkEffect = '';
     this.drinkEffectEnd = 0;
     this.onCancelHealRequest = null;
@@ -390,10 +397,25 @@ export class LocalPlayerController {
     this.onHealRequest?.(preferredType);
   }
 
-  /** Toma la bebida que lleva (shared/drinks.js): el servidor decide; aquí solo se pide. */
+  /** La bebida que tomaría ahora: la elegida si aún la lleva; si no, la primera ('' sin ninguna). */
+  selectedDrink() {
+    return drinkToTake(this.drinks, this.drinkSel);
+  }
+
+  /** Toma la bebida elegida (shared/drinks.js): el servidor decide; aquí solo se pide. */
   tryDrink() {
-    if (!this.alive || this.downed || this.state !== PLAYER_STATE.GROUND || !this.drink) return;
-    this.onDrinkRequest?.();
+    const id = this.selectedDrink();
+    if (!this.alive || this.downed || this.state !== PLAYER_STATE.GROUND || !id) return;
+    this.onDrinkRequest?.(id);
+  }
+
+  /** Elige la bebida siguiente de las que lleva (tecla 6). Solo cambia cuál toma la L: el servidor no se entera. */
+  cycleDrink() {
+    const next = nextDrink(this.drinks, this.selectedDrink());
+    if (!next || next === this.selectedDrink()) return;
+    this.drinkSel = next;
+    this.audio?.playSelect?.();
+    this.onDrinkSelected?.(next);
   }
 
   beginClientHeal(itemType = 'medkit', durationMs = healDurationMs(itemType)) {
@@ -557,7 +579,8 @@ export class LocalPlayerController {
       Boolean(this.keys['ShiftLeft'] || this.keys['ShiftRight']) &&
       !this.aimingZoom &&
       !this.reloading &&
-      !this.isSliding;
+      !this.isSliding &&
+      performance.now() >= this.sprintFireUntil; // disparando se trota con el arma arriba
 
     if (sprinting && this.isProne) sprinting = false; // la simulación decide si se levanta (playerController.js)
     if (sprinting && this.isCrouching) {
@@ -656,6 +679,7 @@ export class LocalPlayerController {
           if (this.keys['KeyZ']) buttons |= PLAYER_INPUT_BUTTONS.PRONE;
           if (this.keys['ControlLeft'] || this.keys['ControlRight']) buttons |= PLAYER_INPUT_BUTTONS.SLIDE | PLAYER_INPUT_BUTTONS.CROUCH;
           if (this.aimingZoom) buttons |= PLAYER_INPUT_BUTTONS.ADS;
+          if (performance.now() < this.sprintFireUntil) buttons |= PLAYER_INPUT_BUTTONS.FIRE_HOLD;
 
           // Valores redondeados al crear el paso: el cliente predice con exactamente lo que recibe el servidor
           // y el JSON de subida no arrastra 17 decimales por campo (presupuesto de red)

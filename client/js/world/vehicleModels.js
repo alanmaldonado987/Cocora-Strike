@@ -93,8 +93,29 @@ function mat(key, color, opts = {}) {
     }
     markShared(m);
     _mats.set(key, m);
+    if (key === 'light') applyNightLights(m);
   }
   return _mats.get(key);
+}
+
+/** Faros (material `light`, uno para todos los vehículos): de día apenas claros; de noche encendidos, para que el brillo los tome. */
+const LIGHTS_DAY = Object.freeze({ color: '#5a5440', intensity: 1 });
+const LIGHTS_NIGHT = Object.freeze({ color: '#ffe9b8', intensity: 1.3 });
+let _nightLights = false;
+function applyNightLights(m) {
+  const cfg = _nightLights ? LIGHTS_NIGHT : LIGHTS_DAY;
+  if (!m?.emissive) return;
+  m.emissive.set(cfg.color);
+  m.emissiveIntensity = cfg.intensity;
+}
+
+/**
+ * Enciende o apaga los faros de los vehículos hechos por código (lo llama applyTimeOfDay).
+ * @param {boolean} isNight
+ */
+export function setVehicleNightLights(isNight) {
+  _nightLights = Boolean(isNight);
+  applyNightLights(_mats.get('light'));
 }
 
 /** Caja con su centro en (x, y, z). */
@@ -284,7 +305,7 @@ function buildHummer() {
   const olive = mat('olive', '#5a6236');
   const dark = mat('dark', '#2a2c28');
   const glass = mat('glass', '#3b4f5c', { roughness: 0.15, metalness: 0.4, opacity: 0.32 });
-  const light = mat('light', '#efe6c4', { emissive: new THREE.Color('#5a5440') });
+  const light = mat('light', '#efe6c4', { emissive: new THREE.Color(LIGHTS_DAY.color) });
   // Chasis y bajos; bajo el capó, el bloque del motor (la cabina queda hueca: piso a 0,84 m)
   box(root, 1.98, 0.3, 4.3, 0, 0.69, 0, olive);
   box(root, 1.6, 0.18, 3.6, 0, 0.46, 0, dark);

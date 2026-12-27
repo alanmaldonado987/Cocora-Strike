@@ -21,6 +21,10 @@ let _inScenePass = false;
 /** Posando: los recorridos hacia abajo se quedan en los huesos del cuerpo (lo demás se calcula al leerlo). */
 let _posing = false;
 let _version = 0;
+/** Posando: los padres del soldado (el avión, el vehículo) ya se pusieron al día en esta pose; no cambian a mitad de ella. */
+let _parentsFresh = false;
+/** `parentVersion` de un nodo cuyo padre no lleva versión (la bodega del avión, un vehículo): se compara su matriz. */
+const FOREIGN_PARENT = -2;
 const _inv = new THREE.Matrix4();
 const _move = new THREE.Matrix4();
 
@@ -60,8 +64,25 @@ function refresh(o) {
     changed = true;
   }
   const parent = o.parent;
-  // Sin padre o en la escena (que no se mueve) no hay nada que seguir; dentro de un avión o un vehículo, siempre de nuevo
-  const pv = !parent || parent.isScene ? 0 : parent.rigNode ? parent.rigNode.version : NaN;
+  // Sin padre o en la escena (que no se mueve) no hay nada que seguir. Dentro de un avión o un vehículo el padre no lleva
+  // versión: se mira si su matriz es otra. Antes se recalculaba siempre, y con él todos sus huesos en cada pregunta del IK
+  // (1 400 multiplicaciones por soldado sentado en la bodega en vez de 170)
+  let pv = 0;
+  if (parent && !parent.isScene) {
+    if (parent.rigNode) pv = parent.rigNode.version;
+    else {
+      pv = FOREIGN_PARENT;
+      const e = parent.matrixWorld.elements;
+      const at = (c.parentAt ??= new Float64Array(16).fill(NaN));
+      for (let i = 0; i < 16; i++) {
+        if (at[i] !== e[i]) {
+          at.set(e);
+          changed = true;
+          break;
+        }
+      }
+    }
+  }
   if (changed || c.parentVersion !== pv || o.matrixWorldNeedsUpdate) {
     if (parent) o.matrixWorld.multiplyMatrices(parent.matrixWorld, o.matrix);
     else o.matrixWorld.copy(o.matrix);
@@ -98,7 +119,10 @@ function updateBones() {
 function refreshUp(o) {
   const parent = o.parent;
   if (parent?.rigNode) refreshUp(parent);
-  else if (parent && !parent.isScene) parent.updateWorldMatrix(true, false);
+  else if (parent && !parent.isScene && !(_posing && _parentsFresh)) {
+    parent.updateWorldMatrix(true, false);
+    _parentsFresh = _posing;
+  }
   refresh(o);
 }
 /** Huesos del cuerpo de aquí abajo, sin entrar en las manos (dedos y lo que sostienen). */
@@ -276,10 +300,12 @@ export function attachAvatarMatrices(root, rig, arsenal = null) {
       stale = true;
       everyFrame = stride <= 1;
       _posing = true;
+      _parentsFresh = false;
       try {
         apply(dt);
       } finally {
         _posing = false;
+        _parentsFresh = false;
       }
     }
   };

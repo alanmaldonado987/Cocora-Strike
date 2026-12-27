@@ -18,6 +18,7 @@ import {
   sanitizeCloudiness
 } from '../shared/mapData.js';
 import { C2S } from '../shared/protocol.js';
+import { MAX_BOTS } from './room/constants.js';
 import { sanitizeWeaponSkins } from '../shared/weaponVariants.js';
 import { sanitizeLoadout } from '../shared/loadout.js';
 import { sanitizeTeamConfig, isTeamId } from '../shared/teamMode.js';
@@ -87,7 +88,7 @@ function botConfig(p) {
   if (typeof p.botDifficulty === 'string' && Object.hasOwn(BOT_DIFFICULTIES, p.botDifficulty)) {
     out.botDifficulty = p.botDifficulty;
   }
-  if (finite(p.botCount)) out.botCount = clamp(Math.round(p.botCount), 0, 8);
+  if (finite(p.botCount)) out.botCount = clamp(Math.round(p.botCount), 0, MAX_BOTS);
   if (typeof p.aircraftType === 'string' && TRANSPORT_AIRCRAFT_TYPES.includes(p.aircraftType)) {
     out.aircraftType = p.aircraftType;
   }
@@ -201,7 +202,7 @@ export const sanitizers = {
           moveZ: finite(s.moveZ) ? clamp(s.moveZ, -1.5, 1.5) : 0,
           yaw: finite(s.yaw) && Math.abs(s.yaw) <= MAX_COORD ? s.yaw : 0,
           pitch: finite(s.pitch) ? clamp(s.pitch, -1.45, 1.45) : 0,
-          buttons: typeof s.buttons === 'number' && Number.isFinite(s.buttons) ? (s.buttons >>> 0) & 0xff : 0
+          buttons: typeof s.buttons === 'number' && Number.isFinite(s.buttons) ? (s.buttons >>> 0) & 0x1ff : 0
         });
       }
       if (cleanSteps.length > 0) steps = cleanSteps;
@@ -280,6 +281,9 @@ export const sanitizers = {
     const len = Math.hypot(dir.x, dir.y, dir.z);
     return len < 1e-6 ? null : { dir: { x: dir.x / len, y: dir.y / len, z: dir.z / len } };
   },
+
+  // Cuál de las bebidas que lleva (shared/drinks.js); el servidor comprueba que la lleve
+  [C2S.PLAYER_DRINK]: (p) => ({ drink: isObject(p) && typeof p.drink === 'string' && p.drink.length <= 24 ? p.drink : '' }),
 
   [C2S.PLAYER_HEAL]: (p) => {
     const itemType = isObject(p) ? p.itemType : undefined;

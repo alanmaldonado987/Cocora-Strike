@@ -1,42 +1,40 @@
 // server/room/drinks.js
 // Bebidas (shared/drinks.js): recogerla, tomarla y su efecto mientras dura.
 // Métodos mezclados en GameRoom.prototype (usan `this` como la sala).
-//  - p.drink: la que lleva ('' = ninguna); va a su dueño en SELF_STATE.
+//  - p.drinks: las que lleva, una de cada una y en el orden en que las recogió; van a su dueño en SELF_STATE.
 //  - p.drinkEffect / p.drinkUntil: la que le hace efecto y hasta cuándo (ms). La sala se entera por DRINK_USED.
 // El daño lo cambia `drinkDamage` en damagePlayer (combat.js); aquí solo va la curación de la lulada.
 
 import { PLAYER_STATE } from '../../shared/mapData.js';
 import { S2C } from '../../shared/protocol.js';
-import { DRINK_LOOT_TYPE, drinkOf, activeDrink } from '../../shared/drinks.js';
+import { drinkOf, activeDrink, carriedDrinks, drinkToTake } from '../../shared/drinks.js';
 
 export const drinksMethods = {
   /**
-   * Guarda la bebida del suelo. Con otra ya en la mano solo se cambia a mano (E): la que llevaba queda en el suelo.
+   * Guarda la bebida del suelo. Se lleva una de cada una: la que ya lleva se queda en el suelo.
    * @returns {boolean} si la recogió
    */
-  takeDrinkItem(p, item, manual = false) {
+  takeDrinkItem(p, item) {
     const drink = drinkOf(item.variant);
     if (!drink || p.isBot) return false; // los bots no las usan
-    if (p.drink) {
-      if (!manual || p.drink === drink.id) return false;
-      const safe = this.map.findSafeLootPlacement(p.x, p.y, p.z);
-      const old = this.createLootItem(DRINK_LOOT_TYPE, safe.x, safe.y, safe.z, safe.onFlatStructure, p.drink);
-      old.droppedBy = p.id; // no se le vuelve a pegar sola
-      this.io.emit(S2C.LOOT_SPAWNED, { items: [old] });
-    }
-    p.drink = drink.id;
+    const carried = carriedDrinks(p.drinks);
+    if (carried.includes(drink.id)) return false;
+    p.drinks = [...carried, drink.id];
     return true;
   },
 
-  /** Toma la bebida que lleva: el efecto empieza ya y reemplaza al que tuviera. */
-  handleDrink(socketId) {
+  /**
+   * Toma una de las bebidas que lleva (`wanted`; si no la lleva, la primera): el efecto empieza ya y reemplaza al que
+   * tuviera.
+   */
+  handleDrink(socketId, wanted = '') {
     const p = this.players.get(socketId);
     if (!p || !p.alive || p.downed || p.state !== PLAYER_STATE.GROUND) return;
-    const drink = drinkOf(p.drink);
+    const drink = drinkOf(drinkToTake(p.drinks, wanted));
     if (!drink) return;
     const now = Date.now();
     // Práctica: no se gasta, como las curas
-    if (!(this.practice && !p.isBot)) p.drink = '';
+    if (!(this.practice && !p.isBot)) p.drinks = carriedDrinks(p.drinks).filter((id) => id !== drink.id);
     p.drinkEffect = drink.id;
     p.drinkUntil = now + drink.durationMs;
     p.drinkRegenAt = now + 1000;

@@ -139,10 +139,14 @@ export class SceneUpscaler {
   /**
    * @param {THREE.WebGLRenderer} renderer
    * @param {{ scale?: number, samples?: number, sharpness?: number, filter?: 'rcas' | 'edge' }} [opts] sharpness 0..1 (FSR:
-   *   2^-stops); filter 'edge': el que sigue los bordes, para escalas bajas (fijo al crear: cambiarlo recompilaría)
+   *   2^-stops); filter 'edge': el que sigue los bordes, para escalas bajas (fijo al crear: cambiarlo recompilaría);
+   *   alwaysTarget: la escena va siempre a la textura, también a escala 1 (cuando la escala puede bajar en plena partida)
    */
-  constructor(renderer, { scale = 1, samples = 4, sharpness = 0.8, filter = 'rcas' } = {}) {
+  constructor(renderer, { scale = 1, samples = 4, sharpness = 0.8, filter = 'rcas', alwaysTarget = false } = {}) {
     this.renderer = renderer;
+    this.alwaysTarget = alwaysTarget;
+    /** Hay postproceso en reserva (setPostFx): la escena sigue yendo a la textura */
+    this.keepTarget = false;
     this.filter = filter;
     this.scale = scale;
     this.target = new THREE.WebGLRenderTarget(1, 1, {
@@ -183,9 +187,28 @@ export class SceneUpscaler {
    * Activa (o quita, con null) el postproceso de pmndrs: la escena se dibuja siempre en la textura (también a escala 1)
    * y el compositor la lleva al canvas con brillo y nitidez.
    * @param {{ render: (tex: THREE.Texture) => void } | null} postFx
+   * @param {boolean} [standby] hay postproceso pero ahora se salta (postFx null): el destino de la escena no cambia
    */
-  setPostFx(postFx) {
+  setPostFx(postFx, standby = false) {
     this.postFx = postFx;
+    // Con postproceso en reserva (el gobernador lo salta un rato) la escena sigue yendo a la textura: pasar a dibujar
+    // directo en el lienzo pide otra variante de cada shader (sRGB en vez de lineal) y la GPU las compilaba todas de
+    // golpe, con el juego congelado varios segundos
+    this.keepTarget = standby || Boolean(postFx);
+  }
+
+  /**
+   * La escena se dibuja en la textura (y no directo en el lienzo). Lo usan render y el precalentado de shaders
+   * (core/quality.js): si no coinciden, el primer fotograma compila la variante que faltaba de cada programa.
+   * (A escala 1 también va a la textura si lleva MSAA: el lienzo no tiene antialiasing en los teléfonos.)
+   */
+  usesTarget() {
+    return this.scale < 0.999 || this.alwaysTarget || this.keepTarget || Boolean(this.postFx) || (this.filter === 'edge' && this.target.samples > 0);
+  }
+
+  /** Textura donde se dibuja la escena, o null si va directo al lienzo. */
+  sceneTarget() {
+    return this.usesTarget() ? this.target : null;
   }
 
   /**
@@ -213,8 +236,7 @@ export class SceneUpscaler {
    */
   render(scene, camera, afterScene) {
     const r = this.renderer;
-    // (a escala 1 también a la textura si lleva MSAA: el lienzo no tiene antialiasing en los teléfonos)
-    if (this.scale >= 0.999 && !this.postFx && !(this.filter === 'edge' && this.target.samples > 0)) {
+    if (!this.usesTarget()) {
       r.render(scene, camera);
       afterScene?.();
       return;

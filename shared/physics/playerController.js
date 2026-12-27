@@ -737,7 +737,8 @@ function stepPlayerCore(state, input, dt, map, options = {}) {
 
   // Cuerpo a tierra + correr hacia algún lado: se levanta para correr (si hay sitio sobre la cabeza)
   if (state.isProne && sprintHeld && wishLen > 0 && !adsHeld && state.onGround && state.proneLockTimer <= 0) leaveProne(map, state);
-  const sprinting = sprintHeld && !adsHeld && !options.reloading && !state.isSliding && !state.isProne;
+  // Disparando no se esprinta: el arma sube y se sigue al trote (FIRE_HOLD lo marca el cliente tras cada disparo)
+  const sprinting = sprintHeld && !adsHeld && !options.reloading && !state.isSliding && !state.isProne && !(buttons & PLAYER_INPUT_BUTTONS.FIRE_HOLD);
   if (sprinting && state.isCrouching) {
     if (hasCapsuleClearance(map, state.x, state.y, state.z, PLAYER_RADIUS, PLAYER_HEIGHT)) {
       state.isCrouching = false;

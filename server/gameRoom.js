@@ -321,7 +321,7 @@ export class GameRoom {
       reserveAmmo: 24,
       medkits: 0,
       bandages: 0,
-      drink: '', // bebida que lleva y la que le hace efecto (server/room/drinks.js)
+      drinks: [], // bebidas que lleva y la que le hace efecto (server/room/drinks.js)
       drinkEffect: '',
       drinkUntil: 0,
       healingUntil: 0,

@@ -24,7 +24,7 @@ import { REGALOS } from '/shared/regalos.data.js';
 import { GiftBatcher } from './giftBatch.js';
 import { giftTemplate } from './eventModels.js';
 import { createDroneModel } from './drones.js';
-import { DRINK_LOOT_TYPE, drinkOf } from '/shared/drinks.js';
+import { DRINK_LOOT_TYPE, drinkOf, drinkPickupCase } from '/shared/drinks.js';
 
 // Un objeto de botín de ~0.4 m mide unos 4 px a 90 m con FOV 72 a 1080p: más lejos no se distingue
 export const LOOT_VISIBLE_DISTANCE = 90; // metros
@@ -843,6 +843,15 @@ export const lootMethods = {
     if (bestLootItem) {
       out.kind = 'loot';
       out.id = bestLootItem.id;
+      // Bebida: se lleva una de cada una. Si ya lleva esa, no se recoge (y se dice por qué: el aviso decía «RECOGER»
+      // y la tecla no hacía nada)
+      if (bestLootItem.type === DRINK_LOOT_TYPE) {
+        const how = drinkPickupCase(this.lootHolder?.drinks, bestLootItem.variant);
+        const label = lootItemLabel(bestLootItem).toUpperCase();
+        if (how === 'same') out.promptText = `YA LLEVAS ${label} · [${keyHint('drink').toUpperCase()}] PARA TOMARLA`;
+        else out.promptText = `${interactTag} RECOGER ${label}`;
+        return out;
+      }
       // Arma de un grupo que ya se lleva (shared/weaponGroups.js): se cambia, la que se lleva cae al suelo
       const held = this.lootHolder ? weaponHeldInGroup(this.lootHolder, bestLootItem.type) : null;
       const verb = bestLootItem.type === 'crate' || bestLootItem.type === 'gift' ? 'ABRIR' : held ? `CAMBIAR ${(WEAPONS[held]?.name || held).toUpperCase()} POR` : 'RECOGER';

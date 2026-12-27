@@ -112,6 +112,8 @@ const statics = createStaticFiles({
     vendor('three', 'three', 'build'),
     vendor('three-addons', 'three', 'examples', 'jsm'),
     vendor('three-mesh-bvh', 'three-mesh-bvh', 'build'),
+    // Trabajador que arma los árboles de rayos en un hilo aparte (client/js/world/raycastAccel.js)
+    vendor('three-mesh-bvh-workers', 'three-mesh-bvh', 'src', 'workers'),
     vendor('three.quarks', 'three.quarks', 'dist'), // explosiones (client/js/world/quarksExplosions.js) y su núcleo
     vendor('quarks.core', 'quarks.core', 'dist'),
     vendor('postprocessing', 'postprocessing', 'build'), // brillo y nitidez (client/js/core/postFx.js)

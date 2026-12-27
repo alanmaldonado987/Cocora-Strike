@@ -25,6 +25,7 @@ import { hasAltFire, noteShot, shotCadenceOk, shotRounds, triangleDirs } from '.
 import { coverPeekPart } from '../../shared/physics/cover.js';
 import { meleeSwing, noteMeleeSwing } from '../../shared/melee.js';
 import { activeDrink, drinkDamage } from '../../shared/drinks.js';
+import { SIM_DT, MOVEMENT_CONFIG } from '../../shared/config.js';
 
 const _body = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, pose: 'stand' };
 // Perdigones: ejes del disparo y dirección de cada uno (reutilizados)
@@ -83,6 +84,32 @@ export function sanitizeLockTarget(room, shooter, payload, wSpec) {
   const drone = !out.lockId && typeof payload.lockId === 'string' ? room.drones?.get(payload.lockId) : null;
   if (drone && drone.owner !== shooter.id && Math.hypot(drone.x - t.x, drone.y - t.y, drone.z - t.z) < 14) out.lockId = drone.id;
   return out;
+}
+
+/** Lo que puede separarse el origen del disparo de donde el servidor tiene al jugador estando quieto (m). */
+export const SHOT_ORIGIN_BASE = 2.1;
+/** Tiempo (s) de pasos que el cliente ya dio y aún no llegaron cuando sale el disparo (manda pasos cada ~33 ms). */
+const SHOT_ORIGIN_NET_SEC = 0.12;
+const SHOT_ORIGIN_MAX = 8;
+
+/**
+ * Hasta cuánto (m) se acepta el origen del disparo que manda el cliente. El cliente va por delante del servidor: los
+ * pasos que ya mandó y siguen en cola (hasta ~150 ms en marcha normal, más tras un atasco de la red) y los que aún no
+ * mandó. Corriendo eso son metros. Con un margen fijo de 2,1 m el origen se descartaba al correr y la bala salía en
+ * paralelo desde la posición vieja: no daba aunque la cruz estuviera sobre el rival. El margen crece con el tiempo que
+ * lleva de adelanto y con lo rápido que va; quieto es el de siempre.
+ * @param {any} shooter
+ * @param {number} [vehicleSpeed] velocidad del vehículo en el que va (m/s)
+ */
+export function shotOriginSlack(shooter, vehicleSpeed = 0) {
+  if (shooter.isBot) return SHOT_ORIGIN_BASE;
+  const queued = (shooter.inputQueue?.length || 0) * SIM_DT;
+  const speed = Math.max(
+    Math.hypot(shooter.vx || 0, shooter.vy || 0, shooter.vz || 0),
+    queued > 0 ? MOVEMENT_CONFIG.sprintSpeed : 0, // los pasos en cola pueden ser de arrancar a correr
+    Math.abs(vehicleSpeed) || 0
+  );
+  return Math.min(SHOT_ORIGIN_MAX, SHOT_ORIGIN_BASE + speed * (queued + SHOT_ORIGIN_NET_SEC));
 }
 
 export const combatMethods = {
@@ -177,7 +204,9 @@ export const combatMethods = {
     );
 
     let origin = expectedOrigin;
-    if (originDist <= 2.1 && hasLineOfSight(this.map, expectedOrigin, rawOrigin, 0.04)) {
+    const riding = shooter.state === PLAYER_STATE.VEHICLE ? this.vehicleOf(shooter) : null;
+    const ridingSpeed = riding ? Math.hypot(riding.vx || 0, riding.vy || 0, riding.vz || 0) : 0;
+    if (originDist <= shotOriginSlack(shooter, ridingSpeed) && hasLineOfSight(this.map, expectedOrigin, rawOrigin, 0.04)) {
       origin = rawOrigin;
     }
 

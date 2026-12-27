@@ -21,8 +21,10 @@ test('hay muchos regalos, todos con arma y nunca solo con miras', () => {
   room.startGame({ botCount: 1 });
   const all = gifts(room);
   assert.ok(all.length >= 140, `${all.length}`);
-  // Los del árbol de Navidad llevan drones: aparte
-  const boxes = all.filter((g) => !g.contents.some((e) => e.type.startsWith('drone')));
+  // Los del árbol de Navidad llevan drones: aparte. Y los cofres de más de los edificios grandes (HOUSE_CHEST_LOOT) van
+  // por tema: el centro médico cura y el bar trae bebidas, así que no todos traen arma
+  const boxes = all.filter((g) => !g.houseChest && !g.contents.some((e) => e.type.startsWith('drone')));
+  assert.ok(boxes.length >= 140, `${boxes.length} sin contar cofres ni drones`);
   for (const g of boxes) {
     assert.ok(g.contents.some(gun), JSON.stringify(g.contents));
     assert.ok(g.contents.filter((e) => isAttachmentLoot(e.type)).length <= 1);

@@ -425,6 +425,14 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
     lightsRef.traverseVisible = (fn) => {
       for (let i = 0; i < sceneLights.length; i++) fn(sceneLights[i]);
     };
+    // El primer mapa de sombras se dibuja antes de que three cuente las luces del fotograma (shadowMap.render va antes
+    // de setupLights): sus programas de profundidad llevan cero luces en la clave, y desde el segundo fotograma, las
+    // del anterior. Se compilan las dos variantes; esta referencia da la primera: ninguna luz que cuente y una que
+    // proyecta sombra (con sombras en la lista, la clave lleva shadowMapEnabled como en la pasada real).
+    const shadowOnlyLight = new THREE.AmbientLight(0x000000, 0);
+    shadowOnlyLight.castShadow = true;
+    const firstShadowRef = Object.create(scene);
+    firstShadowRef.traverseVisible = (fn) => fn(shadowOnlyLight);
     const shared = new Map();
     const shadowTarget = withShadows ? new THREE.WebGLRenderTarget(1, 1) : null;
     let sliceStart = performance.now();
@@ -455,7 +463,10 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
           const fog = scene.fog;
           scene.fog = null;
           try {
-            for (const object of unit) compileOn(object, camera, shadowTarget, lightsRef);
+            for (const object of unit) {
+              compileOn(object, camera, shadowTarget, lightsRef);
+              compileOn(object, camera, shadowTarget, firstShadowRef);
+            }
           } finally {
             scene.fog = fog;
             for (const [o, m] of swapped) o.material = m;
@@ -471,7 +482,11 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
     }
     localPlayer.fpRig?.addWarmUpAttachments?.(); // miras y silenciador GLB (ya precargados) para el primer arma con mira
     compileOn(localPlayer.fpRig?.scene, localPlayer.fpRig?.camera, null, localPlayer.fpRig?.scene);
-    for (const extra of extraScenes ? extraScenes() : []) compileOn(extra.scene, extra.camera, null, extra.scene);
+    // Pases a pantalla completa (reescalado, postproceso): cada uno hacia su destino real (target; sin él, el lienzo)
+    for (const extra of extraScenes ? extraScenes() : []) {
+      extra.before?.();
+      compileOn(extra.scene, extra.camera, extra.target ?? null, extra.scene);
+    }
 
     // Respaldo: si algún driver no avisa que terminó, a los 8 s se dibuja igual (nunca pantalla en negro)
     let timer = null;

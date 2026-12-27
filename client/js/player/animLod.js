@@ -49,6 +49,74 @@ export function avatarCastsShadow(distance, zoomScale = 1, wasCasting = true) {
 }
 
 /**
+ * Multitud. Con muchos soldados a la vista y cerca (la bodega del avión con 49, un pueblo donde caen todos) la distancia sola
+ * no rebaja nada: están todos a menos de 28 m y cada uno cuesta lo mismo que si estuviera solo. Aquí cuenta el puesto: los
+ * más cercanos a la cámara van con todo y los demás se animan a saltos, sin sombra y con la malla de nivel 1.
+ * Con pocos a la vista (menos que el primer puesto de cada lista) no cambia nada.
+ */
+/** Desde estos puestos (0 = el más cercano de los que se ven) la animación va cada 2, 3 y 4 fotogramas. */
+export const CROWD_ANIM_RANKS = Object.freeze([10, 20, 32]);
+/** Solo los soldados de puesto menor proyectan sombra. */
+export const CROWD_SHADOW_RANK = 12;
+/** Solo los soldados de puesto menor llevan la malla entera. */
+export const CROWD_MESH_RANK = 12;
+/** Puestos de margen para quien ya iba con todo: sin él, dos soldados a la misma distancia se turnarían la sombra. */
+export const CROWD_HYSTERESIS = 3;
+/** Píxeles de alto que se le dan a avatarLod.js para un soldado fuera de los primeros puestos: por debajo de su nivel 1. */
+export const CROWD_MESH_PX = 80;
+
+/** Cada cuántos fotogramas se anima, como mínimo, el soldado de puesto `rank`. */
+export function crowdStride(rank) {
+  if (rank < CROWD_ANIM_RANKS[0]) return 1;
+  if (rank < CROWD_ANIM_RANKS[1]) return 2;
+  return rank < CROWD_ANIM_RANKS[2] ? 3 : 4;
+}
+
+/** Si el soldado de puesto `rank` está entre los `limit` primeros. @param {boolean} [wasFront] lo estaba en el fotograma anterior */
+export function crowdFront(rank, limit, wasFront = true) {
+  return rank < limit + (wasFront ? CROWD_HYSTERESIS : 0);
+}
+
+/** Píxeles de alto con los que se elige la malla. @param {number} px los que mide de verdad @param {boolean} front */
+export function crowdPixels(px, front) {
+  return front ? px : Math.min(px, CROWD_MESH_PX);
+}
+
+/**
+ * Puesto de cada soldado a la vista según su distancia. Se pregunta soldado a soldado, en el orden que sea, así que el
+ * puesto sale de las distancias del fotograma anterior (cuántos había más cerca) y las de este se guardan para el siguiente.
+ * En el primer fotograma todos son el 0.
+ */
+export function createCrowdRanker() {
+  /** @type {number[]} */
+  let prev = [];
+  /** @type {number[]} */
+  let cur = [];
+  return {
+    /** Empieza un fotograma: lo apuntado en el anterior pasa a ser la referencia. */
+    begin() {
+      const done = cur;
+      done.sort((a, b) => a - b);
+      cur = prev;
+      cur.length = 0;
+      prev = done;
+    },
+    /** @param {number} distance m (ya escalada por el zoom) de un soldado que se ve @returns {number} cuántos había más cerca */
+    rank(distance) {
+      cur.push(distance);
+      let lo = 0;
+      let hi = prev.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (prev[mid] < distance) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    }
+  };
+}
+
+/**
  * Placa de nombre y vida sobre los demás jugadores: solo de cerca, para que no delate a rivales lejanos.
  * Opaca hasta FULL m y se desvanece hasta desaparecer en MAX m. La distancia es la real (no se escala por
  * el zoom): apuntar con mira no revela nombres lejanos.

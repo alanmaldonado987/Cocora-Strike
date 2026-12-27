@@ -26,6 +26,10 @@
     {
       "from": "node_modules/three/examples/jsm",
       "to": "app/node_modules/three/examples/jsm"
+    },
+    {
+      "from": "node_modules/three-mesh-bvh/src/workers",
+      "to": "app/node_modules/three-mesh-bvh/src/workers"
     }
   ],
   "win": {

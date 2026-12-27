@@ -1,7 +1,7 @@
 // shared/drinks.js
-// Bebidas: se lleva una sola, se toma al instante (tecla L) y da una ventaja por unos segundos. Todo lo decide el
-// servidor (server/room/drinks.js); el cliente solo la muestra. En el botín van como tipo 'drink' con la bebida en
-// `variant`, igual que los explosivos.
+// Bebidas: se lleva una de cada una, se toma al instante (tecla L la elegida; la 6 elige) y da una ventaja por unos
+// segundos. Todo lo decide el servidor (server/room/drinks.js); el cliente solo las muestra y dice cuál quiere tomar.
+// En el botín van como tipo 'drink' con la bebida en `variant`, igual que los explosivos.
 
 /** Tipo de botín de todas las bebidas. */
 export const DRINK_LOOT_TYPE = 'drink';
@@ -59,4 +59,55 @@ export function drinkDamage(amount, sourceName, drink) {
   if (drink.effect === 'storm') return sourceName === 'storm' ? 0 : amount;
   if (drink.effect === 'resist' && sourceName !== 'storm') return Math.max(1, Math.round(amount * drink.damageMult));
   return amount;
+}
+
+/**
+ * Las bebidas que se llevan, limpias: solo las conocidas, sin repetir y en el orden en que se recogieron.
+ * @param {unknown} list
+ * @returns {string[]}
+ */
+export function carriedDrinks(list) {
+  /** @type {string[]} */
+  const out = [];
+  if (!Array.isArray(list)) return out;
+  for (const id of list) if (drinkOf(id) && !out.includes(id)) out.push(id);
+  return out;
+}
+
+/**
+ * Cuál se toma: la pedida si la lleva; si no, la primera que lleve ('' si no lleva ninguna).
+ * @param {unknown} list las que lleva
+ * @param {unknown} wanted la que pide
+ * @returns {string}
+ */
+export function drinkToTake(list, wanted) {
+  const carried = carriedDrinks(list);
+  return typeof wanted === 'string' && carried.includes(wanted) ? wanted : carried[0] || '';
+}
+
+/**
+ * La que sigue al elegir (tecla 6): da la vuelta por las que lleva ('' si no lleva ninguna).
+ * @param {unknown} list
+ * @param {unknown} current la elegida ahora
+ * @returns {string}
+ */
+export function nextDrink(list, current) {
+  const carried = carriedDrinks(list);
+  if (carried.length === 0) return '';
+  const i = typeof current === 'string' ? carried.indexOf(current) : -1;
+  return carried[(i + 1) % carried.length];
+}
+
+/**
+ * Qué pasa al ir por una bebida del suelo según las que ya se llevan (una de cada una; server/room/drinks.js hace lo
+ * mismo): 'take' (no lleva esa: se recoge sola al pasar) o 'same' (ya lleva esa: no se recoge). El cliente lo usa
+ * para decirlo en el aviso.
+ * @param {unknown} carriedList las que lleva
+ * @param {unknown} floorId la del suelo
+ * @returns {'take' | 'same' | null} null si la del suelo no es una bebida conocida
+ */
+export function drinkPickupCase(carriedList, floorId) {
+  const floor = drinkOf(floorId);
+  if (!floor) return null;
+  return carriedDrinks(carriedList).includes(floor.id) ? 'same' : 'take';
 }

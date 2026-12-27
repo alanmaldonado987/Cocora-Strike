@@ -22,6 +22,7 @@ import {
 } from '../../shared/mapData.js';
 import { S2C } from '../../shared/protocol.js';
 import { commandBascule, nearBasculeCabin } from '../../shared/map/maleconSouthLayout.js';
+import { litWindowIds } from '../../shared/map/destructibleHouses.js';
 
 /** Cada cuánto (s) se repite el reloj de atracciones: con alguien en la rueda y sin nadie (los clientes no se desfasan). */
 const RIDE_SYNC_SEC = 2;
@@ -166,15 +167,20 @@ export const interactablesMethods = {
   /**
    * Cómo empiezan la partida las puertas y contraventanas de las casas, según la hora: de día, parte de ellas abiertas
    * (HOUSE_OPEN_DAY; las mismas para todos, porque salen de la semilla del mapa) y de noche, todo cerrado: una puerta
-   * abierta de noche delata que alguien pasó. Solo es el comienzo: después cada quien abre y cierra como siempre. Las
+   * abierta de noche delata que alguien pasó. La excepción de noche son las contraventanas de las casas con la luz
+   * prendida (litWindowIds, HOUSE_NIGHT_LIGHTS). Solo es el comienzo: después cada quien abre y cierra como siempre. Las
    * dos hojas de una ventana van juntas. Abierta, una hoja no choca (igual que al abrirla con E).
    */
   applyHouseOpenings() {
     const day = this.timeOfDay !== 'night';
+    // De noche, las casas con la luz prendida (las mismas que dibuja el cliente) dejan abiertas las contraventanas de
+    // las ventanas más cercanas al bombillo: por ahí se ve el cuarto alumbrado. Sus puertas siguen cerradas
+    const lit = day ? null : litWindowIds(this.map, this.seed);
     for (const d of this.map?.doors || []) {
       if (d.house === undefined || d.destroyed) continue;
       const roll = openRoll(this.seed, d.shutter ? d.window : d.id);
-      d.isOpen = day && roll < (d.shutter ? HOUSE_OPEN_DAY.shutters : HOUSE_OPEN_DAY.doors);
+      if (day) d.isOpen = roll < (d.shutter ? HOUSE_OPEN_DAY.shutters : HOUSE_OPEN_DAY.doors);
+      else d.isOpen = Boolean(d.shutter) && lit.has(d.window);
       if (d.collider) d.collider.enabled = !d.isOpen;
     }
   },

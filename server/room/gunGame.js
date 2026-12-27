@@ -156,7 +156,7 @@ export const gunGameMethods = {
     p.reserveAmmo = 0;
     p.medkits = 0;
     p.bandages = 2;
-    p.drink = '';
+    p.drinks = [];
     this.clearDrinkEffect(p, true);
     p.armor = 0;
     p.shield = 0;

@@ -6,7 +6,10 @@
 //   - grafica:   se perdió el contexto WebGL (lo avisa main.js con report);
 //   - cierre:    la pestaña se cerró de golpe. No se puede avisar en ese momento: queda una marca que se renueva cada segundo y
 //                se borra al salir bien; si al volver a entrar sigue ahí, se avisa con lo último que se estaba haciendo.
-// Cada aviso lleva la situación (mapa, arma, si apuntaba…) que da main.js con setContext.
+// Cada aviso lleva la situación (mapa, arma, si apuntaba…) que da main.js con setContext. El de congelado trae además
+// qué funciones tuvieron parado el juego (freezeProbe.js), cuando el navegador lo permite.
+
+import { createFreezeProbe } from './freezeProbe.js';
 
 const URL_ERRORS = '/api/client-error';
 const MARK = 'cocora.sesion.';
@@ -37,9 +40,10 @@ const textOf = (v) => {
 
 /**
  * @param {any} win window
- * @param {{ now?: () => number }} [opts] now: hora (ms)
+ * @param {{ now?: () => number, probe?: { explain: (gapMs: number) => Promise<string> } | null }} [opts] now: hora (ms);
+ *   probe: quien explica un congelamiento (freezeProbe.js); sin él, el aviso sale sin esa parte
  */
-export function createErrorLog(win, { now = () => Date.now() } = {}) {
+export function createErrorLog(win, { now = () => Date.now(), probe = null } = {}) {
   const doc = win.document;
   /** @type {() => Record<string, any>} */
   let context = () => ({});
@@ -127,7 +131,13 @@ export function createErrorLog(win, { now = () => Date.now() } = {}) {
     const gap = t - lastBeat;
     lastBeat = t;
     if (doc.hidden) return; // en segundo plano el navegador frena los relojes y el teléfono cierra pestañas: es normal
-    if (gap - BEAT_MS >= FREEZE_MS) report('congelado', 'El juego dejó de responder', { ctx: { ...contextNow(), segundos: Math.round(gap / 100) / 10 } });
+    if (gap - BEAT_MS >= FREEZE_MS) {
+      // La situación, la de ahora; qué lo tuvo parado llega un momento después (los fotogramas largos se anotan al acabar)
+      const ctx = { ...contextNow(), segundos: Math.round(gap / 100) / 10 };
+      const tell = (why = '') => report('congelado', 'El juego dejó de responder', { ctx, stack: String(why || '') });
+      if (probe) Promise.resolve().then(() => probe.explain(gap)).then(tell, () => tell());
+      else tell();
+    }
     put(local, MARK + tab, JSON.stringify({ t, ctx: contextNow() }));
   }
 
@@ -173,5 +183,5 @@ export function createErrorLog(win, { now = () => Date.now() } = {}) {
 
 // (en las pruebas de Node no hay página)
 if (typeof window !== 'undefined' && typeof window.document?.addEventListener === 'function') {
-  /** @type {any} */ (window).__errorLog = createErrorLog(window);
+  /** @type {any} */ (window).__errorLog = createErrorLog(window, { probe: new URLSearchParams(window.location.search).has('sinperfil') ? null : createFreezeProbe(window) });
 }

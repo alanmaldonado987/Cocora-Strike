@@ -158,6 +158,24 @@ export function createPostFx(renderer, { bloom: withBloom = true, grade = true, 
         renderer.autoClear = autoClear;
       }
     },
+    /**
+     * Pases del postproceso para el precalentado de shaders (core/quality.js warmUpGpu, extraScenes): cada uno con el
+     * destino hacia el que dibuja de verdad (el final va al lienzo; los del brillo, a sus texturas). Sin esto sus
+     * cuatro programas se compilaban en el primer fotograma, con el juego parado.
+     * @returns {{ scene: THREE.Scene, camera: THREE.Camera, target?: THREE.WebGLRenderTarget, before?: () => void }[]}
+     */
+    warmScenes() {
+      const out = [{ scene: effects.scene, camera: effects.camera }];
+      if (bloom) {
+        const lum = bloom.luminancePass;
+        const blur = bloom.mipmapBlurPass;
+        out.push({ scene: lum.scene, camera: lum.camera, target: lum.renderTarget });
+        // El pase de desenfoque usa una sola malla y le cambia el material: bajar y subir
+        out.push({ scene: blur.scene, camera: blur.camera, target: blur.renderTarget, before: () => { blur.fullscreenMaterial = blur.downsamplingMaterial; } });
+        out.push({ scene: blur.scene, camera: blur.camera, target: blur.renderTarget, before: () => { blur.fullscreenMaterial = blur.upsamplingMaterial; } });
+      }
+      return out;
+    },
     /** @param {number} s 0..1 */
     setSharpness(s) {
       rcas.uniforms.get('uSharpness').value = s;

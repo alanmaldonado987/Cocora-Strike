@@ -372,7 +372,7 @@ export function attachConnections(io, room, {
     play(C2S.PLAYER_PICKUP, (id, { lootId }) => room.handlePickup(id, lootId));
     play(C2S.CRATE_TAKE, (id, { lootId, index }) => room.handleCrateTake(id, lootId, index));
     play(C2S.PLAYER_DROP_WEAPON, (id) => room.handleDropWeapon(id));
-    play(C2S.PLAYER_DRINK, (id) => room.handleDrink(id));
+    play(C2S.PLAYER_DRINK, (id, { drink }) => room.handleDrink(id, drink));
     play(C2S.LOBBY_CHAT, (id, { text }) => room.handleLobbyChat(id, text));
     play(C2S.PLAYER_INTERACT_DOOR, (id, { doorId }) => room.handleInteractDoor(id, doorId));
     play(C2S.PLAYER_BREAK_WINDOW, (id, { windowId }) => room.handleBreakWindow(id, windowId));

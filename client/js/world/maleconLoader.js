@@ -58,6 +58,7 @@ import { createFruitTrees } from './fruitTrees.js';
 import { NORTH_FLAT_PROFILE, NORTH_WAREHOUSES, UNIFIED_ROAD_LINKS, isNorthModelBuilding, segmentGlobalWindow, UNIFIED_SEGMENTS } from '/shared/map/maleconUnified.js';
 import { buildSouthIndustry, drawnCityExits, grainTexture } from './maleconSouthIndustry.js';
 import { buildMaleconPanorama, setMaleconPanoramaNight } from './maleconPanorama.js';
+import { setVehicleNightLights } from './vehicleModels.js';
 import { buildMaleconBoundary } from './maleconBoundary.js';
 import { buildRiverWall } from './maleconRiverWall.js';
 import { applyCameraFade, setFoliageFadeTarget } from './foliageFade.js';
@@ -2082,6 +2083,9 @@ export const maleconWorldMethods = {
     setMaleconPanoramaNight(this.maleconState?.panorama, isNight);
     const isMalecon = isMaleconMapId(this.mapData?.mapId);
     if (this.puebloLights) this.puebloLights.visible = isNight; // postes del Pueblo atómico (puebloTown.js)
+    if (this.lampGlow) this.lampGlow.visible = isNight; // farolas del Cocora (lampGlow.js)
+    if (this.dhNightLights) this.dhNightLights.group.visible = isNight; // casas con la luz prendida (destructibleHouses.js)
+    setVehicleNightLights(isNight); // faros de los vehículos (vehicleModels.js)
 
     // Día fuera del Malecón: los colores del bioma (el valle, el desierto del pueblo o altamar)
     if (!isNight && !isMalecon) applyMapAtmosphere(this, this.mapData?.biome);

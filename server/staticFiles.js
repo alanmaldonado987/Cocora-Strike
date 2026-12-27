@@ -256,6 +256,9 @@ export function createStaticFiles({ mounts, indexFile, cacheDir = path.join(os.t
     res.setHeader('Accept-Ranges', 'none');
     res.setHeader('Content-Type', TYPES['.html']);
     res.setHeader('Cache-Control', 'no-cache');
+    // Permite al juego tomar muestras de su propia pila (new Profiler): con ellas el aviso de congelamiento dice qué
+    // función lo tuvo parado (client/js/core/freezeProbe.js). Sin la cabecera el navegador no deja crear el perfilador
+    res.setHeader('Document-Policy', 'js-profiling');
     res.setHeader('ETag', etag);
     res.setHeader('Vary', 'Accept-Encoding');
     if (req.headers['if-none-match'] === etag) return res.writeHead(304).end();

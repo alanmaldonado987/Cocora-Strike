@@ -1334,6 +1334,9 @@ const showcase = createShowcase({ scene, getMap: () => (testFieldMatch ? current
 /** Al entrar o salir del campo de pruebas: vitrinas puestas o quitadas, entorno como en el juego. */
 function syncTestFieldScene() {
   testEnvironment.reset();
+  // reset() deja el cielo y las luces como al abrir el juego (de día) y borra la intensidad base: sin esto, una partida
+  // de noche empezaba con el sol y el cielo del día
+  world.applyTimeOfDay(world.timeOfDay || 'day');
   showcase.rebuild();
   if (!testFieldMatch) testFieldPanel?.close();
 }

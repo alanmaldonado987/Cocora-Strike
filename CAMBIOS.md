@@ -13,6 +13,15 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Luces de noche: farolas, faros, postes y estrella (28 de diciembre de 2026)
+
+Traído de la rama `feat/texturas-casas-ventanas-puertas-paracaidas` (parte de `8c8de040`), sin las casas con la luz prendida, que van con el bloque de las casas.
+
+- `client/js/world/lampGlow.js`: resplandor en la cabeza de cada farola del Cocora, solo de noche.
+- Faros de los vehículos hechos por código (`setVehicleNightLights`), estrella del árbol y bombillos de los postes del Pueblo atómico, para que el brillo los tome.
+- Entrar o salir del campo de pruebas vuelve a aplicar la hora: antes una partida de noche empezaba con el sol de día.
+- Prueba: `lampGlow`.
+
 ## La mano va a lo que se toca con la tecla E (27 de diciembre de 2026)
 
 Segundo paso de la cinemática inversa. En tercera persona la mano izquierda iba a un punto fijo delante del cuerpo; el punto real (la manija, el objeto) solo lo usaba la primera persona.

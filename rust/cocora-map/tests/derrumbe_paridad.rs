@@ -48,7 +48,7 @@ fn casas_que_se_derrumban_iguales_que_node() {
     let node = include_str!("data/derrumbe.txt");
     let mut node = node.lines().filter(|l| !l.starts_with('#'));
     let mut m = Mapa::generar(202699.0);
-    assert_eq!(m.estructuras.destructible_houses.len(), 9);
+    assert_eq!(m.estructuras.destructible_houses.len(), 15);
     for h in &mut m.estructuras.destructible_houses {
         let mut rng = Mulberry32::new(h.id as u32 + 1);
         for i in 0..500 {

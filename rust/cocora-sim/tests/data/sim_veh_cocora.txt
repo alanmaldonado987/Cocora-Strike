@@ -14,9 +14,9 @@ conduce suzuki_gsxr 28e3c0459d890acc
 conduce bajaj_boxer a4ad537ce5327d1d
 jugador 0 804b90268442aada
 jugador 1 d86c22d6843beaef
-jugador 2 d1bb018297ab7209
+jugador 2 d793987d2c77e3e5
 jugador 3 65d461b6092d74c0
-jugador 4 8502c7d73e8a2f90
+jugador 4 783b6db324e8d27e
 jugador 5 5a93788607bda42e
 jugador 6 5c80c65a29ecde79
 jugador 7 f5b21767e5e12c65
@@ -30,26 +30,26 @@ jugador 14 018392a1f2c1d3a8
 jugador 15 f8e51db4a579b954
 jugador 16 b148a2ebd2cedf0e
 jugador 17 18c1ac8a038deb68
-jugador 18 2ae8bfb34e9e3e10
+jugador 18 bdf4e32798dd0529
 jugador 19 c91033c7f41ea682
 jugador 20 95737730a33da5b0
-jugador 21 c17b26a85ed076e4
+jugador 21 2ea2a18798e9f9a6
 jugador 22 d05693fee7f9307b
 jugador 23 490bb0c2ff52e1c5
 jugador 24 ed45878a262e48c0
 jugador 25 62ed6255abd57746
-jugador 26 f9868626207cd59a
+jugador 26 dd8f6a31023d5752
 jugador 27 c44a7eba3062521b
 jugador 28 7c271b855ee7b996
 jugador 29 f5d8845d027746a4
 jugador 30 064e586f392e6fdd
-jugador 31 4ecdc1abfbd1343a
+jugador 31 15c3f9ecb4797670
 jugador 32 33b5097251620d17
 jugador 33 836e9397a468ee43
 jugador 34 01c22f1b21ac2498
 jugador 35 75d907379a137c03
-jugador 36 05214c912c3bf7c5
-jugador 37 def78ea125609154
+jugador 36 2128a185b766221e
+jugador 37 cf987fc2fde4f844
 jugador 38 0879cf12c2b8abe4
 jugador 39 29d65a055575e1d6
-mapa cocora 202699 ceedebbc5c33a2bf8a39e446dde1367fb42bf09c16cff8b85b67312202b3669e
+mapa cocora 202699 3acb8e7272b657267c86508209c5c814fd79fc5cce76b2144305034b838c1b7b

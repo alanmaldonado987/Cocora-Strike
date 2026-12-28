@@ -235,7 +235,11 @@ impl Contexto {
         fine: bool,
     ) -> usize {
         // Lo de un objeto que cayó en una parcela no choca (usize::MAX: nadie usa ese id)
-        if self.cultivos.as_ref().is_some_and(|c| c.junto_al_fantasma((min_x + max_x) / 2.0, (min_z + max_z) / 2.0)) {
+        if self
+            .cultivos
+            .as_ref()
+            .is_some_and(|c| c.junto_al_fantasma((min_x + max_x) / 2.0, (min_z + max_z) / 2.0))
+        {
             return usize::MAX;
         }
         self.anotar(|| {
@@ -273,7 +277,11 @@ impl Contexto {
         meta: Option<usize>,
     ) -> usize {
         // Lo de un objeto que cayó en una parcela no choca (usize::MAX: nadie usa ese id)
-        if self.cultivos.as_ref().is_some_and(|c| c.junto_al_fantasma(x, z)) {
+        if self
+            .cultivos
+            .as_ref()
+            .is_some_and(|c| c.junto_al_fantasma(x, z))
+        {
             return usize::MAX;
         }
         self.anotar(|| format!("cilindro {tag} {}", hexs(&[x, z, r, min_y, max_y])));

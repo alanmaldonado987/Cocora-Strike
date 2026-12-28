@@ -22,6 +22,7 @@ import {
   VAULT_KIND,
   VAULT_LOW_MAX,
   VAULT_CLIMB_MAX,
+  SILL_CLIMB_MAX,
   VAULT_DURATION,
   CONTAINER_CLIMB_MAX
 } from '../../shared/physics/vault.js';
@@ -202,7 +203,7 @@ use crate::vehiculo::{Asiento, Caja, Circulo, RuedaTipo, TipoVehiculo, Turbo, Vu
   partes.push(moduloDe('VAULT_KIND', VAULT_KIND));
   partes.push(moduloDe('VAULT_DURATION', VAULT_DURATION));
   partes.push(
-    `/// \`VAULT_LOW_MAX\`, \`VAULT_CLIMB_MAX\` y \`CONTAINER_CLIMB_MAX\` (\`physics/vault.js\`)\npub const VAULT_LOW_MAX: f64 = ${f(VAULT_LOW_MAX)};\npub const VAULT_CLIMB_MAX: f64 = ${f(VAULT_CLIMB_MAX)};\npub const CONTAINER_CLIMB_MAX: f64 = ${f(CONTAINER_CLIMB_MAX)};\n`
+    `/// \`VAULT_LOW_MAX\`, \`VAULT_CLIMB_MAX\` y \`CONTAINER_CLIMB_MAX\` (\`physics/vault.js\`)\npub const VAULT_LOW_MAX: f64 = ${f(VAULT_LOW_MAX)};\npub const VAULT_CLIMB_MAX: f64 = ${f(VAULT_CLIMB_MAX)};\npub const SILL_CLIMB_MAX: f64 = ${f(SILL_CLIMB_MAX)};\npub const CONTAINER_CLIMB_MAX: f64 = ${f(CONTAINER_CLIMB_MAX)};\n`
   );
   partes.push(`/// \`SEATED_FEET_BELOW_SEAT\` (\`vehicles.js\`)\npub const SEATED_FEET_BELOW_SEAT: f64 = ${f(SEATED_FEET_BELOW_SEAT)};\n`);
   partes.push(`/// \`SEATED_EYE_HEIGHT\` (\`vehicles.js\`)\npub const SEATED_EYE_HEIGHT: f64 = ${f(SEATED_EYE_HEIGHT)};\n`);

@@ -6,10 +6,10 @@ pub mod epoca;
 
 mod accidente;
 pub mod casas;
-pub mod salento;
 mod cuevas;
 mod poblado;
 mod puentes;
+pub mod salento;
 
 use crate::contexto::Contexto;
 use crate::huella::{AHuella, Valor};

@@ -224,7 +224,9 @@ pub fn andenes(sx: f64, sz: f64, mut alto: impl FnMut(f64, f64) -> f64) -> Vec<A
                     tuck = if tall[i] { SIDEWALK_TUCK } else { 0.0 };
                 } else if !hits.is_empty() {
                     let lejos = |k: usize| (k as isize - i as isize).abs();
-                    let cerca = hits.iter().fold(hits[0], |a, &b| if lejos(b) < lejos(a) { b } else { a });
+                    let cerca = hits
+                        .iter()
+                        .fold(hits[0], |a, &b| if lejos(b) < lejos(a) { b } else { a });
                     d = reach[cerca];
                 }
                 let depth = r3(lot.setback + d);

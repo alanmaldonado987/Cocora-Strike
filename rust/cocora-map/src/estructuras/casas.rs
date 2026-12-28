@@ -477,9 +477,10 @@ pub(super) fn colocar(ctx: &mut Contexto, e: &mut Estructuras) {
         return;
     };
     for lot in salento::lotes(plaza.x, plaza.z) {
-        let (Some((_, tipo)), Some(proxy)) =
-            (d.casas.iter().find(|(k, _)| k == lot.key), d.modelo(lot.key))
-        else {
+        let (Some((_, tipo)), Some(proxy)) = (
+            d.casas.iter().find(|(k, _)| k == lot.key),
+            d.modelo(lot.key),
+        ) else {
             continue;
         };
         levantar(
@@ -549,269 +550,217 @@ fn levantar(
     rot_y: f64,
     reservado: bool,
 ) {
-        let d = datos::estructuras();
-        let (sx, sy, sz) = spot;
-        let rejilla = Rejilla::de(&tipo.dims);
-        let par = cuartos(rot_y).is_multiple_of(2);
-        let half_x = (if par { tipo.dims[0] } else { tipo.dims[2] }) * 0.5;
-        let half_z = (if par { tipo.dims[2] } else { tipo.dims[0] }) * 0.5;
-        let reach = js::hypot(&[half_x, half_z]) + 1.5;
-        if !reservado {
-            ctx.nivelar(sx, sz, half_x + 1.5, half_z + 1.5, sy, 4.0, false, None);
-            ctx.excluir(sx, sz, reach);
-        }
+    let d = datos::estructuras();
+    let (sx, sy, sz) = spot;
+    let rejilla = Rejilla::de(&tipo.dims);
+    let par = cuartos(rot_y).is_multiple_of(2);
+    let half_x = (if par { tipo.dims[0] } else { tipo.dims[2] }) * 0.5;
+    let half_z = (if par { tipo.dims[2] } else { tipo.dims[0] }) * 0.5;
+    let reach = js::hypot(&[half_x, half_z]) + 1.5;
+    if !reservado {
+        ctx.nivelar(sx, sz, half_x + 1.5, half_z + 1.5, sy, 4.0, false, None);
+        ctx.excluir(sx, sz, reach);
+    }
 
-        let mut h = Casa {
-            id: e.destructible_houses.len(),
-            key: type_key.to_string(),
-            x: js::to_fixed(sx, 3),
-            y: js::to_fixed(sy, 3),
-            z: js::to_fixed(sz, 3),
-            rot_y,
-            cells: Vec::new(),
-            door_ids: Vec::new(),
-            window_ids: Vec::new(),
-            tree: None,
-            tree_gift: None,
-            chests: None,
-            rejilla,
-        };
+    let mut h = Casa {
+        id: e.destructible_houses.len(),
+        key: type_key.to_string(),
+        x: js::to_fixed(sx, 3),
+        y: js::to_fixed(sy, 3),
+        z: js::to_fixed(sz, 3),
+        rot_y,
+        cells: Vec::new(),
+        door_ids: Vec::new(),
+        window_ids: Vec::new(),
+        tree: None,
+        tree_gift: None,
+        chests: None,
+        rejilla,
+    };
 
-        // Cajas del proxy en metros locales, sin los vanos y partidas por fragmento
-        let hojas = juntar_hojas(&tipo.doors);
-        let huecos: Vec<[f64; 6]> = hojas
-            .iter()
-            .map(hueco_puerta)
-            .chain(tipo.windows.iter().map(|w| hueco_ventana(w)))
-            .collect();
-        let mut locales = Vec::new();
-        colocar_proxy(d.cell, d.y_step, &proxy.boxes, 0.0, 0.0, 0.0, 0.0, |b| {
-            let mut trozos = vec![b];
-            for c in &huecos {
-                let mut sig = Vec::new();
-                for t in trozos {
-                    restar_caja(t, c, &mut sig);
-                }
-                trozos = sig;
-            }
+    // Cajas del proxy en metros locales, sin los vanos y partidas por fragmento
+    let hojas = juntar_hojas(&tipo.doors);
+    let huecos: Vec<[f64; 6]> = hojas
+        .iter()
+        .map(hueco_puerta)
+        .chain(tipo.windows.iter().map(|w| hueco_ventana(w)))
+        .collect();
+    let mut locales = Vec::new();
+    colocar_proxy(d.cell, d.y_step, &proxy.boxes, 0.0, 0.0, 0.0, 0.0, |b| {
+        let mut trozos = vec![b];
+        for c in &huecos {
+            let mut sig = Vec::new();
             for t in trozos {
-                rejilla.partir(t, &mut locales);
+                restar_caja(t, c, &mut sig);
             }
-        });
-        let mut metas: Vec<(usize, usize)> = Vec::new();
-        // Lo que queda por debajo del piso es la base: su colisión no pertenece al fragmento y nunca se apaga
-        let top = h.y + base_colision(tipo.piso(), d.y_step);
-        let meta_base = ctx
-            .colisiones
-            .nuevo_meta(Meta::CasaBase { house: h.id as f64 });
-        for (c, sub) in locales {
-            let w = h.caja_a_mundo(&sub);
-            let pos = match h.cells.iter().position(|f| f.c == c) {
-                Some(p) => p,
-                None => {
-                    h.cells.push(Fragmento {
-                        c,
-                        hp: DH_CELL_HP,
-                        destroyed: false,
-                        colliders: Vec::new(),
-                        min: [f64::INFINITY; 3],
-                        max: [f64::NEG_INFINITY; 3],
-                    });
-                    let m = ctx.colisiones.nuevo_meta(Meta::Casa {
-                        house: h.id as f64,
-                        cell: c as f64,
-                    });
-                    metas.push((c, m));
-                    h.cells.len() - 1
-                }
-            };
-            let meta = metas.iter().find(|(k, _)| *k == c).map(|&(_, m)| m);
-            let mut trozo = |y0: f64, y1: f64, meta: Option<usize>| {
-                let walk = y1 - y0 <= 0.6;
-                ctx.caja(
-                    w[0],
-                    w[1],
-                    y0,
-                    y1,
-                    w[4],
-                    w[5],
-                    walk,
-                    "house_chunk",
-                    meta,
-                    true,
-                )
-            };
-            if w[2] < top - 1e-4 {
-                trozo(w[2], js::min(w[3], top), Some(meta_base));
-            }
-            let id = (w[3] > top + 1e-4).then(|| trozo(js::max(w[2], top), w[3], meta));
-            let f = &mut h.cells[pos];
-            f.colliders.extend(id);
-            f.min[0] = js::min(f.min[0], w[0]);
-            f.max[0] = js::max(f.max[0], w[1]);
-            f.min[1] = js::min(f.min[1], w[2]);
-            f.max[1] = js::max(f.max[1], w[3]);
-            f.min[2] = js::min(f.min[2], w[4]);
-            f.max[2] = js::max(f.max[2], w[5]);
+            trozos = sig;
         }
+        for t in trozos {
+            rejilla.partir(t, &mut locales);
+        }
+    });
+    let mut metas: Vec<(usize, usize)> = Vec::new();
+    // Lo que queda por debajo del piso es la base: su colisión no pertenece al fragmento y nunca se apaga
+    let top = h.y + base_colision(tipo.piso(), d.y_step);
+    let meta_base = ctx
+        .colisiones
+        .nuevo_meta(Meta::CasaBase { house: h.id as f64 });
+    for (c, sub) in locales {
+        let w = h.caja_a_mundo(&sub);
+        let pos = match h.cells.iter().position(|f| f.c == c) {
+            Some(p) => p,
+            None => {
+                h.cells.push(Fragmento {
+                    c,
+                    hp: DH_CELL_HP,
+                    destroyed: false,
+                    colliders: Vec::new(),
+                    min: [f64::INFINITY; 3],
+                    max: [f64::NEG_INFINITY; 3],
+                });
+                let m = ctx.colisiones.nuevo_meta(Meta::Casa {
+                    house: h.id as f64,
+                    cell: c as f64,
+                });
+                metas.push((c, m));
+                h.cells.len() - 1
+            }
+        };
+        let meta = metas.iter().find(|(k, _)| *k == c).map(|&(_, m)| m);
+        let mut trozo = |y0: f64, y1: f64, meta: Option<usize>| {
+            let walk = y1 - y0 <= 0.6;
+            ctx.caja(
+                w[0],
+                w[1],
+                y0,
+                y1,
+                w[4],
+                w[5],
+                walk,
+                "house_chunk",
+                meta,
+                true,
+            )
+        };
+        if w[2] < top - 1e-4 {
+            trozo(w[2], js::min(w[3], top), Some(meta_base));
+        }
+        let id = (w[3] > top + 1e-4).then(|| trozo(js::max(w[2], top), w[3], meta));
+        let f = &mut h.cells[pos];
+        f.colliders.extend(id);
+        f.min[0] = js::min(f.min[0], w[0]);
+        f.max[0] = js::max(f.max[0], w[1]);
+        f.min[1] = js::min(f.min[1], w[2]);
+        f.max[1] = js::max(f.max[1], w[3]);
+        f.min[2] = js::min(f.min[2], w[4]);
+        f.max[2] = js::max(f.max[2], w[5]);
+    }
 
-        let q = cuartos(rot_y);
-        // Puertas del juego en los vanos de las hojas quitadas del modelo
-        for dd in &hojas {
-            let [x0, y0, z0, x1, y1, z1] = *dd;
-            let spans_x = x1 - x0 >= z1 - z0;
-            let (cx, cz) = ((x0 + x1) * 0.5, (z0 + z1) * 0.5);
-            let p = h.a_mundo(cx, y0, cz);
-            let (axis, out) = eje_y_afuera(&h, q, spans_x, cx, cz);
-            let width = js::max(x1 - x0, z1 - z0);
-            let height = y1 - y0;
-            let span = width * 0.5 - 0.02;
-            let thin = 0.08;
-            let b = if axis == "z" {
+    let q = cuartos(rot_y);
+    // Puertas del juego en los vanos de las hojas quitadas del modelo
+    for dd in &hojas {
+        let [x0, y0, z0, x1, y1, z1] = *dd;
+        let spans_x = x1 - x0 >= z1 - z0;
+        let (cx, cz) = ((x0 + x1) * 0.5, (z0 + z1) * 0.5);
+        let p = h.a_mundo(cx, y0, cz);
+        let (axis, out) = eje_y_afuera(&h, q, spans_x, cx, cz);
+        let width = js::max(x1 - x0, z1 - z0);
+        let height = y1 - y0;
+        let span = width * 0.5 - 0.02;
+        let thin = 0.08;
+        let b = if axis == "z" {
+            [
+                p.0 - span,
+                p.0 + span,
+                p.1,
+                p.1 + height,
+                p.2 - thin,
+                p.2 + thin,
+            ]
+        } else {
+            [
+                p.0 - thin,
+                p.0 + thin,
+                p.1,
+                p.1 + height,
+                p.2 - span,
+                p.2 + span,
+            ]
+        };
+        let door_id = format!("door_{}", e.doors.len() + 1);
+        let m = ctx.colisiones.nuevo_meta(Meta::Puerta {
+            door_id: door_id.clone(),
+        });
+        let col = ctx.caja(
+            b[0],
+            b[1],
+            b[2],
+            b[3],
+            b[4],
+            b[5],
+            false,
+            "door",
+            Some(m),
+            false,
+        );
+        e.doors.push(Puerta {
+            id: door_id.clone(),
+            x: js::to_fixed(p.0, 3),
+            y: js::to_fixed(p.1, 3),
+            z: js::to_fixed(p.2, 3),
+            axis,
+            width: js::to_fixed(width, 3),
+            height: js::to_fixed(height, 3),
+            depth: 0.13,
+            outward_sign: out,
+            swing_sign: -out,
+            style: "door_wood_panel",
+            house: h.id,
+            hp: 90.0,
+            collider: col,
+            shutter: None,
+        });
+        h.door_ids.push(door_id);
+    }
+    // Ventanas: vidrio y, si tenía contraventanas, una o dos hojas por fuera
+    for w in &tipo.windows {
+        let (x0, y0, z0, x1, y1, z1) = (w[0], w[1], w[2], w[3], w[4], w[5]);
+        let contraventanas = w.get(6).is_some_and(|&s| s != 0.0 && !s.is_nan());
+        let spans_x = x1 - x0 >= z1 - z0;
+        let (cx, cz) = ((x0 + x1) * 0.5, (z0 + z1) * 0.5);
+        let width = js::max(x1 - x0, z1 - z0);
+        let height = y1 - y0;
+        let (axis, out) = eje_y_afuera(&h, q, spans_x, cx, cz);
+        let p = h.a_mundo(cx, y0, cz);
+        let caja = |px: f64, pz: f64, span: f64, thin: f64| {
+            if axis == "z" {
                 [
-                    p.0 - span,
-                    p.0 + span,
+                    px - span,
+                    px + span,
                     p.1,
                     p.1 + height,
-                    p.2 - thin,
-                    p.2 + thin,
+                    pz - thin,
+                    pz + thin,
                 ]
             } else {
                 [
-                    p.0 - thin,
-                    p.0 + thin,
+                    px - thin,
+                    px + thin,
                     p.1,
                     p.1 + height,
-                    p.2 - span,
-                    p.2 + span,
+                    pz - span,
+                    pz + span,
                 ]
-            };
-            let door_id = format!("door_{}", e.doors.len() + 1);
-            let m = ctx.colisiones.nuevo_meta(Meta::Puerta {
-                door_id: door_id.clone(),
-            });
-            let col = ctx.caja(
-                b[0],
-                b[1],
-                b[2],
-                b[3],
-                b[4],
-                b[5],
-                false,
-                "door",
-                Some(m),
-                false,
-            );
-            e.doors.push(Puerta {
-                id: door_id.clone(),
-                x: js::to_fixed(p.0, 3),
-                y: js::to_fixed(p.1, 3),
-                z: js::to_fixed(p.2, 3),
-                axis,
-                width: js::to_fixed(width, 3),
-                height: js::to_fixed(height, 3),
-                depth: 0.13,
-                outward_sign: out,
-                swing_sign: -out,
-                style: "door_wood_panel",
-                house: h.id,
-                hp: 90.0,
-                collider: col,
-                shutter: None,
-            });
-            h.door_ids.push(door_id);
-        }
-        // Ventanas: vidrio y, si tenía contraventanas, una o dos hojas por fuera
-        for w in &tipo.windows {
-            let (x0, y0, z0, x1, y1, z1) = (w[0], w[1], w[2], w[3], w[4], w[5]);
-            let contraventanas = w.get(6).is_some_and(|&s| s != 0.0 && !s.is_nan());
-            let spans_x = x1 - x0 >= z1 - z0;
-            let (cx, cz) = ((x0 + x1) * 0.5, (z0 + z1) * 0.5);
-            let width = js::max(x1 - x0, z1 - z0);
-            let height = y1 - y0;
-            let (axis, out) = eje_y_afuera(&h, q, spans_x, cx, cz);
-            let p = h.a_mundo(cx, y0, cz);
-            let caja = |px: f64, pz: f64, span: f64, thin: f64| {
-                if axis == "z" {
-                    [
-                        px - span,
-                        px + span,
-                        p.1,
-                        p.1 + height,
-                        pz - thin,
-                        pz + thin,
-                    ]
-                } else {
-                    [
-                        px - thin,
-                        px + thin,
-                        p.1,
-                        p.1 + height,
-                        pz - span,
-                        pz + span,
-                    ]
-                }
-            };
-            // Vano abierto (sin vidrio ni hojas: -1 contraventanas): solo el alféizar saltable
-            let vano = w.get(6).is_some_and(|&s| s < 0.0);
-            let celda_alfeizar = rejilla.indice_de(cx, y0 - 0.06, cz);
-            if vano {
-                if let Some(pos) = h.cells.iter().position(|f| f.c == celda_alfeizar) {
-                    let sb = caja(p.0, p.2, width * 0.5 - 0.05, 0.18);
-                    let m = ctx.colisiones.nuevo_meta(Meta::Alfeizar {
-                        window_id: None,
-                        house: h.id as f64,
-                    });
-                    let col = ctx.caja(
-                        sb[0],
-                        sb[1],
-                        p.1 - 0.12,
-                        p.1,
-                        sb[4],
-                        sb[5],
-                        false,
-                        "sill",
-                        Some(m),
-                        true,
-                    );
-                    h.cells[pos].colliders.push(col);
-                }
-                continue;
             }
-            let win_id = format!("win_{}", e.windows.len() + 1);
-            let gb = caja(p.0, p.2, width * 0.5, 0.04);
-            let m = ctx.colisiones.nuevo_meta(Meta::Ventana {
-                window_id: win_id.clone(),
-            });
-            let col = ctx.caja(
-                gb[0],
-                gb[1],
-                gb[2],
-                gb[3],
-                gb[4],
-                gb[5],
-                false,
-                "window",
-                Some(m),
-                false,
-            );
-            e.windows.push(Ventana {
-                id: win_id.clone(),
-                x: js::to_fixed(p.0, 3),
-                y: js::to_fixed(p.1, 3),
-                z: js::to_fixed(p.2, 3),
-                axis,
-                width: js::to_fixed(width, 3),
-                height: js::to_fixed(height, 3),
-                house: h.id,
-                collider: col,
-            });
-            h.window_ids.push(win_id.clone());
-            // Alféizar saltable: pertenece al fragmento de la casa donde está
+        };
+        // Vano abierto (sin vidrio ni hojas: -1 contraventanas): solo el alféizar saltable
+        let vano = w.get(6).is_some_and(|&s| s < 0.0);
+        let celda_alfeizar = rejilla.indice_de(cx, y0 - 0.06, cz);
+        if vano {
             if let Some(pos) = h.cells.iter().position(|f| f.c == celda_alfeizar) {
                 let sb = caja(p.0, p.2, width * 0.5 - 0.05, 0.18);
                 let m = ctx.colisiones.nuevo_meta(Meta::Alfeizar {
-                    window_id: Some(win_id.clone()),
+                    window_id: None,
                     house: h.id as f64,
                 });
                 let col = ctx.caja(
@@ -828,117 +777,166 @@ fn levantar(
                 );
                 h.cells[pos].colliders.push(col);
             }
-            if !contraventanas {
-                continue;
-            }
-            let off = SHUTTER_OFFSET * out;
-            let sx = if axis == "x" { p.0 + off } else { p.0 };
-            let sz = if axis == "z" { p.2 + off } else { p.2 };
-            let leaves: usize = if width >= 0.8 { 2 } else { 1 };
-            let leaf_w = width / leaves as f64;
-            for k in 0..leaves {
-                let along = -width * 0.5 + leaf_w * (k as f64 + 0.5);
-                let lx = if axis == "z" { sx + along } else { sx };
-                let lz = if axis == "x" { sz + along } else { sz };
-                let hinge_max = leaves == 2 && k == 1;
-                let lb = caja(lx, lz, leaf_w * 0.5 - 0.01, 0.04);
-                let door_id = format!("door_{}", e.doors.len() + 1);
-                let m = ctx.colisiones.nuevo_meta(Meta::Puerta {
-                    door_id: door_id.clone(),
-                });
-                let col = ctx.caja(
-                    lb[0],
-                    lb[1],
-                    lb[2],
-                    lb[3],
-                    lb[4],
-                    lb[5],
-                    false,
-                    "door",
-                    Some(m),
-                    false,
-                );
-                let swing = if axis == "z" {
-                    if hinge_max {
-                        out
-                    } else {
-                        -out
-                    }
-                } else if hinge_max {
-                    -out
-                } else {
-                    out
-                };
-                e.doors.push(Puerta {
-                    id: door_id.clone(),
-                    x: js::to_fixed(lx, 3),
-                    y: js::to_fixed(p.1, 3),
-                    z: js::to_fixed(lz, 3),
-                    axis,
-                    width: js::to_fixed(leaf_w - 0.02, 3),
-                    height: js::to_fixed(height, 3),
-                    depth: 0.06,
-                    outward_sign: out,
-                    swing_sign: swing,
-                    style: "house_shutter",
-                    house: h.id,
-                    hp: SHUTTER_HP,
-                    collider: col,
-                    shutter: Some(Contraventana {
-                        hinge_max,
-                        window: win_id.clone(),
-                    }),
-                });
-                h.door_ids.push(door_id);
-            }
+            continue;
         }
-
-        // Botín dentro de la casa
-        let (spots, cands) = puntos_de_botin(ctx, &h, tipo);
-        for (i, p) in spots.iter().enumerate() {
-            ctx.agregar_botin(
-                p.0,
-                p.1 + 0.02,
-                p.2,
-                HOUSE_LOOT.get(i).copied().flatten(),
+        let win_id = format!("win_{}", e.windows.len() + 1);
+        let gb = caja(p.0, p.2, width * 0.5, 0.04);
+        let m = ctx.colisiones.nuevo_meta(Meta::Ventana {
+            window_id: win_id.clone(),
+        });
+        let col = ctx.caja(
+            gb[0],
+            gb[1],
+            gb[2],
+            gb[3],
+            gb[4],
+            gb[5],
+            false,
+            "window",
+            Some(m),
+            false,
+        );
+        e.windows.push(Ventana {
+            id: win_id.clone(),
+            x: js::to_fixed(p.0, 3),
+            y: js::to_fixed(p.1, 3),
+            z: js::to_fixed(p.2, 3),
+            axis,
+            width: js::to_fixed(width, 3),
+            height: js::to_fixed(height, 3),
+            house: h.id,
+            collider: col,
+        });
+        h.window_ids.push(win_id.clone());
+        // Alféizar saltable: pertenece al fragmento de la casa donde está
+        if let Some(pos) = h.cells.iter().position(|f| f.c == celda_alfeizar) {
+            let sb = caja(p.0, p.2, width * 0.5 - 0.05, 0.18);
+            let m = ctx.colisiones.nuevo_meta(Meta::Alfeizar {
+                window_id: Some(win_id.clone()),
+                house: h.id as f64,
+            });
+            let col = ctx.caja(
+                sb[0],
+                sb[1],
+                p.1 - 0.12,
+                p.1,
+                sb[4],
+                sb[5],
+                false,
+                "sill",
+                Some(m),
                 true,
             );
+            h.cells[pos].colliders.push(col);
         }
-        // Arbolito con su regalo: adentro y lejos de las puertas
-        let puertas: Vec<(f64, f64)> = e
-            .doors
-            .iter()
-            .filter(|p| p.house == h.id && p.shutter.is_none())
-            .map(|p| (p.x, p.z))
-            .collect();
-        let r3 = |v: f64| js::to_fixed(v, 3);
-        if let Some((at, regalo)) = sitio_del_arbolito(ctx, &h, &cands, &spots, &puertas) {
-            let t = [r3(at.0), r3(at.1), r3(at.2)];
-            h.tree = Some(t);
-            h.tree_gift = Some([r3(regalo.0), r3(regalo.1), r3(regalo.2)]);
-            let m = ctx.colisiones.nuevo_meta(Meta::Arbolito { house: h.id as f64 });
-            ctx.cilindro(
-                t[0],
-                t[2],
-                MINI_TREE_TRUNK_RADIUS,
-                t[1],
-                t[1] + MINI_TREE_HEIGHT,
-                "house_tree",
+        if !contraventanas {
+            continue;
+        }
+        let off = SHUTTER_OFFSET * out;
+        let sx = if axis == "x" { p.0 + off } else { p.0 };
+        let sz = if axis == "z" { p.2 + off } else { p.2 };
+        let leaves: usize = if width >= 0.8 { 2 } else { 1 };
+        let leaf_w = width / leaves as f64;
+        for k in 0..leaves {
+            let along = -width * 0.5 + leaf_w * (k as f64 + 0.5);
+            let lx = if axis == "z" { sx + along } else { sx };
+            let lz = if axis == "x" { sz + along } else { sz };
+            let hinge_max = leaves == 2 && k == 1;
+            let lb = caja(lx, lz, leaf_w * 0.5 - 0.01, 0.04);
+            let door_id = format!("door_{}", e.doors.len() + 1);
+            let m = ctx.colisiones.nuevo_meta(Meta::Puerta {
+                door_id: door_id.clone(),
+            });
+            let col = ctx.caja(
+                lb[0],
+                lb[1],
+                lb[2],
+                lb[3],
+                lb[4],
+                lb[5],
+                false,
+                "door",
                 Some(m),
+                false,
             );
+            let swing = if axis == "z" {
+                if hinge_max {
+                    out
+                } else {
+                    -out
+                }
+            } else if hinge_max {
+                -out
+            } else {
+                out
+            };
+            e.doors.push(Puerta {
+                id: door_id.clone(),
+                x: js::to_fixed(lx, 3),
+                y: js::to_fixed(p.1, 3),
+                z: js::to_fixed(lz, 3),
+                axis,
+                width: js::to_fixed(leaf_w - 0.02, 3),
+                height: js::to_fixed(height, 3),
+                depth: 0.06,
+                outward_sign: out,
+                swing_sign: swing,
+                style: "house_shutter",
+                house: h.id,
+                hp: SHUTTER_HP,
+                collider: col,
+                shutter: Some(Contraventana {
+                    hinge_max,
+                    window: win_id.clone(),
+                }),
+            });
+            h.door_ids.push(door_id);
         }
-        if let Some(&(_, cuantos)) = HOUSE_CHESTS.iter().find(|(k, _)| *k == type_key) {
-            let ocupados: Vec<(f64, f64)> = h.tree.iter().map(|t| (t[0], t[2])).collect();
-            let piso = h.y + tipo.piso();
-            let cofres = sitios_de_cofres(ctx, &h, &cands, cuantos, &ocupados, &spots, piso);
-            h.chests = Some(
-                cofres
-                    .iter()
-                    .map(|c| [r3(c.0), r3(c.1), r3(c.2)])
-                    .collect(),
-            );
-        }
-        e.destructible_houses.push(h);
+    }
+
+    // Botín dentro de la casa
+    let (spots, cands) = puntos_de_botin(ctx, &h, tipo);
+    for (i, p) in spots.iter().enumerate() {
+        ctx.agregar_botin(
+            p.0,
+            p.1 + 0.02,
+            p.2,
+            HOUSE_LOOT.get(i).copied().flatten(),
+            true,
+        );
+    }
+    // Arbolito con su regalo: adentro y lejos de las puertas
+    let puertas: Vec<(f64, f64)> = e
+        .doors
+        .iter()
+        .filter(|p| p.house == h.id && p.shutter.is_none())
+        .map(|p| (p.x, p.z))
+        .collect();
+    let r3 = |v: f64| js::to_fixed(v, 3);
+    if let Some((at, regalo)) = sitio_del_arbolito(ctx, &h, &cands, &spots, &puertas) {
+        let t = [r3(at.0), r3(at.1), r3(at.2)];
+        h.tree = Some(t);
+        h.tree_gift = Some([r3(regalo.0), r3(regalo.1), r3(regalo.2)]);
+        let m = ctx
+            .colisiones
+            .nuevo_meta(Meta::Arbolito { house: h.id as f64 });
+        ctx.cilindro(
+            t[0],
+            t[2],
+            MINI_TREE_TRUNK_RADIUS,
+            t[1],
+            t[1] + MINI_TREE_HEIGHT,
+            "house_tree",
+            Some(m),
+        );
+    }
+    if let Some(&(_, cuantos)) = HOUSE_CHESTS.iter().find(|(k, _)| *k == type_key) {
+        let ocupados: Vec<(f64, f64)> = h.tree.iter().map(|t| (t[0], t[2])).collect();
+        let piso = h.y + tipo.piso();
+        let cofres = sitios_de_cofres(ctx, &h, &cands, cuantos, &ocupados, &spots, piso);
+        h.chests = Some(cofres.iter().map(|c| [r3(c.0), r3(c.1), r3(c.2)]).collect());
+    }
+    e.destructible_houses.push(h);
 }
 
 /// Un sitio libre de la planta baja.
@@ -975,9 +973,7 @@ fn sitio_del_arbolito(
     for (i, c) in cands.iter().enumerate() {
         let around: Vec<usize> = (0..cands.len())
             .filter(|&j| {
-                j != i
-                    && plano(xz(&cands[j]), xz(c)) < 0.75
-                    && js::abs(cands[j].1 - c.1) < 0.1
+                j != i && plano(xz(&cands[j]), xz(c)) < 0.75 && js::abs(cands[j].1 - c.1) < 0.1
             })
             .collect();
         let side: Vec<usize> = around

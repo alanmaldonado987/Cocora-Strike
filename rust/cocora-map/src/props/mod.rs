@@ -9,7 +9,6 @@ mod rocas;
 mod urbano;
 mod vegetacion;
 
-use std::collections::HashSet;
 use crate::contexto::Contexto;
 pub use crate::contexto::Fauna;
 use crate::estructuras::Estructuras;
@@ -18,6 +17,7 @@ use crate::huella::{AHuella, Valor};
 use crate::rio::{water_profile_at, PerfilAgua};
 use crate::valle_datos::ROCK_DRAW_Y_OFFSET;
 use cocora_math::{js, Mulberry32};
+use std::collections::HashSet;
 
 /// Un objeto de las listas sin forma propia: `{ x, y, z, scale, rotY }`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -292,7 +292,12 @@ pub fn construir(ctx: &mut Contexto, e: &Estructuras) -> Props {
     urbano::colocar(&mut g);
     especies::colocar(&mut g);
     // Fuera lo que quedó dentro de una parcela de café (las matas no: son el cultivo)
-    let fantasmas = g.ctx.cultivos.take().map(|c| c.fantasmas).unwrap_or_default();
+    let fantasmas = g
+        .ctx
+        .cultivos
+        .take()
+        .map(|c| c.fantasmas)
+        .unwrap_or_default();
     // (como la clave de texto de JS: -0 y 0 son el mismo sitio)
     let llave = |x: f64, z: f64| ((x + 0.0).to_bits(), (z + 0.0).to_bits());
     let matas: HashSet<(u64, u64)> = g.p.coffee_bushes.iter().map(|c| llave(c.x, c.z)).collect();
@@ -309,10 +314,32 @@ pub fn construir(ctx: &mut Contexto, e: &Estructuras) -> Props {
             ($($lista:ident),*) => { $( g.p.$lista.retain(|o| !fuera.contains(&llave(o.x, o.z))); )* };
         }
         limpiar!(
-            wax_palms, cloud_trees, stealth_bushes, ferns, tall_grass, boulders, river_cobbles, river_foam,
-            stone_walls, coffee_sacks, barrels, wooden_carts, fences, fallen_logs, park_benches_rustic,
-            park_benches_modern, equestrian_trails, mossy_paths, stone_steps, streetlights_mountain,
-            streetlights_twin, streetlights_lantern, jungle_trees, jungle_palms, guadua, plantains
+            wax_palms,
+            cloud_trees,
+            stealth_bushes,
+            ferns,
+            tall_grass,
+            boulders,
+            river_cobbles,
+            river_foam,
+            stone_walls,
+            coffee_sacks,
+            barrels,
+            wooden_carts,
+            fences,
+            fallen_logs,
+            park_benches_rustic,
+            park_benches_modern,
+            equestrian_trails,
+            mossy_paths,
+            stone_steps,
+            streetlights_mountain,
+            streetlights_twin,
+            streetlights_lantern,
+            jungle_trees,
+            jungle_palms,
+            guadua,
+            plantains
         );
     }
     g.p

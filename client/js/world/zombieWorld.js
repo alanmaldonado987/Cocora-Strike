@@ -1,0 +1,282 @@
+// client/js/world/zombieWorld.js
+// Modo Zombie: lo que se ve y se toca del mapa del modo (sitios en ZOMBIE_LAYOUT, shared/zombieMode.js):
+//   - Barreras: un muro de tablas de lado a lado del pueblo, con su precio pintado. El choque es la misma caja que pone
+//     el servidor (addZombieBarriers) en el mapa del cliente; al comprarla se apaga la caja y se quita el muro.
+//   - Armas de pared: un poste con un tablero que dice el arma y lo que cuesta.
+//   - Caja de armas (un cajón con su tablero) y puestos de ventajas (tablero con el nombre y lo que hace).
+//   - Máquina de mejora (tablero morado) y potenciadores: rombos de color que giran donde cayó el zombi.
+// `nearest` dice qué se puede comprar desde donde está el jugador (main.js muestra el aviso y manda la compra con E).
+
+import * as THREE from 'three';
+import { LOOT_TYPES } from '/shared/mapData.js';
+import { ZOMBIE_CONFIG, ZOMBIE_LAYOUT, ZOMBIE_PERKS, ZOMBIE_POWERUPS, addZombieBarriers } from '/shared/zombieMode.js';
+
+/** Largo (m) de cada repetición de la textura del muro: un precio cada tantos metros. */
+const WALL_TILE_M = 8;
+const BOARD_W = 1.5;
+const BOARD_H = 0.85;
+const BOARD_Y = 1.75;
+
+/** Nombre corto del arma para el tablero y el aviso. */
+export function wallWeaponLabel(weapon) {
+  return LOOT_TYPES[weapon]?.label || weapon;
+}
+
+function canvasTexture(w, h, draw) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  draw(/** @type {CanvasRenderingContext2D} */ (c.getContext('2d')), w, h);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Tablas verticales oscuras con una franja de aviso arriba y el precio pintado con brocha. */
+function wallTexture(cost) {
+  const tex = canvasTexture(512, 256, (g, w, h) => {
+    g.fillStyle = '#2b211a';
+    g.fillRect(0, 0, w, h);
+    const plank = 32;
+    for (let x = 0; x < w; x += plank) {
+      const shade = 34 + ((x / plank) * 37) % 22;
+      g.fillStyle = `rgb(${shade + 22}, ${shade + 8}, ${shade - 4})`;
+      g.fillRect(x + 1, 0, plank - 2, h);
+    }
+    // Travesaños y franja amarilla y negra
+    g.fillStyle = 'rgba(20, 14, 10, 0.75)';
+    g.fillRect(0, 70, w, 10);
+    g.fillRect(0, 196, w, 10);
+    for (let x = -32; x < w; x += 32) {
+      g.fillStyle = (x / 32) % 2 ? '#111' : '#eab308';
+      g.beginPath();
+      g.moveTo(x, 22);
+      g.lineTo(x + 32, 22);
+      g.lineTo(x + 48, 0);
+      g.lineTo(x + 16, 0);
+      g.fill();
+    }
+    g.font = '900 78px "Arial Black", Arial, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = 'rgba(0, 0, 0, 0.55)';
+    g.fillText(String(cost), w / 2 + 3, 141);
+    g.fillStyle = '#f3ead7';
+    g.fillText(String(cost), w / 2, 138);
+  });
+  tex.wrapS = THREE.RepeatWrapping;
+  return tex;
+}
+
+/** Tablero de un puesto: nombre arriba y, en grande, el precio o lo que hace (se lee de noche: material sin luces). */
+function boardTexture(label, cost, accent = '#eab308') {
+  return canvasTexture(512, 288, (g, w, h) => {
+    g.fillStyle = '#16110d';
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = accent;
+    g.lineWidth = 8;
+    g.strokeRect(8, 8, w - 16, h - 16);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#f3ead7';
+    let size = 44;
+    do {
+      g.font = `800 ${size}px Arial, sans-serif`;
+      size -= 2;
+    } while (g.measureText(label).width > w - 48 && size > 18);
+    g.fillText(label, w / 2, 96);
+    g.fillStyle = accent;
+    size = 96;
+    do {
+      g.font = `900 ${size}px "Arial Black", Arial, sans-serif`;
+      size -= 4;
+    } while (g.measureText(String(cost)).width > w - 48 && size > 28);
+    g.fillText(String(cost), w / 2, 196);
+  });
+}
+
+/**
+ * @param {{ scene: import('three').Scene }} deps
+ */
+export function createZombieWorld({ scene }) {
+  const layout = ZOMBIE_LAYOUT;
+  /** @type {any} */
+  let map = null;
+  /** @type {import('three').Group | null} */
+  let group = null;
+  /** @type {Map<string, any>} */
+  let colliders = new Map();
+  /** @type {Map<string, import('three').Object3D>} */
+  const walls = new Map();
+  const opened = new Set();
+  /** @type {{ dispose(): void }[]} */
+  const disposables = [];
+
+  function build(m) {
+    map = m;
+    colliders = addZombieBarriers(m, layout);
+    m.physics?.refresh?.();
+    group = new THREE.Group();
+    group.name = 'zombie-mode';
+    const b = m.playBounds;
+    const len = b.maxZ - b.minZ;
+    for (const def of layout.barriers) {
+      const y = m.getTerrainHeightAt(def.x, 0);
+      const geo = new THREE.BoxGeometry(layout.barrierThickness, layout.barrierHeight, len);
+      const tex = wallTexture(def.cost);
+      tex.repeat.set(len / WALL_TILE_M, 1);
+      const mat = new THREE.MeshLambertMaterial({ map: tex, emissive: 0x2a2018 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(def.x, y + layout.barrierHeight / 2, (b.minZ + b.maxZ) / 2);
+      group.add(mesh);
+      walls.set(def.id, mesh);
+      disposables.push(geo, mat, tex);
+    }
+    const postGeo = new THREE.BoxGeometry(0.14, BOARD_Y, 0.14);
+    const boardGeo = new THREE.BoxGeometry(BOARD_W, BOARD_H, 0.07);
+    const dark = new THREE.MeshLambertMaterial({ color: 0x2b211a });
+    disposables.push(postGeo, boardGeo, dark);
+    const addBoard = (x, z, title, big, accent) => {
+      const y = m.getTerrainHeightAt(x, z);
+      const tex = boardTexture(title, big, accent);
+      const face = new THREE.MeshBasicMaterial({ map: tex });
+      disposables.push(tex, face);
+      const post = new THREE.Mesh(postGeo, dark);
+      post.position.set(x, y + BOARD_Y / 2, z);
+      // Caras ±Z con el letrero (hacia la calle y hacia las casas)
+      const board = new THREE.Mesh(boardGeo, [dark, dark, dark, dark, face, face]);
+      board.position.set(x, y + BOARD_Y, z);
+      group.add(post, board);
+      return y;
+    };
+    for (const def of layout.wallWeapons) addBoard(def.x, def.z, wallWeaponLabel(def.weapon), def.cost);
+    for (const st of layout.perkStations) addBoard(st.x, st.z, ZOMBIE_PERKS[st.perk].name, ZOMBIE_PERKS[st.perk].desc, '#4ade80');
+    if (layout.upgradeStation) addBoard(layout.upgradeStation.x, layout.upgradeStation.z, 'Mejorar arma', ZOMBIE_CONFIG.costs.upgrade, '#c084fc');
+    if (layout.mysteryBox) {
+      const { x, z } = layout.mysteryBox;
+      const y = addBoard(x, z - 0.6, 'Caja de armas', ZOMBIE_CONFIG.costs.mysteryBox, '#60a5fa');
+      const crateGeo = new THREE.BoxGeometry(1.7, 0.7, 0.8);
+      const crateMat = new THREE.MeshLambertMaterial({ color: 0x4a3423, emissive: 0x10203a });
+      disposables.push(crateGeo, crateMat);
+      const crate = new THREE.Mesh(crateGeo, crateMat);
+      crate.position.set(x, y + 0.35, z);
+      group.add(crate);
+    }
+    scene.add(group);
+  }
+
+  // Potenciadores en el suelo: un rombo de color por cada uno, girando y subiendo y bajando
+  /** @type {Map<string, import('three').Mesh>} */
+  const powerups = new Map();
+  const puGeo = new THREE.OctahedronGeometry(0.38);
+  /** @type {Record<string, import('three').Material>} */
+  const puMats = {};
+  let spinTimer = 0;
+  function spin() {
+    const t = performance.now() / 1000;
+    for (const mesh of powerups.values()) {
+      mesh.rotation.y = t * 2.4;
+      mesh.position.y = mesh.userData.baseY + Math.sin(t * 3) * 0.12;
+    }
+  }
+  function addPowerup(pu) {
+    if (!group || powerups.has(pu.id) || !ZOMBIE_POWERUPS[pu.type]) return;
+    puMats[pu.type] ??= new THREE.MeshBasicMaterial({ color: ZOMBIE_POWERUPS[pu.type].color });
+    const mesh = new THREE.Mesh(puGeo, puMats[pu.type]);
+    mesh.userData.baseY = pu.y + 1;
+    mesh.position.set(pu.x, pu.y + 1, pu.z);
+    group.add(mesh);
+    powerups.set(pu.id, mesh);
+    if (!spinTimer) spinTimer = setInterval(spin, 33);
+  }
+  function removePowerup(id) {
+    const mesh = powerups.get(id);
+    if (!mesh) return;
+    group?.remove(mesh);
+    powerups.delete(id);
+    if (!powerups.size) {
+      clearInterval(spinTimer);
+      spinTimer = 0;
+    }
+  }
+
+  /** Quita lo del modo: el mapa puede servir para otra partida, así que sus muros quedan apagados. */
+  function clear() {
+    if (!map) return;
+    for (const col of colliders.values()) col.enabled = false;
+    map.physics?.refresh?.();
+    for (const id of [...powerups.keys()]) removePowerup(id);
+    if (group) scene.remove(group);
+    for (const d of disposables.splice(0)) d.dispose();
+    walls.clear();
+    opened.clear();
+    colliders = new Map();
+    group = null;
+    map = null;
+  }
+
+  /** Barrera comprada: se quita el muro y deja de chocar. */
+  function openBarrier(id) {
+    if (!map || opened.has(id)) return;
+    opened.add(id);
+    const col = colliders.get(id);
+    if (col) col.enabled = false;
+    map.physics?.refresh?.();
+    const mesh = walls.get(id);
+    if (mesh) group?.remove(mesh);
+  }
+
+  /**
+   * Pone el modo sobre el mapa de la partida (lo arma si hace falta) con las barreras que ya se compraron.
+   * @param {any} m mapa del cliente
+   * @param {{ opened?: string[], powerups?: any[] } | null} data resumen del servidor
+   */
+  function sync(m, data) {
+    if (!m?.playBounds) return;
+    if (m !== map) {
+      clear();
+      build(m);
+    }
+    for (const id of data?.opened || []) openBarrier(id);
+    if (data?.powerups) {
+      const ids = new Set(data.powerups.map((pu) => pu.id));
+      for (const id of [...powerups.keys()]) if (!ids.has(id)) removePowerup(id);
+      for (const pu of data.powerups) addPowerup(pu);
+    }
+  }
+
+  /**
+   * Lo que se puede comprar desde (x, z): el puesto más cercano (arma de pared, caja o ventaja) o una barrera cerrada
+   * a un paso.
+   * @returns {{ kind: 'weapon' | 'barrier' | 'box' | 'perk' | 'upgrade', id: string, def: any } | null}
+   */
+  function nearest(x, z) {
+    if (!map) return null;
+    /** @type {{ kind: 'weapon' | 'barrier' | 'box' | 'perk' | 'upgrade', id: string, def: any } | null} */
+    let best = null;
+    let bestD = layout.buyRange;
+    const spot = (kind, id, def) => {
+      const d = Math.hypot(x - def.x, z - def.z);
+      if (d <= bestD) {
+        bestD = d;
+        best = { kind, id, def };
+      }
+    };
+    for (const def of layout.wallWeapons) spot('weapon', def.id, def);
+    for (const st of layout.perkStations) spot('perk', st.id, st);
+    if (layout.mysteryBox) spot('box', 'box', layout.mysteryBox);
+    if (layout.upgradeStation) spot('upgrade', 'upgrade', layout.upgradeStation);
+    if (best) return best;
+    for (const def of layout.barriers) {
+      if (opened.has(def.id)) continue;
+      const d = Math.abs(x - def.x);
+      if (d <= bestD) {
+        bestD = d;
+        best = { kind: 'barrier', id: def.id, def };
+      }
+    }
+    return best;
+  }
+
+  return { sync, clear, openBarrier, addPowerup, removePowerup, nearest, isActive: () => Boolean(map) };
+}

@@ -411,7 +411,9 @@ export function setArmsOutfit(character, colorIdx = 0) {
     SHARED.fpoEnabled.value = 0;
     return null;
   }
-  const id = resolveOutfitCharacter(character, colorIdx);
+  // Un cuerpo sin ropa de brazos propia (los zombis, que no son jugables) lleva la del soldado base
+  const resolved = resolveOutfitCharacter(character, colorIdx);
+  const id = OUTFITS[resolved] ? resolved : 'base';
   const o = OUTFITS[id];
   _current = id;
   SHARED.fpoEnabled.value = 1;

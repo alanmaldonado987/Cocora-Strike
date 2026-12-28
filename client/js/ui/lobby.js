@@ -46,7 +46,7 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
    */
   function applyHostControls() {
     const host = isSelfHost();
-    for (const el of [ui.btnStartSolo, ui.btnStartPractice, ui.btnStartMatch, ui.btnStartTeams, ui.btnStartResurgence, ui.btnAddBot, ui.btnClearBots, ui.botDifficultySelect, ui.botCountSelect, ui.aircraftTypeSelect, ui.mapSelect, ui.timeOfDaySelect, ui.cloudinessSelect]) {
+    for (const el of [ui.btnStartSolo, ui.btnStartPractice, ui.btnStartMatch, ui.btnStartTeams, ui.btnStartResurgence, ui.btnStartZombies, ui.btnAddBot, ui.btnClearBots, ui.botDifficultySelect, ui.botCountSelect, ui.aircraftTypeSelect, ui.mapSelect, ui.timeOfDaySelect, ui.cloudinessSelect]) {
       if (!el) continue;
       el.disabled = !host;
       el.title = host ? el.title.replace(/ \(solo el anfitrión\)$/, '') : `${el.title.replace(/ \(solo el anfitrión\)$/, '')} (solo el anfitrión)`;
@@ -160,7 +160,11 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
     const kicker = $('gameover-kicker');
     if (kicker) kicker.textContent = iWon ? 'Victoria' : 'Fin de la partida';
     ui.gameoverScreen.classList.toggle('go-won', iWon);
-    if (data.teams?.kind === 'resurgence') {
+    if (data.zombies) {
+      // Modo Zombie: hasta qué ronda se llegó, las bajas de todos y los puntos
+      ui.gameoverTitle.textContent = `RONDA ${data.zombies.round}`;
+      ui.gameoverWinner.textContent = `Sobrevivieron hasta la ronda ${data.zombies.round} · ${data.zombies.kills} zombis abatidos · ${data.zombies.points} puntos`;
+    } else if (data.teams?.kind === 'resurgence') {
       // Modo Resurgimiento: bajas y muertes de cada escuadra y el que más bajas hizo
       const { winner, score, deaths, labels, bestId } = data.teams;
       const best = (data.ranking || []).find((r) => r.id === bestId);
@@ -333,6 +337,12 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
       const timeOfDay = ui.timeOfDaySelect?.value || 'day';
       const cloudiness = ui.cloudinessSelect?.value || 'auto';
       net.startGame({ resurgence: true, timeOfDay, cloudiness });
+    });
+
+    // Modo Zombie: el servidor pone el escenario y la noche (shared/zombieMode.js)
+    ui.btnStartZombies?.addEventListener('click', () => {
+      audio.init();
+      net.startGame({ zombies: true });
     });
 
     ui.btnStartMatch.addEventListener('click', () => {

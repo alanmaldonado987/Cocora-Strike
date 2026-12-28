@@ -13,6 +13,55 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Modo Zombie: núcleo (23 de diciembre de 2026)
+
+Modo nuevo en el menú: supervivencia cooperativa por rondas, solo humanos, en el Pueblo atómico y de noche. No cambia los demás modos.
+
+- **Ajustes y reglas** (`shared/zombieMode.js`, `ZOMBIE_CONFIG`): todo lo que se puede tocar (vida, cantidades, tiempos, puntos y los costos de la fase siguiente) y las fórmulas puras.
+  - Zombis por ronda: `4 + 2r + 0,15r²`, y la mitad más por cada jugador extra (6 en la ronda 1, 39 en la 10).
+  - Vida: 150, +100 por ronda hasta la 9 y ×1,1 por ronda después.
+  - Paso: trotan (4,2 m/s) en las rondas 1–2 y corren (6,4 m/s) desde la 3; en la primera ronda de cada paso un tercio va al anterior. Antes caminaban hasta la ronda 2 y corrían desde la 5.
+- **Servidor** (`server/room/zombies.js`, estado en `room.zombieMatch`):
+  - Rondas con cola de aparición, tope de 24 vivos y 5 s de pausa entre rondas.
+  - Los zombis son participantes con `isZombie` (cuerpos propios, ver «Cuerpos de zombi»): reciben balas, cabeza y explosiones como cualquiera. Van al jugador más cercano por la malla de los bots y golpean (50 de daño cada 0,8 s).
+  - Puntos: +10 por impacto, 60 por baja, 100 a la cabeza y 130 con el machete. `spendZombiePoints` queda listo para las compras.
+  - Se empieza con pistola (15 + 32 balas), machete, 2 granadas y 500 puntos. La vida vuelve sola tras 5 s sin golpes.
+  - Quien cae vuelve al empezar la ronda siguiente; sin nadie en pie termina la partida (ronda, bajas y puntos).
+- **Cliente:** tarjeta «Zombie» en el menú, marcador (`client/js/ui/zombieHud.js`: ronda en números romanos, puntos con las ganancias flotando, zombis que faltan y aviso de ronda) y pantalla final propia.
+- Prueba nueva: `test/zombieMode.test.js`. Probado en el juego: empieza, se ve de noche, los zombis llegan y golpean, y termina. Disparar y ver subir los puntos en pantalla solo está cubierto por la prueba.
+- **Barreras y armas de pared** (sitios y precios en `ZOMBIE_LAYOUT`, `shared/zombieMode.js`):
+  - Cuatro muros norte-sur parten el pueblo en franjas. Se empieza en la del centro; de pie junto a un muro, **E** lo compra (750, 1000 y 1250 puntos) y se quita entero. Los zombis solo nacen en las franjas abiertas.
+  - Seis puestos de armas: revólver (500) y subfusil (1000) en el centro; escopeta, carabina, AK-47 y ametralladora (hasta 3000) en las otras franjas. Si ya se tiene el arma, se compra su munición a mitad de precio. El arma nueva reemplaza a la del mismo grupo.
+  - El servidor cobra y decide (`handleZombieBuy`); el muro es la misma caja de choque en servidor y cliente (`addZombieBarriers`). Dibujo y aviso de compra en `client/js/world/zombieWorld.js`.
+  - Probado en el juego: se ven los muros con su precio y los tableros, sale el aviso y se compra el revólver con E. Abrir una barrera jugando solo está cubierto por la prueba. Las balas atraviesan los muros.
+- **Caja de armas y ventajas** (`ZOMBIE_PERKS` y `ZOMBIE_LAYOUT` en `shared/zombieMode.js`):
+  - Caja de armas (franja del centro, 950 puntos): da al azar un arma que no se tenga, entre ocho (incluye francotirador y lanzacohetes), y la deja en la mano.
+  - Tres ventajas, una vez cada una, que se pierden al caer: **Segundo Aire** (te levanta una vez con la vida llena; 500 jugando solo, 1500 con más gente), **Caldo de Costilla** (vida 250; 2500) y **Aguardiente Bravo** (+50 % de daño a los zombis con balas y machete; 2000).
+  - El servidor aplica todo (`handleZombieBuy`, `zombieDamageScale`, `emitZombiePerks`); el cliente dibuja los puestos, muestra el aviso y las ventajas que se tienen junto a los puntos.
+  - Probado en el juego: se ven los avisos de la caja y de las tres ventajas con su precio. Comprarlas y sus efectos solo están cubiertos por las pruebas.
+- **Máquina de mejora y potenciadores** (`ZOMBIE_POWERUPS` y `ZOMBIE_CONFIG` en `shared/zombieMode.js`):
+  - Máquina de mejora (Lejano Este, 5000 puntos): el arma que se lleva en la mano hace el doble de daño a los zombis y queda con el cargador lleno y munición. Una vez por arma; la mejora se pierde al caer o al cambiar el arma por otra de su grupo.
+  - Potenciadores: un zombi deja uno al morir con 4 % de probabilidad (máximo 4 por ronda), dura 30 s en el suelo, se recoge al pasar y vale para todos. **Munición Llena**, **Tiro Mortal** (30 s: una bala o un machetazo mata), **Puntos Dobles** (30 s) y **Dinamita** (mueren todos los zombis vivos y 400 puntos a cada jugador).
+  - Servidor: `maybeDropZombiePowerup`, `takeZombiePowerup` y la compra `upgrade` en `handleZombieBuy`. Cliente: rombos de color que giran (`zombieWorld.js`), cartel al recogerlo y contador de los que duran junto a los puntos.
+  - Probado en el juego: el aviso de la máquina y, con mensajes simulados, los rombos, el cartel y el contador. Recogerlos y sus efectos solo están cubiertos por las pruebas.
+- **Cuerpos de zombi** (`ZOMBIE_BODY_VARIANTS` en `client/js/player/characterModels.js`; ids en `characters` de `ZOMBIE_CONFIG`):
+  - Siete cuerpos hechos con Meshy como los demás personajes (`meshy_output/personaje-zombi1…7`): hombre, mujer, viejo, vieja, gordo, flaco y deforme. Cada zombi sale con uno al azar.
+  - Van en una lista aparte de `CHARACTER_VARIANTS`: no salen en el selector de la sala, no se precargan y no entran en las pruebas de los 20 cuerpos. Se cargan al aparecer el primero.
+  - **No pasarles `tools/fix_skin_weights.mjs`:** al zombi 1 le dejó la malla en picos. Se usan tal como salen de `build_meshy_character.mjs`.
+  - Probado en el juego: en una partida se vieron bien el hombre, el gordo y el flaco, caminando. Mujer, viejo, vieja y deforme no se han visto de cerca.
+  - Al morir y mirar por los ojos de un zombi, los brazos usan la ropa del soldado base (`setArmsOutfit` fallaba por no tener ropa propia).
+  - La caja de armas ya no falla a ratos en su prueba: un arma sustituida por otra de su grupo puede volver a salir.
+- **Extremidades** (`limbs` de `ZOMBIE_CONFIG`, `ZOMBIE_LIMBS` y `zombieLimbHit` en `shared/zombieMode.js`):
+  - El daño en un brazo o una pierna se acumula en esa extremidad; al pasar del 30 % de la vida máxima del zombi (mínimo 30), la pierde. El lado sale del punto del impacto respecto a su cuerpo (`hitZombieLimb`, llamado desde `zombieDamageScale`); si esa ya no está, cuenta para la otra.
+  - Con una pierna va al 60 % de su paso; sin las dos se arrastra a 0,9 m/s (`isProne` y `MOVE_MODE.PRONE_CRAWL`, la animación de cuerpo a tierra). Con un brazo pega el 70 % y sin brazos el 40 %.
+  - **En la cabeza muere** de un tiro o un machetazo (`headshotKills`). Cambia el equilibrio de las rondas altas; se apaga ahí mismo.
+  - Mensaje nuevo `ZOMBIE_LIMB` (`{ id, limbs }`) y `limbs` en el estado del modo. El cliente encoge el hueso del codo o de la rodilla en cada fotograma, justo después de animar (`updateZombieAvatars` en `main.js`): los clips devuelven la escala, así que hacerlo cada cierto tiempo no sirve.
+  - Probado en el juego solo con un mensaje simulado: se ve al zombi sin antebrazos. Perder piernas y arrastrarse solo están cubiertos por la prueba; no hay sangre ni trozo que caiga.
+- **Golpe y machete:** el cliente escucha `ZOMBIE_ATTACK` y el zombi lanza el tajo del machete como zarpazo (`triggerFireEffect`); el machete no se dibuja (`updateZombieAvatars` oculta `weapons.fists`). Visto en el juego. No hay animación de mordida propia.
+- **Dificultad por jugadores:** `zombieCrowdScale(jugadores)` (`perPlayer` de `ZOMBIE_CONFIG`). Solo, todo queda como estaba; cada jugador real de más suma 75 % de zombis por ronda, 25 % de vida, 10 % de golpe, 5 % de velocidad (tope 1,25), una ronda de adelanto en el paso, 8 zombis vivos a la vez (tope 64) y 40 % más ritmo de aparición. Se calcula al empezar cada ronda con los jugadores que siguen en la partida. El modo no lleva bots (se quitan al empezar).
+- **Sonidos:** 36 muestras `zombie_*` en `client/assets/sounds/zombies/` (14 gruñidos, 7 de ataque, 4 de mordisco, 6 de dolor, 5 de muerte), hechas con `node tools/build_zombie_sounds.mjs` a partir del paquete CC0 de criaturas que ya usaban el oso y el jaguar, bajadas de tono. Las reproduce `audio.playZombieVoice` desde `main.js`: gruñido cada 3–9 s por zombi, ataque o mordisco al golpear, queja al recibir daño y grito al morir. Se cargan al empezar la partida (`DEFERRED_SAMPLE`). Oídos en el juego gruñido, ataque y mordisco; dolor y muerte no (el navegador de prueba no puede disparar).
+- **Falta (fases siguientes):** animación de mordida, sangre y trozos al perder una extremidad, perros zombi (necesitan esqueleto de cuatro patas), barricadas, rondas especiales, auto-reanimación, animación del golpe y sonidos propios, y un mapa cerrado hecho para el modo.
+
 ## Personajes sin huecos en la piel (23 de diciembre de 2026)
 
 Resumen: ningún personaje deja ver ya el fondo a través del cuerpo al animar (todos en 0,05 % o menos, medido de pie, corriendo, trepando y cuerpo a tierra).
@@ -73,6 +122,11 @@ Antes el salto en tercera persona era un solo tramo del clip de Meshy a ritmo fi
 - **Silenciador (pistola y subfusil):** timbre nuevo y +5 dB. En `tools/sound/weaponSources.mjs`: tomas «Isolated» de 9 mm subidas de tono (1.18–1.28), corte más alto (5.2/4.8 kHz) y estante más suave (−5 dB), mecanismo más fuerte, y `PERSPECTIVE_OFFSET_DB.sup`/`supFar` de −11/−11.5 a −6/−6.5. Se regeneraron solo los `*_sup*` con `node tools/build_weapon_sounds.mjs --only pistol,smg` (los demás archivos y el manifiesto no cambian). Se oyen hasta 90 m (`SUPPRESSED_MAX_HEAR`, antes 70).
 - **Sin vainas:** el disparo propio ya no suena con la vaina cayendo (`_sfxOwnShot`, `sfxEngine.js`). El bombeo y el cerrojo siguen. `casingSample` queda en `sfxRegistry.js` sin usarse.
 - **Disparos frente a pisadas:** `SHOT_BUS_GAIN` sube de +9 a +10 dB (`shotMix.js`) y las pisadas bajan de 0.38/0.36 a 0.21/0.2 (`SFX_MIX.stepWalk`/`stepSprint`).
+
+## Guía de personajes 3D (21 de diciembre de 2026)
+
+- `docs/PERSONAJES_3D.md`: cómo se hace un personaje jugable, de la imagen de Meshy al registro en el juego.
+- `tools/simplify_character.mjs`: reduce el modelo de Meshy a ~25k triángulos (antes era un script suelto fuera de git).
 
 ## Consola y campo de pruebas (rama `dev-sebasjf`, 21 de diciembre de 2026)
 

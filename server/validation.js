@@ -147,7 +147,7 @@ export const sanitizers = {
 
   [C2S.START_GAME]: (p) => {
     if (!isObject(p)) return { autoFillBots: false };
-    return { autoFillBots: p.autoFillBots === true, practice: p.practice === true, teams: p.teams === true, resurgence: p.resurgence === true, testField: p.testField === true, ...botConfig(p) };
+    return { autoFillBots: p.autoFillBots === true, practice: p.practice === true, teams: p.teams === true, resurgence: p.resurgence === true, zombies: p.zombies === true, testField: p.testField === true, ...botConfig(p) };
   },
 
   // Modo Equipos
@@ -266,6 +266,13 @@ export const sanitizers = {
     return text ? { text } : null;
   },
 
+  // Modo Zombie: comprar una barrera, un arma de pared, la caja de armas o una ventaja (server/room/zombies.js)
+  [C2S.ZOMBIE_BUY]: (p) => {
+    const target = isObject(p) ? id(p.id) : null;
+    if (target === null || !['barrier', 'weapon', 'box', 'perk', 'upgrade'].includes(p.kind)) return null;
+    return { kind: p.kind, id: target };
+  },
+
   [C2S.PLAYER_PICKUP]: (p) => {
     const lootId = isObject(p) ? id(p.lootId) : null;
     return lootId === null ? null : { lootId };
@@ -353,6 +360,7 @@ export const RATE_LIMITS = {
   [C2S.PLAYER_HEAL]: 6,
   [C2S.PLAYER_CANCEL_HEAL]: 6,
   [C2S.PLAYER_PICKUP]: 15,
+  [C2S.ZOMBIE_BUY]: 8,
   [C2S.CRATE_TAKE]: 15,
   [C2S.VEHICLE_ENTER]: 4,
   [C2S.VEHICLE_EXIT]: 4,

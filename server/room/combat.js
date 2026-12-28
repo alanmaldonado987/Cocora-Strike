@@ -407,6 +407,9 @@ export const combatMethods = {
     // Campo de pruebas: modo dios (comando `dios`); abandonar sí cuenta
     if (victim.godMode && sourceName !== 'quit') return;
     if ((victim.emote || victim.emotePending) && !victim.isDummy) this.stopEmote(victim); // un golpe corta el baile (y el pedido)
+    // Modo Zombie: los jugadores no se hieren entre sí, ni los zombis entre ellos (server/room/zombies.js)
+    if (this.zombieMatch && !this.zombieDamageAllowed(victim, attacker, sourceName)) return;
+    if (this.zombieMatch) amount = this.zombieDamageScale(victim, attacker, amount, sourceName, zone, hitPoint, isHeadshot); // ventaja, arma mejorada, Tiro Mortal
     const tm = this.teamMatch;
     if (tm) {
       if (tm.roundState !== TEAM_ROUND_STATE.FIGHTING) return; // entre rondas nadie recibe daño
@@ -439,6 +442,7 @@ export const combatMethods = {
     // Muñeco de práctica: muestra el impacto y vuelve a vida completa (nunca cae)
     const dummyHp = victim.hp;
     if (victim.isDummy) victim.hp = victim.maxHp;
+    if (this.zombieMatch) this.onZombieModeDamage(victim, attacker, sourceName, isHeadshot); // puntos por impacto
 
     this.io.emit(S2C.PLAYER_DAMAGED, {
       targetId: victim.id,
@@ -502,7 +506,8 @@ export const combatMethods = {
 
     // Caja militar con todo lo que llevaba (shared/crate.js); quien abandona desde el avión no deja nada
     // En el modo Equipos el caído conserva lo suyo (se le puede revivir) y su cuerpo queda para ello
-    if (tm?.kind === 'resurgence') this.onResurgenceDeath(victim, attacker, sourceName);
+    if (this.zombieMatch) this.onZombieModeDeath(victim, attacker); // sin caja: puntos por la baja
+    else if (tm?.kind === 'resurgence') this.onResurgenceDeath(victim, attacker, sourceName);
     else if (tm) this.onTeamDeath(victim);
     // En el campo de pruebas no quedan cajas: se reaparece con todo (server/room/testField.js)
     else if (!this.testField && !(sourceName === 'quit' && wasInPlane)) {
@@ -525,6 +530,7 @@ export const combatMethods = {
       killerId: attacker ? attacker.id : null,
       killerName: killerLabel,
       reason: sourceName,
+      zombie: victim.isZombie || undefined, // el cliente no lo anuncia en el registro de bajas
       teamKill: tm && attacker ? isAlly(attacker, victim) : undefined,
       // Tu puesto y entre cuántos, para la pantalla de eliminado (en Equipos no hay puesto individual)
       placement: tm ? undefined : victim.placement,
@@ -535,13 +541,18 @@ export const combatMethods = {
   getAliveCount() {
     let count = 0;
     for (const p of this.players.values()) {
-      if (p.alive && !p.spectating && !p.isDummy) count++;
+      if (p.alive && !p.spectating && !p.isDummy && !p.isZombie) count++;
     }
     return count;
   },
 
   checkWinCondition() {
     if (this.phase !== GAME_PHASE.PLAYING) return;
+    // Modo Zombie: termina cuando no queda ningún jugador en pie
+    if (this.zombieMatch) {
+      this.checkZombieDefeat();
+      return;
+    }
     // Modo Equipos: la ronda acaba cuando un bando se queda sin nadie en pie
     if (this.teamMatch) {
       this.checkTeamRound();
@@ -573,6 +584,11 @@ export const combatMethods = {
   endMatchIfNoHumans() {
     if (this.phase !== GAME_PHASE.PLAYING || this.testField) return false;
     const humans = this.matchHumans();
+    if (this.zombieMatch) {
+      if (humans.some((p) => !p.leftMatch && p.alive)) return false;
+      this.finishZombies();
+      return true;
+    }
     if (this.teamMatch) {
       if (humans.some((p) => !p.leftMatch)) return false;
       if (this.teamMatch.kind === 'resurgence') this.finishResurgence();

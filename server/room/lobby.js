@@ -134,7 +134,8 @@ export const lobbyMethods = {
         botDifficulty: this.botDifficulty,
         practice: Boolean(this.practice),
         practiceLoadouts: playing ? { [playerId]: { weapons: p.weapons, reserveAmmo: p.reserveAmmo } } : undefined,
-        teams: this.serializeTeamMatch?.() || null
+        teams: this.serializeTeamMatch?.() || null,
+        zombies: this.serializeZombieMatch?.() || undefined
       });
       this.sendDroneItems?.(p);
     } else if (this.phase === GAME_PHASE.ENDED && this.lastGameOver) {
@@ -565,8 +566,9 @@ export const lobbyMethods = {
     };
   },
 
-  startGame({ autoFillBots = false, botCount, botDifficulty, aircraftType, practice = false, mapId, timeOfDay, cloudiness, teams = false, resurgence = false, testField = false } = {}) {
+  startGame({ autoFillBots = false, botCount, botDifficulty, aircraftType, practice = false, mapId, timeOfDay, cloudiness, teams = false, resurgence = false, zombies = false, testField = false } = {}) {
     if (this.phase === GAME_PHASE.PLAYING) return;
+    this.clearZombieMatch?.();
     if (timeOfDay) this.timeOfDay = sanitizeTimeOfDay(timeOfDay);
     if (cloudiness) this.cloudiness = sanitizeCloudiness(cloudiness);
     // Campo de pruebas (server/room/testField.js): mapa plano, solo con el anfitrión a solas
@@ -585,6 +587,11 @@ export const lobbyMethods = {
     if (resurgence) {
       this.clearTeamMatch?.();
       this.startResurgence();
+      return;
+    }
+    // Modo Zombie: supervivencia por rondas en un escenario pequeño (server/room/zombies.js)
+    if (zombies) {
+      this.startZombies();
       return;
     }
     // Battle Royale, Práctica y Equipos se juegan en el mapa elegido en la sala
@@ -839,6 +846,7 @@ export const lobbyMethods = {
     this.phase = GAME_PHASE.LOBBY;
     this.mapLoadWait = null;
     this.clearTeamMatch?.();
+    this.clearZombieMatch?.();
     this.practice = false;
     this.endTestField?.();
     this.removePracticeDummies?.();

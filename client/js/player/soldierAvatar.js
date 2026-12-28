@@ -47,7 +47,7 @@ import { rocketShown, createRocketShown } from './rocketLoad.js';
 import { clampMountPitch } from './m2Mount.js';
 import { FLINCH_SEC, sampleDeployHands, sampleTripodReload } from './deployHands.js';
 import { attachFingerHands, releaseFingerHands } from './handModel.js';
-import { BASE_CHARACTER_FILE, CHARACTER_VARIANTS, CHARACTER_VARIANT_INDEX, AUTO_VARIANT_COUNT, resolveCharacterId } from './characterModels.js';
+import { BASE_CHARACTER_FILE, ALL_BODY_VARIANTS, CHARACTER_VARIANT_INDEX, AUTO_VARIANT_COUNT, resolveCharacterId } from './characterModels.js';
 import { GRIP_POSES, createHandRig, applyHandGrip, pickGripPoses, measureFistGrip, FINGER_BONE_SUFFIXES } from './handGrip.js';
 import { sampleDetonatorGesture, createDetonatorGestureSample } from './detonatorGesture.js';
 import { createDetonatorModel, setDetonatorState, disposeExplosiveModel } from '../world/explosiveModels.js';
@@ -243,7 +243,7 @@ let _loading = null;
  * de soldier.glb): reutilizan los clips y la pose de apuntado del soldado base; cada jugador recibe uno según el
  * personaje elegido o, con 'auto', su colorIdx. El que no carga cae al base.
  */
-const SOLDIER_VARIANT_FILES = CHARACTER_VARIANTS.map((v) => v.file);
+const SOLDIER_VARIANT_FILES = ALL_BODY_VARIANTS.map((v) => v.file);
 /** @type {Array<{ scene: THREE.Object3D, clips: Map<string, THREE.AnimationClip>, aimPose: Map<string, THREE.Quaternion>, scale: number, offsetY: number, mountQuat: THREE.Quaternion, mountPos: THREE.Vector3 }>} */
 let _variants = [];
 

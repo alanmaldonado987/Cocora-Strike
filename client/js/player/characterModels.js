@@ -47,14 +47,31 @@ export const CHARACTER_VARIANTS = Object.freeze([
 /** Con 'auto' solo se reparten los uniformes del Ejército (como antes de existir el selector). */
 export const AUTO_VARIANT_COUNT = 3;
 
-/** id -> índice en CHARACTER_VARIANTS */
-export const CHARACTER_VARIANT_INDEX = Object.freeze(Object.fromEntries(CHARACTER_VARIANTS.map((v, i) => [v.id, i])));
+/**
+ * Cuerpos de los zombis del Modo Zombie (shared/zombieMode.js, `characters`): no salen en el selector de la sala ni se
+ * precargan; se cargan cuando aparece el primero. Hechos con Meshy como los demás (docs/PERSONAJES_3D.md).
+ */
+export const ZOMBIE_BODY_VARIANTS = Object.freeze([
+  Object.freeze({ id: 'zombi1', file: 'characters/character_zombi1.glb' }), // hombre
+  Object.freeze({ id: 'zombi2', file: 'characters/character_zombi2.glb' }), // mujer
+  Object.freeze({ id: 'zombi3', file: 'characters/character_zombi3.glb' }), // viejo
+  Object.freeze({ id: 'zombi4', file: 'characters/character_zombi4.glb' }), // vieja
+  Object.freeze({ id: 'zombi5', file: 'characters/character_zombi5.glb' }), // gordo
+  Object.freeze({ id: 'zombi6', file: 'characters/character_zombi6.glb' }), // flaco
+  Object.freeze({ id: 'zombi7', file: 'characters/character_zombi7.glb' }) // deforme
+]);
+
+/** Todos los cuerpos que se pueden cargar: los de la sala y, detrás, los zombis (el orden es el índice de carga). */
+export const ALL_BODY_VARIANTS = Object.freeze([...CHARACTER_VARIANTS, ...ZOMBIE_BODY_VARIANTS]);
+
+/** id -> índice en ALL_BODY_VARIANTS */
+export const CHARACTER_VARIANT_INDEX = Object.freeze(Object.fromEntries(ALL_BODY_VARIANTS.map((v, i) => [v.id, i])));
 
 /** Modelo de un personaje (relativo a client/assets/models/), o null si no es uno del selector ('auto'). */
 export function characterFile(id) {
   if (id === 'base') return BASE_CHARACTER_FILE;
   const i = CHARACTER_VARIANT_INDEX[id];
-  return i === undefined ? null : CHARACTER_VARIANTS[i].file;
+  return i === undefined ? null : ALL_BODY_VARIANTS[i].file;
 }
 
 /**

@@ -71,6 +71,7 @@ import { swimmingMethods } from './room/swimming.js';
 import { dummiesMethods } from './room/dummies.js';
 import { teamsMethods } from './room/teams.js';
 import { resurgenceMethods } from './room/resurgence.js';
+import { zombiesMethods } from './room/zombies.js';
 import { DEFAULT_RESURGENCE_CONFIG } from '../shared/resurgenceMode.js';
 import { vehiclesMethods } from './room/vehicles.js';
 import { DEFAULT_TEAM_CONFIG } from '../shared/teamMode.js';
@@ -115,6 +116,8 @@ export class GameRoom {
     this.teamConfig = { ...DEFAULT_TEAM_CONFIG };
     // Modo Resurgimiento: opciones de la sala (el estado de la partida va en this.teamMatch, kind 'resurgence')
     this.resurgenceConfig = { ...DEFAULT_RESURGENCE_CONFIG };
+    // Modo Zombie: estado de la partida por rondas (server/room/zombies.js); null en los demás modos
+    this.zombieMatch = null;
     this.teamMatch = null;
 
     this.players = new Map();
@@ -377,6 +380,7 @@ export class GameRoom {
 
     // (el reloj de Resurgimiento tampoco corre)
     if (holdForMap && this.teamMatch?.kind === 'resurgence') this.teamMatch.roundEndsAt += TICK_DT * 1000;
+    if (holdForMap && this.zombieMatch) this.zombieMatch.nextRoundAt += TICK_DT * 1000;
 
     if (this.plane && this.plane.active && !holdForMap) {
       this.plane.elapsed += TICK_DT;
@@ -482,7 +486,14 @@ export class GameRoom {
         }
       }
 
-      if (p.isBot) {
+      if (p.isZombie) {
+        // Modo Zombie: su propia IA (ir al jugador más cercano y golpear)
+        try {
+          this.updateZombie(p, TICK_DT, now, allParticipants);
+        } catch (err) {
+          this.logTickError(err);
+        }
+      } else if (p.isBot) {
         if (p.testPassive) continue; // campo de pruebas: bot quieto (de blanco), sin IA
         // Un fallo en la IA de un bot no corta el tick: si no, nadie más se mueve ni sale la instantánea (todo congelado)
         try {
@@ -519,7 +530,8 @@ export class GameRoom {
     if (!holdForMap) {
       this.updateBotCrowd(TICK_DT, now);
       this.updateWildlife(TICK_DT, now);
-      if (this.teamMatch) this.updateTeamMatch(TICK_DT, now);
+      if (this.zombieMatch) this.updateZombieMode(TICK_DT, now);
+      else if (this.teamMatch) this.updateTeamMatch(TICK_DT, now);
       else this.updateStorm(TICK_DT);
     }
     if (this.phase !== GAME_PHASE.PLAYING) return; // la ronda o la partida terminó en este tick
@@ -706,6 +718,7 @@ Object.assign(
   dummiesMethods,
   teamsMethods,
   resurgenceMethods,
+  zombiesMethods,
   vehiclesMethods,
   pingsMethods,
   testFieldMethods

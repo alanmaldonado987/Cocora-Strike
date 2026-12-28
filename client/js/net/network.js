@@ -428,6 +428,34 @@ export class NetworkManager {
     s.on(S2C.RESURGENCE_RESPAWN, (data) => {
       this.callbacks.onResurgenceRespawn?.(data);
     });
+    // Modo Zombie: resumen, cambio de ronda, puntos propios, vuelta a la partida y golpe de un zombi (server/room/zombies.js)
+    s.on(S2C.ZOMBIE_STATE, (data) => {
+      this.callbacks.onZombieState?.(data);
+    });
+    s.on(S2C.ZOMBIE_ROUND, (data) => {
+      this.callbacks.onZombieRound?.(data);
+    });
+    s.on(S2C.ZOMBIE_POINTS, (data) => {
+      this.callbacks.onZombiePoints?.(data);
+    });
+    s.on(S2C.ZOMBIE_RESPAWN, (data) => {
+      this.callbacks.onZombieRespawn?.(data);
+    });
+    s.on(S2C.ZOMBIE_PERKS, (data) => {
+      this.callbacks.onZombiePerks?.(data);
+    });
+    s.on(S2C.ZOMBIE_POWERUP, (data) => {
+      this.callbacks.onZombiePowerup?.(data);
+    });
+    s.on(S2C.ZOMBIE_BARRIER, (data) => {
+      this.callbacks.onZombieBarrier?.(data);
+    });
+    s.on(S2C.ZOMBIE_ATTACK, (data) => {
+      this.callbacks.onZombieAttack?.(data);
+    });
+    s.on(S2C.ZOMBIE_LIMB, (data) => {
+      this.callbacks.onZombieLimb?.(data);
+    });
 
     // Campo de pruebas (server/room/testField.js)
     s.on(S2C.TEST_FIELD_REPLY, (data) => this.callbacks.onTestFieldReply?.(data));
@@ -1298,6 +1326,11 @@ export class NetworkManager {
   /** Anfitrión: opciones del modo Equipos. */
   setTeamConfig(config) {
     this.socket.emit(C2S.SET_TEAM_CONFIG, { config });
+  }
+
+  /** Modo Zombie: comprar con puntos una barrera o un arma de pared. */
+  zombieBuy(kind, id) {
+    if (id) this.socket.emit(C2S.ZOMBIE_BUY, { kind, id });
   }
 
   /** Mantener (active) o soltar la tecla de revivir junto al cuerpo de un aliado. */

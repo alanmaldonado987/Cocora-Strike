@@ -62,6 +62,7 @@ export const C2S = Object.freeze({
   // Modo Resurgimiento (shared/resurgenceMode.js): opciones del anfitrión
   SET_RESURGENCE_CONFIG: 'set_resurgence_config',
   TEAM_REVIVE: 'team_revive',
+  ZOMBIE_BUY: 'zombie_buy',
   // Drones (server/room/drones.js): J/K { type } despliega o entra/sale de su cámara; mando { mx, mz, up, yaw, pitch };
   // disparo del Halcón { weapon, dir }
   DRONE_USE: 'drone_use',
@@ -162,6 +163,18 @@ export const S2C = Object.freeze({
   // Modo Resurgimiento: marcador/reloj/reapariciones pendientes y un jugador que vuelve a la partida
   RESURGENCE_STATE: 'resurgence_state',
   RESURGENCE_RESPAWN: 'resurgence_respawn',
+  // Modo Zombie (server/room/zombies.js): resumen de la ronda, cambio de ronda, puntos propios, un jugador que vuelve
+  // y el golpe de un zombi
+  ZOMBIE_STATE: 'zombie_state',
+  ZOMBIE_ROUND: 'zombie_round',
+  ZOMBIE_POINTS: 'zombie_points',
+  ZOMBIE_RESPAWN: 'zombie_respawn',
+  ZOMBIE_ATTACK: 'zombie_attack',
+  ZOMBIE_BARRIER: 'zombie_barrier',
+  /** Un zombi pierde una extremidad: { id, limbs } (máscara de ZOMBIE_LIMBS, shared/zombieMode.js). */
+  ZOMBIE_LIMB: 'zombie_limb',
+  ZOMBIE_PERKS: 'zombie_perks',
+  ZOMBIE_POWERUP: 'zombie_powerup',
   TEAM_DOWNED: 'team_downed',
   // Campo de pruebas (server/room/testField.js)
   /** Respuesta a un comando: { text, ok } (se escribe en la consola). */

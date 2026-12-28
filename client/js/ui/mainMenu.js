@@ -10,6 +10,7 @@ const MODES = {
   br: { button: 'btnStartSolo', label: 'Battle Royale' },
   teams: { button: 'btnStartTeams', label: 'Equipos' },
   resurgence: { button: 'btnStartResurgence', label: 'Resurgimiento' },
+  zombies: { button: 'btnStartZombies', label: 'Zombie' },
   practice: { button: 'btnStartPractice', label: 'Práctica' }
 };
 const MODE_KEY = 'cocora.menuMode';
@@ -93,7 +94,7 @@ export function createMainMenu({ ui, audio }) {
   });
   // lobby.js cambia `disabled` de las acciones al saber quién es el anfitrión: se copia al botón JUGAR
   const observer = new MutationObserver(syncPlayState);
-  for (const key of ['btnStartSolo', 'btnStartMatch', 'btnStartPractice', 'btnStartTeams', 'btnStartResurgence']) {
+  for (const key of ['btnStartSolo', 'btnStartMatch', 'btnStartPractice', 'btnStartTeams', 'btnStartResurgence', 'btnStartZombies']) {
     if (ui[key]) observer.observe(ui[key], { attributes: true, attributeFilter: ['disabled', 'title'] });
   }
 

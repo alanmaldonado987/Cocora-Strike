@@ -17,6 +17,7 @@ export function createZombieHud({ getSelfId }) {
   root.className = 'zh-root hidden';
   root.innerHTML =
     '<div class="zh-banner hidden"><span class="zh-banner-kicker"></span><span class="zh-banner-title"></span></div>' +
+    '<div class="zh-boss hidden"><span class="zh-boss-name"></span><div class="zh-boss-track"><div class="zh-boss-fill"></div></div></div>' +
     '<div class="zh-prompt hidden"></div>' +
     '<div class="zh-corner"><div class="zh-points"><span class="zh-points-value">0</span><div class="zh-gains"></div></div>' +
     '<div class="zh-effects"></div><div class="zh-perks"></div><div class="zh-left"><span class="zh-left-value"></span></div><div class="zh-round">I</div></div>';
@@ -45,6 +46,15 @@ export function createZombieHud({ getSelfId }) {
     banner.classList.add('zh-in');
     clearTimeout(bannerTimer);
     bannerTimer = setTimeout(() => banner.classList.add('hidden'), ms);
+  }
+
+  /** La barra del jefe de la ronda: { name, hp, maxHp }, o null para quitarla. */
+  function boss(data) {
+    const box = el('.zh-boss');
+    box.classList.toggle('hidden', !data || !(data.hp > 0));
+    if (!data) return;
+    if (data.name) el('.zh-boss-name').textContent = data.name;
+    el('.zh-boss-fill').style.width = `${Math.max(0, Math.min(1, data.hp / (data.maxHp || 1))) * 100}%`;
   }
 
   function setRound(round) {
@@ -140,6 +150,7 @@ export function createZombieHud({ getSelfId }) {
     active = false;
     clearTimeout(bannerTimer);
     banner.classList.add('hidden');
+    boss(null);
     root.classList.add('hidden');
     prompt(null);
     document.body.classList.remove('zombie-mode');
@@ -171,5 +182,5 @@ export function createZombieHud({ getSelfId }) {
     setTimeout(() => g.remove(), GAIN_MS);
   }
 
-  return { start, hide, state, round, points, prompt, perks, effect, announce: showBanner, getPoints: () => myPoints, getPlayerCount: () => playerCount, isActive: () => active };
+  return { start, hide, state, round, points, prompt, perks, effect, boss, announce: showBanner, getPoints: () => myPoints, getPlayerCount: () => playerCount, isActive: () => active };
 }

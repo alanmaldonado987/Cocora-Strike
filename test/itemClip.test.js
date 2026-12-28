@@ -17,7 +17,8 @@ const LIMITS = { back: 6.5, thigh: 5, belt: 8, 'escudo a la espalda': 4.5, 'escu
 const LOOSE = {
   paisa: { back: 14, belt: 14, thigh: 8, 'escudo a la espalda': 16, 'escudo levantado': 38 },
   drifter: { 'escudo a la espalda': 8.5 }, // los talones, al nadar y en el caballito
-  novia: { back: 21, belt: 9, 'escudo a la espalda': 24 }
+  novia: { back: 21, belt: 9, 'escudo a la espalda': 24 },
+  juan: { thigh: 7 } // abrigo largo: el arma del muslo se mete en la tela
 };
 /** El escudo no se clava en el suelo (m sobre él). */
 const GROUND_M = -0.01;

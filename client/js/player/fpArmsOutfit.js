@@ -195,6 +195,21 @@ export const OUTFITS = Object.freeze({
     sleeve: { swatch: 'operadora.jpg', metres: 0.064, color: '#3a3b3b', start: 0 },
     gloves: { color: '#2c2c2e', fabric: false },
     skin: '#eec8bb'
+  }),
+  // Juan: manga de abrigo azul marino hasta la muñeca, piel clara
+  juan: outfit({
+    sleeve: { swatch: 'juan.jpg', metres: 0.114, color: '#091425', start: 0 },
+    skin: '#bd806b'
+  }),
+  // Andrés: manga de saco gris hasta la muñeca
+  andres: outfit({
+    sleeve: { swatch: 'andres.jpg', metres: 0.113, color: '#413e3d', start: 0 },
+    skin: '#be7c5a'
+  }),
+  // Eduard: manga de saco azul oscuro hasta la muñeca
+  eduard: outfit({
+    sleeve: { swatch: 'eduard.jpg', metres: 0.112, color: '#12121a', start: 0 },
+    skin: '#c5856d'
   })
 });
 

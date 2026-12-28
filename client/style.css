@@ -2363,6 +2363,35 @@ body.is-downed .consumables-row { visibility: hidden; }
 }
 #map-loading-screen .mls-tip { margin-top: 12px; font-size: 13px; color: #cbd5e1; min-height: 1.3em; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9); }
 #map-loading-screen .mls-tip b { color: #facc15; }
+/* Modo Zombie: la barra del jefe de la ronda (ui/zombieHud.js) */
+.zh-boss { position: absolute; top: clamp(54px, 9vh, 92px); left: 50%; transform: translateX(-50%); width: min(560px, 62vw); text-align: center; pointer-events: none; }
+.zh-boss-name {
+  display: block; margin-bottom: 5px; font-size: clamp(15px, 1.7vw, 22px); font-weight: 900; font-style: italic; letter-spacing: 0.14em; text-transform: uppercase;
+  color: #fecaca; text-shadow: 0 2px 0 #1a0202, 0 0 14px rgba(220, 38, 38, 0.8);
+}
+.zh-boss-track { height: 10px; background: rgba(20, 0, 0, 0.72); box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.55), 0 4px 14px rgba(0, 0, 0, 0.6); transform: skewX(-18deg); overflow: hidden; }
+.zh-boss-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #7f1d1d, #dc2626 65%, #fca5a5); box-shadow: 0 0 12px rgba(239, 68, 68, 0.9); transition: width 0.18s ease-out; }
+/* Modo Zombie: su propia pantalla (LOADING_THEMES en ui/mapLoading.js), en rojo sangre */
+#map-loading-screen.mls-zombies { background: #0d0203; }
+#map-loading-screen.mls-zombies::before {
+  background: linear-gradient(180deg, rgba(20, 0, 2, 0.82) 0%, rgba(20, 0, 2, 0) 30%, rgba(20, 0, 2, 0) 58%, rgba(8, 0, 1, 0.96) 100%);
+}
+#map-loading-screen.mls-zombies::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 1;
+  box-shadow: inset 0 0 18vmin rgba(120, 0, 0, 0.55); animation: mls-zombie-pulse 2.4s ease-in-out infinite;
+}
+@keyframes mls-zombie-pulse { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
+#map-loading-screen.mls-zombies .mls-top { color: #fca5a5; letter-spacing: 0.4em; }
+#map-loading-screen.mls-zombies .mls-name {
+  background: linear-gradient(180deg, #ffe4e1 0%, #ef4444 48%, #7f1d1d 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 4px 0 #1a0202) drop-shadow(0 0 22px rgba(220, 38, 38, 0.55)) drop-shadow(0 12px 24px rgba(0, 0, 0, 0.8));
+}
+#map-loading-screen.mls-zombies .mls-pct { color: #f87171; }
+#map-loading-screen.mls-zombies .mls-track { background: rgba(255, 60, 60, 0.14); box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.35); }
+#map-loading-screen.mls-zombies .mls-fill { background: linear-gradient(90deg, #450a0a, #dc2626 70%, #fecaca); box-shadow: 0 0 16px rgba(239, 68, 68, 0.9); }
+#map-loading-screen.mls-zombies .mls-tip { color: #fecdd3; }
+#map-loading-screen.mls-zombies .mls-tip b { color: #f87171; }
+@media (prefers-reduced-motion: reduce) { #map-loading-screen.mls-zombies::after { animation: none; } }
 
 /* Sala sin mapa armado detrás (ninguno se arma al abrir el juego): la imagen de portada de fondo */
 #lobby-screen.no-world { background: #120c14 url('/assets/ui/splash.jpg') center 58% / cover no-repeat; }

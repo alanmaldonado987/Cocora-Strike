@@ -252,10 +252,10 @@ impl Sala {
         self.emitir_a(&id, "drone_items", datos);
     }
 
-    /// `dronesAllowed()`: en Carrera de armas no hay drones ni su bono.
+    /// `dronesAllowed()`: en Carrera de armas y en el Modo Zombie no hay drones ni su bono.
     fn hay_drones(&self) -> bool {
         let tipo = self.partida.as_ref().map(|p| &p.tipo);
-        !matches!(tipo, Some(Tipo::Carrera(_)))
+        !matches!(tipo, Some(Tipo::Carrera(_) | Tipo::Zombis(_)))
     }
 
     /// `handleDevGrantDrone(socketId, type)`: la consola de la Práctica, `dron atlas` o `dron halcon`.

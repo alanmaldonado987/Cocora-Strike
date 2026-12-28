@@ -213,6 +213,12 @@ export const S2C = Object.freeze({
   ZOMBIE_BARRIER: 'zombie_barrier',
   /** Un zombi pierde una extremidad: { id, limbs } (máscara de ZOMBIE_LIMBS, shared/zombieMode.js). */
   ZOMBIE_LIMB: 'zombie_limb',
+  /**
+   * El jefe de la ronda (rust/cocora-sala/src/zombis.rs), según `action`: 'incoming' { name, inMs }, 'spawn' { id, name,
+   * ability, scale, hp, maxHp, x, y, z }, 'hp' { id, hp, maxHp }, 'slam' | 'leap' | 'summon' { id, x, y, z },
+   * 'raze' { box: [minX, maxX, minZ, maxZ] } (tumbó una casa) y 'dead' { id, name }.
+   */
+  ZOMBIE_BOSS: 'zombie_boss',
   ZOMBIE_PERKS: 'zombie_perks',
   ZOMBIE_POWERUP: 'zombie_powerup',
   // Modo Carrera de armas: orden, niveles, muertes y reloj; alguien subió de nivel { playerId, level, weapon, total, loadout? }

@@ -30,7 +30,10 @@ export const CHARACTER_OPTIONS = Object.freeze([
   Object.freeze({ id: 'scout', label: 'La Exploradora', hint: 'Trenzas, camisa verde oliva y pantalón cargo', bots: false }),
   Object.freeze({ id: 'ejecutiva', label: 'La Ejecutiva', hint: 'Pelo rojo trenzado, traje negro y corbata', bots: false }),
   Object.freeze({ id: 'novia', label: 'La Novia', hint: 'Velo y vestido blanco hasta el suelo', bots: false }),
-  Object.freeze({ id: 'operadora', label: 'La Operadora', hint: 'Cola de caballo y uniforme táctico negro', bots: false })
+  Object.freeze({ id: 'operadora', label: 'La Operadora', hint: 'Cola de caballo y uniforme táctico negro', bots: false }),
+  Object.freeze({ id: 'juan', label: 'Juan', hint: 'Abrigo largo azul marino y corbata de rayas', bots: false }),
+  Object.freeze({ id: 'andres', label: 'Andrés', hint: 'Pelo ondulado, traje gris de tres piezas y corbata azul', bots: false }),
+  Object.freeze({ id: 'eduard', label: 'Eduard', hint: 'Pelo corto, traje azul oscuro y corbata oscura', bots: false })
 ]);
 
 /**

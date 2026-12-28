@@ -30,7 +30,7 @@ function point(map, [x, h, z], base) {
  * @param {{ p: number[], t: number[], fov?: number, base?: number, rotated?: boolean, cloud?: string }} view
  *   rotated: coordenadas del Malecón (cx a lo largo del río, cz hacia la ciudad)
  */
-async function render(view, width, height, draw = null) {
+export async function render(view, width, height, draw = null) {
   const { THREE, renderer, scene, world, localPlayer } = window.__cocoro;
   const map = world.mapData;
   const R = Math.SQRT1_2;

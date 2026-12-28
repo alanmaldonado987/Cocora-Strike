@@ -60,6 +60,7 @@ Pasa la textura a JPEG de 1024 px, quita las animaciones de Meshy, añade los hu
 1. `client/js/player/characterModels.js`: añade `{ id, file: 'characters/character_<id>.glb' }` **al final** de `CHARACTER_VARIANTS` (el orden es el índice de carga; no lo cambies).
 2. `shared/loadout.js`: añade `{ id, label, hint, bots: false }` a la lista del selector. `bots: false` evita que los bots salgan con su cara.
 3. `test/handRig.test.js`: añade el archivo a `FILES`.
+4. `node tools/rust/hornearReglas.mjs` y volver a compilar el servidor (`npm run compilar:servidor`, con el servidor detenido): el servidor guarda la lista de ids válidos (`PERSONAJES` en `rust/cocora-rules/src/datos.rs`) y a quien elija uno que no esté le pone un soldado en la partida, aunque en el selector y en Práctica se vea bien.
 
 `rigProfile.js` detecta solo los huesos, los dedos, la pose y la altura de la cadera. No hace falta nada más para que camine, dispare, nade o baile.
 

@@ -311,13 +311,13 @@ pub(crate) fn rodear_sin_memoria(
 
 /// Hacia dónde da el paso (`moveYaw`, `moveSpeed` y `shouldJump`), y si es nadando (`botInSwimWater`).
 #[derive(Clone, Copy, Debug)]
-struct Paso {
-    yaw: f64,
-    rapidez: f64,
-    salta: bool,
-    nada: bool,
+pub(crate) struct Paso {
+    pub(crate) yaw: f64,
+    pub(crate) rapidez: f64,
+    pub(crate) salta: bool,
+    pub(crate) nada: bool,
     /// El de la `Marcha`: en el borde del agua, no se tira.
-    evita_agua: bool,
+    pub(crate) evita_agua: bool,
 }
 
 /// `botCanCarryGun(bot, type)` de un arma de fuego.
@@ -372,7 +372,7 @@ impl Jugador {
     }
 
     /// Despega con esa velocidad.
-    fn brincar(&mut self, vy: f64) {
+    pub(crate) fn brincar(&mut self, vy: f64) {
         self.cuerpo.vy = vy;
         self.cuerpo.on_ground = false;
         self.pico_caida = self.cuerpo.y;
@@ -805,7 +805,7 @@ impl Sala {
     }
 
     /// El paso que pide la multitud: se corrige si algo que no está en la malla lo frena o si enfrente hay un vacío.
-    fn seguir_guia(&mut self, i: usize, guia: Guia, evita_agua: bool) -> Paso {
+    pub(crate) fn seguir_guia(&mut self, i: usize, guia: Guia, evita_agua: bool) -> Paso {
         let (mut yaw, rapidez) = (guia.yaw, guia.velocidad);
         let mut salta = false;
         if guia.bloqueado {
@@ -859,7 +859,12 @@ impl Sala {
     }
 
     /// Lo que pide la multitud de Detour para llegar a `meta`; `None`, si va quieto o no tiene sitio en ella.
-    fn guiar_con_la_multitud(&mut self, i: usize, meta: V3, rapidez: f64) -> Option<Guia> {
+    pub(crate) fn guiar_con_la_multitud(
+        &mut self,
+        i: usize,
+        meta: V3,
+        rapidez: f64,
+    ) -> Option<Guia> {
         if rapidez <= 0.0 {
             return None;
         }
@@ -877,7 +882,7 @@ impl Sala {
 
     /// `nextNavWaypoint(ai, bot, goal, now, nav, groundY, budget, random)`: la próxima esquina de la ruta, o la meta
     /// (`true`) si ya las pasó todas; `None` si no hay ruta.
-    fn siguiente_esquina(&mut self, i: usize, meta: V3) -> Option<([f64; 2], bool)> {
+    pub(crate) fn siguiente_esquina(&mut self, i: usize, meta: V3) -> Option<([f64; 2], bool)> {
         let ahora = self.ahora;
         let nav = self.navegacion.as_mut()?;
         let p = &mut self.jugadores[i];
@@ -920,7 +925,7 @@ impl Sala {
 
     /// `steerWithWhiskers(entity, desiredYaw, lookDist, radius, memo, now)`: por dónde rodear lo que hay enfrente y si
     /// toca saltar.
-    fn rodear(&mut self, i: usize, yaw: f64, mira: f64) -> (f64, bool) {
+    pub(crate) fn rodear(&mut self, i: usize, yaw: f64, mira: f64) -> (f64, bool) {
         let enfrente = self.sondear(i, yaw, mira);
         if !enfrente.bloqueada() {
             return (yaw, false);
@@ -1009,7 +1014,7 @@ impl Sala {
     }
 
     /// Da el paso, se separa de los demás y, si venía cayendo, recibe el golpe.
-    fn caminar(&mut self, i: usize, paso: Paso) {
+    pub(crate) fn caminar(&mut self, i: usize, paso: Paso) {
         let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
         let p = &mut self.jugadores[i];
         let (pisaba, alto) = (p.cuerpo.on_ground, p.alto());

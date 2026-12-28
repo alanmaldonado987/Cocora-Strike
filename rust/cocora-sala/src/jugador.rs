@@ -8,6 +8,7 @@ use crate::bots_equipo::Puesto;
 use crate::explosivos::Fuego;
 use crate::rebobinado::Pasado;
 use crate::vehiculos::Atropello;
+use crate::zombis::Zombi;
 use cocora_rules::disparo::RelojTiro;
 use cocora_rules::equipos::Bando;
 use cocora_rules::grupos::{Inventario, Mapa, Portador};
@@ -138,6 +139,8 @@ pub struct Jugador {
     pub ia: Option<Box<Memoria>>,
     /// `teamBot`: entró a completar un bando y se va con la partida.
     pub bot_de_equipo: bool,
+    /// `isZombie`: es un zombi del Modo Zombie, con lo suyo (`zombis.rs`).
+    pub zombi: Option<Box<Zombi>>,
     /// `fallPeakY` de un bot: desde dónde viene cayendo.
     pub pico_caida: f64,
     /// `lastAlertedById` y `alertedUntil`: a quién oyó o quién le dio, y hasta cuándo lo busca.
@@ -260,6 +263,7 @@ impl Jugador {
             fuego: Fuego::default(),
             ia: None,
             bot_de_equipo: false,
+            zombi: None,
             pico_caida: 20.0,
             alertado_por: None,
             alertado_hasta: 0.0,

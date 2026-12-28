@@ -109,6 +109,12 @@ export function createZombieWorld({ scene }) {
   /** @type {Map<string, import('three').Object3D>} */
   const walls = new Map();
   const opened = new Set();
+  /** Casas que tumbó un jefe: sus huellas, las cajas apagadas y, por malla, los vértices de antes. */
+  const razed = new Set();
+  /** @type {any[]} */
+  const razedColliders = [];
+  /** @type {Map<import('three').Mesh, { pos: any, col: any }>} */
+  const razedMeshes = new Map();
   /** @type {{ dispose(): void }[]} */
   const disposables = [];
 
@@ -204,6 +210,7 @@ export function createZombieWorld({ scene }) {
   function clear() {
     if (!map) return;
     for (const col of colliders.values()) col.enabled = false;
+    restoreHouses();
     map.physics?.refresh?.();
     for (const id of [...powerups.keys()]) removePowerup(id);
     if (group) scene.remove(group);
@@ -213,6 +220,74 @@ export function createZombieWorld({ scene }) {
     colliders = new Map();
     group = null;
     map = null;
+  }
+
+  /**
+   * Un jefe tumbó una casa (`box` = [minX, maxX, minZ, maxZ], del servidor): sus cajas dejan de chocar y el dibujo del
+   * pueblo se aplasta ahí mismo en escombros (las casas van fundidas por cuartos: se mueven sus vértices).
+   */
+  function razeHouse(box) {
+    if (!map || !Array.isArray(box) || razed.has(box.join())) return;
+    razed.add(box.join());
+    const [minX, maxX, minZ, maxZ] = box;
+    const inside = (x, z, pad) => x >= minX - pad && x <= maxX + pad && z >= minZ - pad && z <= maxZ + pad;
+    const cx = (minX + maxX) / 2;
+    const cz = (minZ + maxZ) / 2;
+    const near = [];
+    map.colliders.queryNear(cx, cz, Math.hypot(maxX - minX, maxZ - minZ), near);
+    for (const col of near) {
+      if (col.tag !== 'scenario_house' || !col.enabled || !inside((col.minX + col.maxX) / 2, (col.minZ + col.maxZ) / 2, 0.1)) continue;
+      col.enabled = false;
+      razedColliders.push(col);
+    }
+    map.physics?.refresh?.();
+    const ground = map.getTerrainHeightAt(cx, cz);
+    scene.traverse((o) => {
+      if (!o.isMesh || !String(o.name).startsWith('pueblo_') || o.name.endsWith('_todo')) return;
+      const pos = o.geometry.getAttribute('position');
+      const col = o.geometry.getAttribute('color');
+      let saved = razedMeshes.get(o);
+      let touched = false;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const z = pos.getZ(i);
+        const h = pos.getY(i) - ground;
+        if (h < 0.06 || !inside(x, z, 0.4)) continue;
+        if (!saved) {
+          saved = { pos: pos.array.slice(), col: col?.array.slice() };
+          razedMeshes.set(o, saved);
+        }
+        // Escombros: casi a ras de suelo, corridos al azar (el mismo azar para todos: sale del índice)
+        const r = (n) => (((Math.sin(i * 12.9898 + n * 78.233) * 43758.5453) % 1) + 1) % 1;
+        pos.setXYZ(i, x + (r(1) - 0.5) * 1.6, ground + 0.05 + h * 0.09 + r(2) * 0.45, z + (r(3) - 0.5) * 1.6);
+        if (col) col.setXYZ(i, col.getX(i) * 0.5, col.getY(i) * 0.46, col.getZ(i) * 0.44);
+        touched = true;
+      }
+      if (!touched) return;
+      pos.needsUpdate = true;
+      if (col) col.needsUpdate = true;
+      o.geometry.computeBoundingSphere();
+      o.geometry.computeBoundingBox();
+    });
+  }
+
+  /** Las casas caídas vuelven a estar en pie (el mapa puede servir para otra partida). */
+  function restoreHouses() {
+    for (const col of razedColliders.splice(0)) col.enabled = true;
+    for (const [mesh, saved] of razedMeshes) {
+      const pos = mesh.geometry.getAttribute('position');
+      pos.array.set(saved.pos);
+      pos.needsUpdate = true;
+      const col = mesh.geometry.getAttribute('color');
+      if (col && saved.col) {
+        col.array.set(saved.col);
+        col.needsUpdate = true;
+      }
+      mesh.geometry.computeBoundingSphere();
+      mesh.geometry.computeBoundingBox();
+    }
+    razedMeshes.clear();
+    razed.clear();
   }
 
   /** Barrera comprada: se quita el muro y deja de chocar. */
@@ -238,6 +313,7 @@ export function createZombieWorld({ scene }) {
       build(m);
     }
     for (const id of data?.opened || []) openBarrier(id);
+    for (const box of data?.razed || []) razeHouse(box);
     if (data?.powerups) {
       const ids = new Set(data.powerups.map((pu) => pu.id));
       for (const id of [...powerups.keys()]) if (!ids.has(id)) removePowerup(id);
@@ -278,5 +354,5 @@ export function createZombieWorld({ scene }) {
     return best;
   }
 
-  return { sync, clear, openBarrier, addPowerup, removePowerup, nearest, isActive: () => Boolean(map) };
+  return { sync, clear, openBarrier, razeHouse, addPowerup, removePowerup, nearest, isActive: () => Boolean(map) };
 }

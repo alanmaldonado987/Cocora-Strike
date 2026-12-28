@@ -30,6 +30,9 @@ const LIMITS = {
   ejecutiva: [15, 35],
   novia: [24, 270], // falda larga: se abre con las dos piernas
   operadora: [7, 5],
+  juan: [30, 300], // abrigo largo hasta las rodillas: provisional, ajustar con lo que mida la prueba
+  andres: [12, 60], // provisional, ajustar con lo que mida la prueba
+  eduard: [12, 60], // provisional, ajustar con lo que mida la prueba
   // Costuras de axilas y entrepierna cerradas (tools/close_skin_seams.mjs): ya no se ve el fondo por la espalda al correr,
   // a cambio la axila se estira algo más al trepar y cuerpo a tierra (las láminas cuentan ese pliegue: 103 medidas)
   cunado: [12, 110]

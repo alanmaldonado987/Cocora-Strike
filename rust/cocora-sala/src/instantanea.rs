@@ -379,6 +379,9 @@ impl Sala {
         ] {
             v.insert(k.to_string(), dato);
         }
+        if let Some(zombis) = self.estado_de_zombis() {
+            v.insert("zombies".into(), zombis);
+        }
         v
     }
 
@@ -396,7 +399,7 @@ impl Sala {
             let armas = personas.map(|p| (p.id.clone(), p.armamento())).collect();
             datos.insert("practiceLoadouts".into(), Value::Object(armas));
         }
-        if self.partida.is_none() {
+        if self.partida.is_none() || self.en_zombis() {
             datos.remove("teams");
         }
         if self.campo_de_pruebas {

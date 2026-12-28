@@ -1,5 +1,20 @@
 [
   {
+    "id": 12,
+    "fecha": "2026-12-28",
+    "titulo": "Modo Zombie",
+    "cambios": [
+      "Modo nuevo en el menú: sobrevive por rondas con tus amigos en el Pueblo atómico, de noche y sin bots.",
+      "Ganas puntos por cada impacto y cada baja, y los gastas en abrir barreras, armas de pared, la caja de armas, la mejora del arma y ventajas.",
+      "Los zombis pierden brazos y piernas según dónde les dispares: sin piernas se arrastran y un tiro a la cabeza los tumba.",
+      "Entre más personas jueguen, más zombis salen, más rápidos y más fuertes. A veces dejan potenciadores: munición llena, tiro mortal, puntos dobles y dinamita.",
+      "Los zombis llegan en manadas desde cualquier parte del pueblo, corren desde la segunda ronda y caminan con los brazos estirados, como zombis.",
+      "Al acabar con todos aparece el jefe de la ronda: grande, rápido, salta cercas y tumba las casas que toca. Cada ronda es uno distinto y más duro, y tumbarlo da 1000 puntos.",
+      "El modo tiene su propia pantalla de carga.",
+      "Personaje nuevo en el selector: Juan, con abrigo largo azul marino y corbata de rayas, Andrés, con traje gris de tres piezas y corbata azul, y Eduard, con traje azul oscuro y corbata oscura."
+    ]
+  },
+  {
     "id": 11,
     "fecha": "2026-12-27",
     "titulo": "Tormenta más clara de lejos",

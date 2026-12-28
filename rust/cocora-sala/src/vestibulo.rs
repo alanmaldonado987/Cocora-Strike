@@ -513,6 +513,7 @@ impl Sala {
             Tipo::Equipos(_) => self.terminar_equipos(),
             Tipo::Resurgimiento => self.terminar_resurgimiento(),
             Tipo::Carrera(_) => self.terminar_carrera(None),
+            Tipo::Zombis(_) => self.terminar_zombis(),
         }
     }
 
@@ -563,6 +564,10 @@ impl Sala {
         if opciones["gunGame"] == true {
             self.borrar_partida();
             return self.empezar_carrera();
+        }
+        if opciones["zombies"] == true {
+            self.borrar_partida();
+            return self.empezar_zombis();
         }
         let mapa = self.mapa_pedido(opciones);
         if opciones["mapId"].as_str().is_some_and(|s| !s.is_empty()) {

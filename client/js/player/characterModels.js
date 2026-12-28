@@ -41,7 +41,13 @@ export const CHARACTER_VARIANTS = Object.freeze([
   // Novia: velo y vestido blanco largo con mangas anchas: modelo de Meshy reducido a 25k triángulos, rigging de Meshy
   Object.freeze({ id: 'novia', file: 'characters/character_novia.glb' }),
   // Operadora: cola de caballo, uniforme táctico negro con chaleco y fundas: modelo de Meshy reducido a 25k triángulos, rigging de Meshy
-  Object.freeze({ id: 'operadora', file: 'characters/character_operadora.glb' })
+  Object.freeze({ id: 'operadora', file: 'characters/character_operadora.glb' }),
+  // Juan: abrigo largo azul marino, camisa blanca y corbata de rayas: modelo de Meshy reducido a 25k triángulos, rigging de Meshy
+  Object.freeze({ id: 'juan', file: 'characters/character_juan.glb' }),
+  // Andrés: pelo ondulado, traje gris de tres piezas, camisa blanca y corbata azul: modelo de Meshy reducido a 25k triángulos, rigging de Meshy
+  Object.freeze({ id: 'andres', file: 'characters/character_andres.glb' }),
+  // Eduard: pelo corto, traje azul oscuro, camisa blanca y corbata oscura: modelo de Meshy reducido a 25k triángulos, rigging de Meshy
+  Object.freeze({ id: 'eduard', file: 'characters/character_eduard.glb' })
 ]);
 
 /** Con 'auto' solo se reparten los uniformes del Ejército (como antes de existir el selector). */

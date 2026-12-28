@@ -4,6 +4,8 @@
 // pruebas. Las barreras, las armas de pared, la caja de armas y los puestos de ventajas están en ZOMBIE_LAYOUT, y las
 // ventajas en ZOMBIE_PERKS; la máquina de mejora y los potenciadores (ZOMBIE_POWERUPS), más abajo.
 
+import { dpow } from './detMath.js';
+
 /** Escenarios en que se juega (cerrados, con paredes; shared/map/scenarios/). */
 export const ZOMBIE_MAP_IDS = Object.freeze(['pueblo_atomico', 'carguero']);
 
@@ -17,7 +19,8 @@ export const ZOMBIE_MAP_IDS = Object.freeze(['pueblo_atomico', 'carguero']);
  *  - perkStations: puestos donde se compra una ventaja de ZOMBIE_PERKS.
  *  - upgradeStation: la máquina que mejora el arma que se lleva en la mano (`costs.upgrade`).
  *  - startSpots: donde empiezan los jugadores (franja del centro).
- *  - spawnZ / spawnX: los zombis nacen en los bordes norte y sur, solo en franjas abiertas.
+ *  - spawnZ / spawnX: los bordes norte y sur. Los zombis nacen en manada en cualquier sitio libre de las franjas
+ *    abiertas (el servidor lo sortea); estos puntos solo se usan si no encuentra ninguno.
  */
 export const ZOMBIE_LAYOUT = Object.freeze({
   barriers: Object.freeze([
@@ -84,6 +87,56 @@ export const ZOMBIE_POWERUPS = Object.freeze({
 });
 
 /**
+ * Jefes: al limpiar la ronda sale uno, por turnos (ronda 1 el primero…) y cada vuelta más duro. Todos corren, saltan
+ * cercas y tumban las casas que tocan; `ability` es lo propio de cada uno (ZOMBIE_CONFIG.boss):
+ *  - slam: pisotón que hiere a todos los que tiene cerca.   - leap: embiste de un salto desde lejos.
+ *  - summon: llama manadas de zombis.                        - regen: se cura si lo dejan de herir.
+ * `character` es su cuerpo (dibujado `scale` veces más grande) y `hp`, `speed` (m/s) y `hit`, lo de la ronda 1.
+ */
+export const ZOMBIE_BOSSES = Object.freeze([
+  Object.freeze({ id: 'mohan', name: 'El Mohán', character: 'zombi5', scale: 1.7, hp: 2400, speed: 7.4, hit: 70, ability: 'slam' }),
+  Object.freeze({ id: 'patasola', name: 'La Patasola', character: 'zombi2', scale: 1.45, hp: 1800, speed: 9, hit: 60, ability: 'leap' }),
+  Object.freeze({ id: 'sombreron', name: 'El Sombrerón', character: 'zombi3', scale: 1.55, hp: 2200, speed: 7.8, hit: 65, ability: 'summon' }),
+  Object.freeze({ id: 'madremonte', name: 'La Madremonte', character: 'zombi4', scale: 1.6, hp: 2600, speed: 7.6, hit: 70, ability: 'regen' }),
+  Object.freeze({ id: 'silbon', name: 'El Silbón', character: 'zombi6', scale: 1.9, hp: 2000, speed: 9.4, hit: 75, ability: 'leap' }),
+  Object.freeze({ id: 'descabezado', name: 'El Descabezado', character: 'zombi7', scale: 1.8, hp: 3000, speed: 8, hit: 85, ability: 'slam' })
+]);
+
+/** Final del id del jefe de una ronda (`zombie_<ronda>_jefe`): así lo reconoce el cliente. */
+export const ZOMBIE_BOSS_SUFFIX = '_jefe';
+
+/**
+ * El jefe de una ronda, ya con lo que le suma la ronda y la cantidad de jugadores.
+ * @param {number} round
+ * @param {number} [players]
+ * @param {typeof ZOMBIE_CONFIG} [cfg]
+ */
+export function zombieBossForRound(round, players = 1, cfg = ZOMBIE_CONFIG) {
+  const r = Math.max(1, Math.floor(round));
+  const def = ZOMBIE_BOSSES[(r - 1) % ZOMBIE_BOSSES.length];
+  const extra = Math.max(0, Math.floor(players) - 1);
+  const b = cfg.boss;
+  return {
+    ...def,
+    hp: Math.round(def.hp * (1 + b.hpPerRound * (r - 1)) * (1 + extra * cfg.perPlayer.bossHp)),
+    hit: def.hit * (1 + b.hitPerRound * (r - 1)),
+    speed: Math.min(b.speedMax, def.speed * (1 + b.speedPerRound * (r - 1)))
+  };
+}
+
+/**
+ * Cuántos zombis trae una manada. `roll` (0..1) la sortea entre el mínimo y el máximo.
+ * @param {number} round
+ * @param {number} [roll]
+ * @param {typeof ZOMBIE_CONFIG} [cfg]
+ */
+export function zombiePackSize(round, roll = 0, cfg = ZOMBIE_CONFIG) {
+  const k = cfg.pack;
+  const r = Math.max(1, Math.floor(round));
+  return Math.min(k.maxSize, Math.floor(k.min + (k.max - k.min + 1) * roll + (r - 1) * k.perRound));
+}
+
+/**
  * Lo que cuesta una ventaja según cuántos jugadores hay.
  * @param {string} perk
  * @param {number} [players]
@@ -105,31 +158,36 @@ export const ZOMBIE_CONFIG = Object.freeze({
   /** Espera al empezar la partida antes de la ronda 1 (ms). */
   firstRoundDelayMs: 6000,
   /** Zombis vivos a la vez; el resto de la ronda espera en cola. */
-  maxAlive: 24,
-  /** Tiempo entre un zombi y el siguiente (ms): baja con la ronda hasta el mínimo. */
-  spawnIntervalMs: 2000,
-  spawnIntervalDecay: 0.95,
-  spawnIntervalMinMs: 250,
-  /** Un zombi nace entre estas distancias del jugador más cercano (m): ni encima ni a un minuto de camino. */
-  spawnMinDist: 22,
-  spawnMaxDist: 60,
+  maxAlive: 36,
+  /** Tiempo entre una manada y la siguiente (ms): baja con la ronda hasta el mínimo. */
+  spawnIntervalMs: 4200,
+  spawnIntervalDecay: 0.92,
+  spawnIntervalMinMs: 1100,
+  /** Una manada nace entre estas distancias del jugador más cercano (m): ni encima ni a un minuto de camino. */
+  spawnMinDist: 15,
+  spawnMaxDist: 46,
+  /** Manadas: salen juntos de `min` a `max` zombis (más `perRound` por ronda, hasta `maxSize`) en un sitio al azar, a
+   *  menos de `radius` m de su centro. */
+  pack: Object.freeze({ min: 4, max: 7, perRound: 0.5, maxSize: 14, radius: 3.5 }),
 
   // ---- Zombis ----
   /** Vida: baseHp en la ronda 1, +hpPerRound por ronda hasta hpLinearUntil; después ×hpGrowth por ronda. */
-  baseHp: 150,
-  hpPerRound: 100,
+  baseHp: 180,
+  hpPerRound: 130,
   hpLinearUntil: 9,
-  hpGrowth: 1.1,
+  hpGrowth: 1.12,
   /** Velocidad (m/s): caminan, trotan (desde jogFromRound) y corren (desde sprintFromRound). */
-  walkSpeed: 2.6,
-  jogSpeed: 4.2,
-  sprintSpeed: 6.4,
+  walkSpeed: 3.2,
+  jogSpeed: 5.2,
+  sprintSpeed: 7.2,
   jogFromRound: 1,
-  sprintFromRound: 3,
-  /** Golpe: daño, alcance (m) y tiempo entre golpes (ms). Con 100 de vida, dos golpes tumban. */
-  hitDamage: 50,
-  hitRange: 1.25,
-  hitCooldownMs: 800,
+  sprintFromRound: 2,
+  /** Golpe: daño, alcance (m) y tiempo entre golpes (ms). Con 100 de vida, tres golpes tumban. */
+  hitDamage: 45,
+  hitRange: 1.3,
+  hitCooldownMs: 650,
+  /** Respiro de quien recibe un golpe (ms): rodeado por la manada, no le pegan todos a la vez (al jefe no lo frena). */
+  hitGraceMs: 400,
   /** Personajes con que se dibujan los zombis (shared/loadout.js). */
   characters: Object.freeze(['zombi1', 'zombi2', 'zombi3', 'zombi4', 'zombi5', 'zombi6', 'zombi7']),
 
@@ -142,8 +200,8 @@ export const ZOMBIE_CONFIG = Object.freeze({
   startGrenadeType: 'v2:granada-fragmentacion',
   playerHp: 100,
   /** La vida vuelve sola tras este tiempo sin recibir golpes (ms), a este ritmo (vida por segundo). */
-  regenDelayMs: 5000,
-  regenPerSec: 40,
+  regenDelayMs: 6500,
+  regenPerSec: 30,
 
   // ---- Puntos ----
   points: Object.freeze({
@@ -177,6 +235,8 @@ export const ZOMBIE_CONFIG = Object.freeze({
   perPlayer: Object.freeze({
     /** Zombis de la ronda: esta parte más por jugador extra. */
     count: 0.75,
+    /** Vida del jefe de la ronda: esta parte más por jugador extra. */
+    bossHp: 0.6,
     /** Vida y golpe de cada zombi: esta parte más por jugador extra. */
     hp: 0.25,
     hitDamage: 0.1,
@@ -186,8 +246,8 @@ export const ZOMBIE_CONFIG = Object.freeze({
     /** El paso (trote, carrera) llega estas rondas antes por jugador extra. */
     paceRounds: 1,
     /** Zombis vivos a la vez: estos más por jugador extra, hasta `maxAliveCap`. */
-    maxAlive: 8,
-    maxAliveCap: 64,
+    maxAlive: 10,
+    maxAliveCap: 72,
     /** Aparecen esta parte más rápido por jugador extra. */
     spawnRate: 0.4
   }),
@@ -207,6 +267,47 @@ export const ZOMBIE_CONFIG = Object.freeze({
     headshotKills: true
   }),
 
+  // ---- Jefe: al caer el último zombi de la ronda sale uno de ZOMBIE_BOSSES ----
+  boss: Object.freeze({
+    /** Espera entre el último zombi y la llegada del jefe (ms). */
+    delayMs: 3500,
+    /** Por cada ronda: esta parte más de vida y de golpe, y esta de velocidad (hasta `speedMax` m/s). */
+    hpPerRound: 0.4,
+    hitPerRound: 0.08,
+    speedPerRound: 0.025,
+    speedMax: 10.4,
+    hitRange: 2.1,
+    hitCooldownMs: 850,
+    /** Salta con esta velocidad (m/s): pasa cercas y sube a los techos bajos. */
+    jumpVelocity: 13,
+    /** Tumba la casa que tenga a esta distancia (m): la deja en escombros y se puede pasar por encima. */
+    breakRadius: 1.6,
+    /** Un tiro a la cabeza le hace este múltiplo de daño (no lo mata), y el Tiro Mortal, este. La Dinamita le quita
+     *  esta parte de su vida. */
+    headshotMult: 2,
+    instaKillMult: 3,
+    nukeFraction: 0.2,
+    /** Puntos para cada jugador en pie cuando cae. */
+    points: 1000,
+    /** Pisotón: cada `slamEveryMs`, daño `slamDamage` a quien esté a menos de `slamRadius` m (cae con la distancia), y
+     *  caen las casas de ese círculo. */
+    slamEveryMs: 6500,
+    slamRadius: 6.5,
+    slamDamage: 45,
+    /** Embestida: cada `leapEveryMs`, si su presa está entre `leapMin` y `leapMax` m, salta hacia ella a `leapSpeed` m/s. */
+    leapEveryMs: 4200,
+    leapMin: 6,
+    leapMax: 18,
+    leapSpeed: 15,
+    leapMs: 900,
+    /** Llamado: cada `summonEveryMs` trae una manada de `summonCount` zombis. */
+    summonEveryMs: 9000,
+    summonCount: 4,
+    /** Se cura esta parte de su vida por segundo si lleva `regenDelayMs` sin recibir daño. */
+    regenPerSec: 0.03,
+    regenDelayMs: 3000
+  }),
+
   // ---- Costos: la caja de armas y la máquina de mejora ----
   costs: Object.freeze({
     mysteryBox: 950,
@@ -215,14 +316,14 @@ export const ZOMBIE_CONFIG = Object.freeze({
 });
 
 /**
- * Zombis de una ronda. Rondas 1 a 5 lentas, y de la 10 en adelante muchas: crece con el cuadrado de la ronda y con
- * los jugadores.
+ * Zombis de una ronda: una docena en la primera y muchas manadas desde la 10. Crece con el cuadrado de la ronda y
+ * con los jugadores.
  * @param {number} round
  * @param {number} [players]
  */
 export function zombiesForRound(round, players = 1) {
   const r = Math.max(1, Math.floor(round));
-  const base = 4 + r * 2 + 0.15 * r * r;
+  const base = 8 + r * 4 + 0.3 * r * r;
   return Math.round(base * zombieCrowdScale(players).count);
 }
 
@@ -234,7 +335,7 @@ export function zombiesForRound(round, players = 1) {
 export function zombieHpForRound(round, cfg = ZOMBIE_CONFIG) {
   const r = Math.max(1, Math.floor(round));
   const linear = cfg.baseHp + cfg.hpPerRound * (Math.min(r, cfg.hpLinearUntil) - 1);
-  return r <= cfg.hpLinearUntil ? linear : Math.round(linear * cfg.hpGrowth ** (r - cfg.hpLinearUntil));
+  return r <= cfg.hpLinearUntil ? linear : Math.round(linear * dpow(cfg.hpGrowth, r - cfg.hpLinearUntil));
 }
 
 /**
@@ -268,7 +369,7 @@ export function zombieSpeedForRound(round, roll = 0, cfg = ZOMBIE_CONFIG) {
  * @param {typeof ZOMBIE_CONFIG} [cfg]
  */
 export function spawnIntervalForRound(round, cfg = ZOMBIE_CONFIG) {
-  return Math.max(cfg.spawnIntervalMinMs, Math.round(cfg.spawnIntervalMs * cfg.spawnIntervalDecay ** (Math.max(1, round) - 1)));
+  return Math.max(cfg.spawnIntervalMinMs, Math.round(cfg.spawnIntervalMs * dpow(cfg.spawnIntervalDecay, Math.max(1, round) - 1)));
 }
 
 /**

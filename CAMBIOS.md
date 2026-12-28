@@ -13,6 +13,23 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Personaje nuevo: Juan (28 de diciembre de 2026)
+
+Archivos: `client/assets/models/characters/character_juan.glb`, `characterModels.js`, `shared/loadout.js`, `fpArmsOutfit.js`, pruebas `handRig`, `skinStretch` e `itemClip`.
+
+- Hecho con el camino de `docs/PERSONAJES_3D.md`: foto de referencia, imagen de cuerpo completo en pose A (Meshy), modelo con topología inteligente y textura N1, 25 000 triángulos, esqueleto de Meshy, `build_meshy_character --mangas-anchas` y `fix_skin_weights`. Los archivos de trabajo están en `meshy_output/personaje-juan/` (no va a git).
+- Sale en el selector con `bots: false`. Brazos de primera persona con manga azul marino.
+- El abrigo largo tapa el muslo: el arma del muslo entra 6 cm (excepción `juan: { thigh: 7 }` en `itemClip.test.js`) y el límite de `skinStretch` para él es provisional.
+- Pendiente: verlo en el juego en todas las posturas (correr, agacharse, nadar, bailar) y afinar la excepción.
+
+## Personaje nuevo: Eduard (28 de diciembre de 2026)
+
+Mismo camino que Andrés (`character_eduard.glb`, traje azul oscuro y corbata oscura, `bots: false`). Con la lista de ids del servidor ya horneada (`hornearReglas.mjs`). Su límite de `skinStretch` es provisional.
+
+## Personaje nuevo: Andrés (28 de diciembre de 2026)
+
+Mismo camino que Juan (`character_andres.glb`, `characterModels.js`, `loadout.js`, `fpArmsOutfit.js`, pruebas `handRig` y `skinStretch`). Traje gris de tres piezas, corbata azul, `bots: false`. Su límite de `skinStretch` es provisional y falta verlo en el juego en todas las posturas.
+
 ## Manos a puños en primera persona (25 de diciembre de 2026)
 
 Archivos: `viewmodel.js`, `fpGripPoses.js`, `handGrip.js`, `hud.js`. Se probó también una música sintetizada para los bailes y se quitó a pedido: los bailes siguen sin sonido.
@@ -546,11 +563,31 @@ Modo nuevo en «Elige el modo». Es todos contra todos, en los escenarios de Res
 - **Pendiente:**
   - La pistola rápida quedó con poco daño por segundo (13 cada 240 ms): revisar en partidas si hay que subirle el daño.
   - La recortada en tercera persona solo se comprobó midiendo el giro de la bisagra, no a la vista de cerca.
+## Modo Zombie: pantalla de carga, manadas, jefes y más dificultad (28 de diciembre de 2026)
+
+- **Pantalla de carga propia.** `LOADING_THEMES.zombies` en `client/js/ui/mapLoading.js` (fotos en `client/assets/ui/carga/zombis/`, rótulo, consejos y estilo `mls-zombies` en rojo); `buildMatchMap(seed, mapId, theme)` lo recibe de `main.js`. Las seis fotos (zombis y personajes peleando en el pueblo, con sangre, humo y grano) las hace `node tools/capture_cargas_zombis.mjs` (escenas en `tools/cargas_zombis_vistas.mjs`, acabado en `tools/carga_zombis_scene.js`).
+- **Manadas en sitios al azar.** Ya no salen de a uno por los bordes: `aparecer_manada` (`rust/cocora-sala/src/zombis.rs`) busca un sitio libre al azar en las franjas abiertas, entre `spawnMinDist` y `spawnMaxDist` de alguna persona y con camino hasta ella, y pone ahí de 4 a 7 juntos (`pack`; crece con la ronda hasta 14). Solo si no encuentra sitio usa los bordes de antes.
+- **Más dificultad.** 12 zombis en la ronda 1 (`8 + 4r + 0,3r²`: 36 en la 5 y 78 en la 10), hasta 36 a la vez, vida 180 + 130 por ronda, corren desde la ronda 2, el golpe quita 45 cada 650 ms y la vida tarda más en volver. Rodeada, a una persona no le pegan todos a la vez (`hitGraceMs`): sin eso, la manada mataba en un tick.
+- **Jefe por ronda.** Cuando cae el último zombi sale un jefe (`ZOMBIE_BOSSES`: El Mohán, La Patasola, El Sombrerón, La Madremonte, El Silbón y El Descabezado, por turnos; cada vuelta y cada ronda con más vida, rapidez y golpe) y la ronda no acaba hasta matarlo. Es más grande (`scale`; el rayo de las balas se escala igual en `combate.rs`), corre más que una persona, salta cercas, **tumba la casa que toca** (`tumbar_casas`: apaga sus cajas `scenario_house` y avisa la huella; el cliente la aplasta en escombros en `zombieWorld.razeHouse` y la devuelve al acabar) y tiene lo suyo: pisotón, embestida, llamar una manada o curarse. La cabeza y el Tiro Mortal no lo matan de un tiro (le duelen más), no pierde extremidades y la Dinamita le quita una parte. Al caer da 1000 puntos a cada persona en pie y deja munición. Aviso `zombie_boss` (`S2C.ZOMBIE_BOSS`) con `action`; barra de vida en `zombieHud.js`.
+- **Andar de zombi.** Usaban los clips de los jugadores con el machete y quedaban en guardia, como con un arma. `client/js/player/zombiePose.js` pone, después de animar, el tronco echado adelante, la cabeza ladeada y los brazos estirados al frente, y el zarpazo al golpear; las piernas siguen con el clip. No se aplica al que se arrastra ni al muerto.
+- Pruebas: 18 de sala (`pruebas/zombis.rs`: manadas, jefe, casa tumbada, respiro entre golpes) y `test/zombieMode.test.js` con las cifras nuevas. Visto en el juego: la pantalla de carga y la manada llegando; la pose, en las capturas de la herramienta. **No se probó jugando** una ronda entera con el jefe ni ver caer una casa: solo las pruebas de sala.
+- Pendiente: en el Carguero (`ZOMBIE_MAP_IDS`) el jefe no tiene casas que tumbar; los escombros son la misma malla aplastada, sin polvo ni sonido propio.
+
 ## Modo Zombie: núcleo (23 de diciembre de 2026)
 
 Modo nuevo en el menú: supervivencia cooperativa por rondas, solo humanos, en el Pueblo atómico y de noche. No cambia los demás modos.
 
-**Sin servidor desde el 28 de diciembre de 2026.** Al unir `main` entró la migración a Rust, que borró el servidor de Node, y el de este modo era de Node. El botón del menú sigue ahí pero la partida no arranca hasta portarlo a `rust/cocora-sala`. El servidor de Node del modo (`server/room/zombies.js`, sus cambios en `gameRoom.js`, `combat.js`, `lobby.js`, `connections.js` y `validation.js`, y sus 17 pruebas de sala) está en el commit `26bb48ad` como referencia. Siguen en el árbol las reglas (`shared/zombieMode.js`) y todo el cliente. Lo que abajo dice «Servidor» describe ese código de Node.
+**Servidor en Rust desde el 28 de diciembre de 2026.** Al unir `main` entró la migración a Rust, que borró el servidor de Node, y el de este modo era de Node (`server/room/zombies.js`, en el commit `26bb48ad`): el botón del menú seguía ahí pero la partida no arrancaba. Se portó a `rust/cocora-sala`:
+
+- `rust/cocora-sala/src/zombis.rs`: rondas, aparición, IA del zombi, puntos, compras, ventajas, mejora, potenciadores, extremidades, reaparición y final. `rust/cocora-rules/src/zombis.rs`: las fórmulas de `shared/zombieMode.js`. Los ajustes se hornean con `node tools/rust/hornearZombis.mjs` (`zombis_datos.rs`; el CI lo comprueba con `--comprobar`).
+- Es un tipo de partida más (`Tipo::Zombis` en `equipos.rs`), sin bandos. Un zombi es un participante con `zombi`. Ganchos: `danar` y `eliminar` (`combate.rs`), `revisar_ganador` (`royale.rs`), `empezar` y `terminar_sin_personas` (`vestibulo.rs`), `avanzar_participante` y `zombie_buy` (`sala.rs`), `hay_drones` (sin el bono del Halcón por baja) y `zombies` en `game_started` y en la partida en curso (`instantanea.rs`).
+- Los zombis usan la navegación de los bots (multitud, ruta por esquinas o esquiva); para eso varias funciones de `bots.rs` pasaron a `pub(crate)`. El muro de una barrera se agrega al mapa ya armado: `MundoRayos::agregar` (`cocora-rayos`).
+- Mensaje `zombie_buy` en `limpieza.rs` (8 por segundo, solo de pie) y `zombies` en las opciones de `start_game`; `tests/data/limpieza.jsonl` se corrigió a mano (cabecera, `zombies: false` en los casos de `start_game` y seis casos nuevos).
+- El resumen por tick (`resumen.rs`) solo trae lo del modo cuando se juega: las 85 partidas congeladas no cambian y no se subió `VERSION`.
+- Pruebas: 16 de sala en `rust/cocora-sala/src/pruebas/zombis.rs` (las de `test/zombieMode.test.js` de aquel commit) y 4 de reglas en `cocora-rules`.
+- Diferencias con el de Node: el azar del modo es `Mulberry32` con la semilla del mapa + 31 (antes `Math.random`), y la hora del día de la sala vuelve al terminar la partida, no solo al volver a la sala.
+
+Lo que abajo dice «Servidor» describe el código de Node; los nombres de Rust están en los `///` de `zombis.rs`.
 
 - **Ajustes y reglas** (`shared/zombieMode.js`, `ZOMBIE_CONFIG`): todo lo que se puede tocar (vida, cantidades, tiempos, puntos y los costos de la fase siguiente) y las fórmulas puras.
   - Zombis por ronda: `4 + 2r + 0,15r²`, y la mitad más por cada jugador extra (6 en la ronda 1, 39 en la 10).

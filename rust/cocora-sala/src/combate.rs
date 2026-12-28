@@ -132,7 +132,7 @@ fn culpable(d: &Dano, en_malecon: bool) -> &str {
 
 impl Sala {
     /// `damagePlayer(victim, amount, attacker, sourceName, isHeadshot, hitPoint, sourcePos, zone)`
-    pub(crate) fn danar(&mut self, victima: usize, cantidad: f64, d: Dano) {
+    pub(crate) fn danar(&mut self, victima: usize, mut cantidad: f64, d: Dano) {
         let v = &mut self.jugadores[victima];
         if !v.vivo || self.fase != Fase::Jugando || cantidad <= 0.0 {
             return;
@@ -143,6 +143,11 @@ impl Sala {
         if v.dios && d.causa != "quit" {
             return;
         }
+        if !self.dano_permitido_en_zombis(victima, &d) {
+            return;
+        }
+        cantidad = self.dano_a_zombi(victima, &d, cantidad);
+        let v = &mut self.jugadores[victima];
         v.cortar_gesto(); // un golpe corta el baile (y el pedido)
         let de_otro = d.atacante.as_ref().filter(|a| a.id != v.id);
         if let Some(partida) = &self.partida {
@@ -195,6 +200,8 @@ impl Sala {
         let hp_antes = v.hp;
         v.hp = js::max(0.0, v.hp - chaleco.damage);
         v.golpes += 1; // llegó, aunque lo parara el escudo
+        self.tras_el_golpe_en_zombis(victima, &d, a_la_cabeza);
+        let v = &mut self.jugadores[victima];
 
         let punto = d.punto.unwrap_or(Punto {
             x: v.cuerpo.x,
@@ -286,6 +293,8 @@ impl Sala {
             }
             // Sin caja: vuelve en la ronda que sigue
             Some(Tipo::Equipos(_)) => self.soltar_al_muerto(victima),
+            // Sin caja: las armas se compran, y quien cae vuelve en la ronda que sigue
+            Some(Tipo::Zombis(_)) => self.muerte_en_zombis(victima, d.atacante.as_ref()),
             // En el campo de pruebas se reaparece con todo
             None if self.campo_de_pruebas => {}
             // Quien abandona desde el avión no deja nada
@@ -433,7 +442,19 @@ impl Jugador {
             cuerpo.postura = postura(c, self.reviviendo.is_some());
             cuerpo.pies[1] -= bajada_cobertura(c, self.reviviendo.is_some());
         }
-        let golpe = rayo_a_cuerpo(o, d, &cuerpo, max, de_mas);
+        // El jefe del Modo Zombie es más grande: el rayo se lleva a su medida, desde sus pies
+        let talla = self.zombi.as_deref().map_or(1.0, |z| z.talla());
+        let golpe = if talla == 1.0 {
+            rayo_a_cuerpo(o, d, &cuerpo, max, de_mas)
+        } else {
+            let pies = cuerpo.pies;
+            let cerca = [0, 1, 2].map(|k| pies[k] + (o[k] - pies[k]) / talla);
+            let golpe = rayo_a_cuerpo(cerca, d, &cuerpo, max / talla, de_mas / talla);
+            golpe.map(|g| GolpeCuerpo {
+                dist: g.dist * talla,
+                ..g
+            })
+        };
         // Asomado por una esquina: la cabeza y el hombro salen del borde
         let asomo = parte_asomada(c).filter(|_| cubierto).and_then(|p| {
             let pie = [en.x + p.dx, en.y + p.min_y, en.z + p.dz];

@@ -2099,6 +2099,7 @@ export const maleconWorldMethods = {
     const isMalecon = isMaleconMapId(this.mapData?.mapId);
     if (this.puebloLights) this.puebloLights.visible = isNight; // postes del Pueblo atómico (puebloTown.js)
     if (this.lampGlow) this.lampGlow.visible = isNight; // farolas del Cocora (lampGlow.js)
+    if (this.dhNightLights) this.dhNightLights.group.visible = isNight; // casas con la luz prendida (destructibleHouses.js)
     setVehicleNightLights(isNight); // faros de los vehículos (vehicleModels.js)
 
     // Día fuera del Malecón: los colores del bioma (el valle, el desierto del pueblo o altamar)

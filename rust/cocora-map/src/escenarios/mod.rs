@@ -150,6 +150,7 @@ impl Escenario {
             "helicopterWreck",
             "christmasTree",
             "blastCrater",
+            "salentoTown",
         ] {
             out.push((k.into(), Valor::Nulo));
         }

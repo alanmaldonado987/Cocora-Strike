@@ -9,7 +9,16 @@ import { generateCocoraMap } from '../shared/mapData.js';
 import { CASAS_3D } from '../shared/map/casas3d.data.js';
 import { ERA_STRUCTURE_MODELS } from '../shared/map/eraStructures.js';
 import { ERA_COLLISION_PROXY } from '../shared/map/eraCollisionProxy.data.js';
-import { DH_CELL_HP, DH_TYPES, fractureTriangles } from '../shared/map/destructibleHouses.js';
+import {
+  HOUSE_GLASS_STYLE,
+  SHUTTER_HP,
+  SHUTTER_STYLE,
+  DH_CELL_HP,
+  DH_TYPES,
+  dhCellCoords,
+  fractureTriangles
+} from '../shared/map/destructibleHouses.js';
+import { S2C } from '../shared/protocol.js';
 
 const KEYS = Object.keys(CASAS_3D);
 
@@ -42,7 +51,8 @@ test('el mapa levanta las fincas destructibles con fragmentos y puertas del jueg
     assert.ok(h.cells.size >= (t.dims[0] * t.dims[2]) / 4, `${h.key}: ${h.cells.size} fragmentos`);
     for (const cell of h.cells.values()) {
       assert.equal(cell.hp, DH_CELL_HP);
-      for (const col of cell.colliders) assert.equal(col.tag, 'house_chunk');
+      // (el alféizar saltable de una ventana, 'sill', también es de su fragmento)
+      for (const col of cell.colliders) assert.ok(col.tag === 'house_chunk' || col.tag === 'sill', col.tag);
     }
     assert.ok(h.doorIds.length >= 1, `${h.key} con puertas`);
     for (const id of h.doorIds) {
@@ -67,6 +77,8 @@ test('cada casa trae botín propio dentro, sobre su piso y sin nada encima', () 
   }
 });
 
+/** Sala mínima con la lógica de puertas, ventanas y casas (server/room/interactables.js) sobre un mapa real. */
+/** Disparos reales del servidor (combat.js) de A hacia un punto, a 6 m. */
 test('fractureTriangles reparte con la cuadrícula del tipo de casa', () => {
   const t = DH_TYPES.finca_destructible;
   const g = t.grid;

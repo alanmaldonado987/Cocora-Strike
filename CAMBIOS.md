@@ -13,6 +13,16 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Pueblo de Salento, casas más amplias y parcelas de café, en el servidor de Rust (28 de diciembre de 2026)
+
+Traído de la rama `feat/texturas-casas-ventanas-puertas-paracaidas`.
+
+- Mapa (`shared/map/` y `rust/cocora-map`): calle de Salento con sus andenes, edificios de pueblo, casas más amplias, alféizares saltables (`vault.js` y `cocora-sim`), arbolito y cofres en las casas, parcelas de café despejadas.
+- Sala (`cocora-sala`): puertas y contraventanas según la hora, regalo de cada arbolito y cofres, y todo regalo u objeto queda alcanzable.
+- Se regeneraron vectores, huellas, la malla de los bots, las bases y las partidas congeladas del Valle.
+- Falta: las bebidas (el cofre del bar trae de momento granadas y vendas).
+- El cliente dibuja las casas con la luz de noche. Sin probar: la noche en pantalla y una partida con gente.
+
 ## Disparar corriendo da donde apuntas, y la zona del Valle más lenta (28 de diciembre de 2026)
 
 Traído de la rama (`8c8de040`).

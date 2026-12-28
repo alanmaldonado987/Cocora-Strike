@@ -39,7 +39,7 @@ function dropTowards(house, ang, dist, jitter, state) {
   return st;
 }
 
-for (const key of ['finca_destructible', 'finca_modular_v1']) {
+for (const key of ['finca_destructible', 'finca_modular_v1', 'finca_modular_v2', 'choza_destructible', 'finca_destructible_v2']) {
   test(`paracaídas: dirigido contra ${key} no aterriza dentro de un muro`, () => {
     const house = map.destructibleHouses.find((h) => h.key === key);
     assert.ok(house, `falta ${key} en el mapa`);

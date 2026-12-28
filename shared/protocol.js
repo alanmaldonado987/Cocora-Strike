@@ -70,6 +70,8 @@ export const C2S = Object.freeze({
   SET_TEAM_CONFIG: 'set_team_config',
   // Modo Resurgimiento (shared/resurgenceMode.js): opciones del anfitrión
   SET_RESURGENCE_CONFIG: 'set_resurgence_config',
+  // Modo Captura la bandera (shared/ctfMode.js): opciones del anfitrión
+  SET_CTF_CONFIG: 'set_ctf_config',
   // Modo Carrera de armas (shared/gunGameMode.js): opciones del anfitrión
   SET_GUN_GAME_CONFIG: 'set_gun_game_config',
   TEAM_REVIVE: 'team_revive',
@@ -203,6 +205,8 @@ export const S2C = Object.freeze({
   // Modo Resurgimiento: marcador/reloj/reapariciones pendientes y un jugador que vuelve a la partida
   RESURGENCE_STATE: 'resurgence_state',
   RESURGENCE_RESPAWN: 'resurgence_respawn',
+  // Captura la bandera: a una bandera la tomaron, la soltaron, la devolvieron o la entregaron (el marcador va por RESURGENCE_STATE)
+  CTF_FLAG: 'ctf_flag',
   // Modo Zombie (server/room/zombies.js): resumen de la ronda, cambio de ronda, puntos propios, un jugador que vuelve
   // y el golpe de un zombi
   ZOMBIE_STATE: 'zombie_state',

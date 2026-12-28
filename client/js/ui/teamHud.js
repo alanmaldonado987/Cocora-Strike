@@ -8,6 +8,7 @@ import { TEAMS, isTeamId } from '/shared/teamMode.js';
 import { escapeHtml } from './elements.js';
 import { keyHint } from '../core/settings.js';
 import { formatCountdown, resurgenceBanner, boundsWarningDistance } from './resurgenceText.js';
+import { ctfFlagBanner, ctfFlagLabel } from './ctfText.js';
 
 /** Modo Resurgimiento: aviso a esta distancia (m) del borde del escenario (shared/resurgenceMode.js BOUNDS_WARN_M). */
 const BOUNDS_WARN_M = 5;
@@ -27,7 +28,7 @@ const _v = new THREE.Vector3();
  * @param {{ camera: THREE.Camera, getSelfId: () => string|null, localPlayer: object, net: object,
  *   getPlayers: () => Record<string, any> }} deps
  */
-export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers, getMap = () => null }) {
+export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers, getMap = () => null, getFlagPosition = () => null }) {
   const root = document.createElement('div');
   root.className = 'tm-hud hidden';
   root.innerHTML = `
@@ -73,7 +74,9 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers,
   let roundEndsLocal = 0;
   /** Modo Resurgimiento: hora local de cada reaparición pendiente (id -> performance.now) */
   const respawnLocal = new Map();
-  const isResurgence = () => info?.kind === 'resurgence';
+  const isCtf = () => info?.kind === 'ctf';
+  // Captura la bandera lleva el marcador, el reloj y las reapariciones del Resurgimiento
+  const isResurgence = () => info?.kind === 'resurgence' || isCtf();
   const isGunGame = () => info?.kind === 'gungame';
   /** Modos con reaparición (cuenta atrás en lugar de revivir, aviso de borde del escenario). */
   const respawns = () => isResurgence() || isGunGame();
@@ -110,6 +113,20 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers,
         showBanner(
           '<small>Todos contra todos</small><strong>CARRERA DE ARMAS</strong>',
           3000,
+          'tm-banner-start'
+        );
+      }, 120);
+      return;
+    }
+    if (isCtf()) {
+      for (const [id, ms] of Object.entries(teams.respawnAt || {})) respawnLocal.set(id, performance.now() + ms);
+      setTimeout(() => {
+        const t = myTeam();
+        const mine = t ? `<span style="color:${TEAMS[t].color}">Escuadra ${TEAMS[t].label}</span>` : '';
+        const toWin = teams.config.capturesToWin;
+        showBanner(
+          `<small>${toWin === 1 ? 'Gana la primera captura' : `Primero a ${toWin} capturas`}</small><strong>CAPTURA LA BANDERA</strong>${mine ? `<em>Juegas en la ${mine}</em>` : ''}`,
+          3400,
           'tm-banner-start'
         );
       }, 120);
@@ -187,9 +204,16 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers,
     roundEndsLocal = data.roundTimeLeftMs > 0 ? performance.now() + data.roundTimeLeftMs : roundEndsLocal;
     respawnLocal.clear();
     for (const [id, ms] of Object.entries(data.respawnAt || {})) respawnLocal.set(id, performance.now() + ms);
-    // Aviso corto cuando cambia quién va adelante
+    // Aviso corto cuando cambia quién va adelante (en Captura la bandera ya avisa cada captura)
     const lead = (s) => Math.sign(s.A - s.B);
-    if (before && lead(before) !== lead(data.score)) showBanner(`<strong>${escapeHtml(resurgenceBanner(data.score, myTeam()))}</strong>`, 1800);
+    if (!isCtf() && before && lead(before) !== lead(data.score)) showBanner(`<strong>${escapeHtml(resurgenceBanner(data.score, myTeam()))}</strong>`, 1800);
+  }
+
+  /** Captura la bandera: a una bandera la tomaron, la soltaron, la devolvieron o la entregaron (CTF_FLAG). */
+  function ctfFlag(data) {
+    if (!isCtf()) return;
+    const { text, tone } = ctfFlagBanner(data, myTeam(), getSelfId());
+    showBanner(`<strong style="color:${TEAMS[data.flag]?.color || '#fff'}">${escapeHtml(text)}</strong>`, 2400, tone === 'good' ? 'tm-banner-win' : tone === 'bad' ? 'tm-banner-lose' : '');
   }
 
   /** Carrera de armas: reloj y reapariciones pendientes (GUN_GAME_STATE; los niveles no se muestran). */
@@ -343,6 +367,41 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers,
         if (el._html !== html) el.innerHTML = el._html = html;
       }
     }
+    // Captura la bandera: una marca sobre cada bandera y, con la del rival a cuestas, otra sobre la base propia
+    if (isCtf() && info.flags) {
+      const carrying = t && info.flags[t === 'A' ? 'B' : 'A']?.carrier === selfId;
+      for (const team of ['A', 'B']) {
+        const flag = info.flags[team];
+        const pos = getFlagPosition(team);
+        if (!flag || !pos || flag.carrier === selfId) continue;
+        const id = `flag-${team}`;
+        const el = marker(id);
+        seen.add(id);
+        if (!place(el, pos.x, pos.y + 3.1, pos.z)) {
+          setDisplay(el, 'none');
+          continue;
+        }
+        setDisplay(el, '');
+        if (el._color !== TEAMS[team].color) el.style.setProperty('--tm-c', (el._color = TEAMS[team].color));
+        setClass(el, `tm-marker tm-marker-flag${flag.state === 'base' ? '' : ' tm-flag-out'}`);
+        const d = Math.round(Math.hypot(pos.x - localPlayer.x, pos.z - localPlayer.z));
+        const html = `<b>⚑</b><span>${escapeHtml(ctfFlagLabel(flag, team, t, players))}</span><em>${d} m</em>`;
+        if (el._html !== html) el.innerHTML = el._html = html;
+      }
+      const home = carrying ? info.flags[t]?.base : null;
+      if (home) {
+        const el = marker('flag-home');
+        seen.add('flag-home');
+        if (place(el, home.x, home.y + 1.6, home.z)) {
+          setDisplay(el, '');
+          if (el._color !== TEAMS[t].color) el.style.setProperty('--tm-c', (el._color = TEAMS[t].color));
+          setClass(el, 'tm-marker tm-marker-flag tm-flag-home');
+          const d = Math.round(Math.hypot(home.x - localPlayer.x, home.z - localPlayer.z));
+          const html = `<b>▼</b><span>${info.flags[t].state === 'base' ? 'Entrega aquí' : 'Recupera tu bandera para entregar'}</span><em>${d} m</em>`;
+          if (el._html !== html) el.innerHTML = el._html = html;
+        } else setDisplay(el, 'none');
+      }
+    }
     for (const [id, el] of markers) {
       if (!seen.has(id)) {
         el.remove();
@@ -369,6 +428,7 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers,
     hide,
     roundOver,
     resurgenceState,
+    ctfFlag,
     gunGameState,
     respawned,
     reviveState,

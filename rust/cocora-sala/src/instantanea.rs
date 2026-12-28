@@ -585,6 +585,7 @@ impl Sala {
             "nextMapId": self.mapa_siguiente,
             "resurgenceConfig": self.config_resurgimiento.json(),
             "gunGameConfig": self.config_carrera.json(),
+            "ctfConfig": self.config_bandera.json(),
             "teamConfig": self.config_equipos.json(),
             "countdown": null,
         })

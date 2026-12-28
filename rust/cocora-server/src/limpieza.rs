@@ -6,10 +6,11 @@
 
 use crate::cuentas;
 use cocora_math::js;
+use cocora_rules::bandera::limpiar_config_bandera;
 use cocora_rules::carrera::limpiar_config_carrera;
 use cocora_rules::datos::{
-    ARMAS, AVIONES, CARRERA_DE_FABRICA, DIFICULTADES_BOT, EQUIPOS_DE_FABRICA, EXPLOSIVOS,
-    PARACAIDAS, PERSONAJES, RESURGIMIENTO_DE_FABRICA, VARIANTES,
+    ARMAS, AVIONES, BANDERA_DE_FABRICA, CARRERA_DE_FABRICA, DIFICULTADES_BOT, EQUIPOS_DE_FABRICA,
+    EXPLOSIVOS, PARACAIDAS, PERSONAJES, RESURGIMIENTO_DE_FABRICA, VARIANTES,
 };
 use cocora_rules::equipos::limpiar_config_equipos;
 use cocora_rules::resurgimiento::limpiar_config_resurgimiento;
@@ -127,7 +128,7 @@ const fn cuenta(ev: &'static str, limite: f64) -> Mensaje {
 const SIN_LIMITE: f64 = 0.0;
 
 /// Todos los de `C2S`, menos `perf_report` y `channel_offer`: de esos se encargan `informe` y `canal`.
-pub const MENSAJES: [Mensaje; 61] = [
+pub const MENSAJES: [Mensaje; 62] = [
     m("player_input", 40.0),
     m("world_resync", 2.0),
     m("map_loading", 2.0),
@@ -184,6 +185,7 @@ pub const MENSAJES: [Mensaje; 61] = [
     anfitrion("set_team_config", 8.0),
     anfitrion("set_resurgence_config", 8.0),
     anfitrion("set_gun_game_config", 8.0),
+    anfitrion("set_ctf_config", 8.0),
     de_pie("team_revive", 8.0),
     de_pie("zombie_buy", 8.0),
     m("test_field_cmd", 8.0),
@@ -376,6 +378,7 @@ fn limpiar_inicio(p: &Value) -> Value {
         "teams",
         "resurgence",
         "gunGame",
+        "ctf",
         "zombies",
         "testField",
     ];
@@ -640,13 +643,14 @@ pub fn limpiar(ev: &str, p: &Value) -> Option<Value> {
         "start_game" => Some(limpiar_inicio(p)),
         "set_team" => Some(json!({ "team": bando(p)? })),
         "move_team" => Some(json!({ "targetId": otro_jugador(p)?, "team": bando(p)? })),
-        "set_team_config" | "set_resurgence_config" | "set_gun_game_config" => {
+        "set_team_config" | "set_resurgence_config" | "set_gun_game_config" | "set_ctf_config" => {
             let cruda = Some(&p["config"]).filter(|c| c.is_object())?;
             let config = match ev {
                 "set_team_config" => limpiar_config_equipos(cruda, &EQUIPOS_DE_FABRICA).json(),
                 "set_resurgence_config" => {
                     limpiar_config_resurgimiento(cruda, &RESURGIMIENTO_DE_FABRICA).json()
                 }
+                "set_ctf_config" => limpiar_config_bandera(cruda, &BANDERA_DE_FABRICA).json(),
                 _ => limpiar_config_carrera(cruda, &CARRERA_DE_FABRICA).json(),
             };
             Some(json!({ "config": config }))

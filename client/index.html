@@ -284,6 +284,7 @@
       <button id="btn-start-resurgence" type="button" title="Partida de Resurgimiento"></button>
       <button id="btn-start-zombies" type="button" title="Partida del Modo Zombie"></button>
       <button id="btn-start-gungame" type="button" title="Partida de Carrera de armas"></button>
+      <button id="btn-start-ctf" type="button" title="Partida de Captura la bandera"></button>
     </div>
 
     <!-- ===== Paneles ===== -->
@@ -315,6 +316,15 @@
               <span class="lb-mode-tag">Escuadras · reaparición</span>
               <span class="lb-mode-title">RESURGIMIENTO</span>
               <span class="lb-mode-sub">Reaparece hasta que acabe el tiempo. Gana la escuadra con más bajas.</span>
+              <span class="lb-mode-state"></span>
+            </span>
+          </button>
+          <button class="lb-mode" type="button" data-mode="ctf">
+            <span class="lb-mode-art" data-art="ctf"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M12 42V6"/><path d="M12 8h22l-5 8 5 8H12"/><path d="M6 42h12"/><circle cx="36" cy="36" r="5"/><path d="M36 33v6M33 36h6"/></svg></span>
+            <span class="lb-mode-info">
+              <span class="lb-mode-tag">Escuadras · objetivo</span>
+              <span class="lb-mode-title">CAPTURA LA BANDERA</span>
+              <span class="lb-mode-sub">Roba la bandera rival y llévala a tu base. Gana la escuadra con más capturas.</span>
               <span class="lb-mode-state"></span>
             </span>
           </button>
@@ -418,6 +428,14 @@
         <div class="lb-drawer-head"><h2>Resurgimiento</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
         <!-- Lo arma client/js/ui/teamLobby.js (modo 'resurgence'): escuadras con sus jugadores y opciones de la partida -->
         <div id="rs-root"></div>
+      </div>
+    </div>
+
+    <div id="lb-drawer-ctf" class="lb-drawer hidden" role="dialog" aria-label="Modo Captura la bandera">
+      <div class="lb-drawer-box tm-box">
+        <div class="lb-drawer-head"><h2>Captura la bandera</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
+        <!-- Lo arma client/js/ui/teamLobby.js (modo 'ctf'): escuadras con sus jugadores y opciones de la partida -->
+        <div id="ctf-root"></div>
       </div>
     </div>
 

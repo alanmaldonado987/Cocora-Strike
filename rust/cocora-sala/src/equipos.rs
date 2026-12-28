@@ -2,6 +2,7 @@
 //! quien y la clasificación. Las rondas del modo Equipos están en `rondas.rs`.
 
 use crate::avion::Cabina;
+use crate::bandera::Banderas;
 use crate::botin::{es_accesorio, Contenido};
 use crate::carrera::Carrera;
 use crate::jugador::{Gesto, MUNICION_INICIAL};
@@ -35,6 +36,7 @@ pub enum Tipo {
     Resurgimiento,
     Carrera(Carrera),
     Zombis(Box<Zombis>),
+    Bandera(Banderas),
 }
 
 /// `teamMatch`. Lo de cada bando va por `Bando`.
@@ -76,7 +78,7 @@ impl Partida {
     pub fn ronda(&self) -> f64 {
         match &self.tipo {
             Tipo::Equipos(r) => r.numero,
-            Tipo::Resurgimiento | Tipo::Carrera(_) | Tipo::Zombis(_) => 1.0,
+            Tipo::Resurgimiento | Tipo::Carrera(_) | Tipo::Zombis(_) | Tipo::Bandera(_) => 1.0,
         }
     }
 
@@ -84,7 +86,7 @@ impl Partida {
     pub fn peleando(&self) -> bool {
         match &self.tipo {
             Tipo::Equipos(r) => r.pausa_hasta.is_none(),
-            Tipo::Resurgimiento | Tipo::Carrera(_) | Tipo::Zombis(_) => true,
+            Tipo::Resurgimiento | Tipo::Carrera(_) | Tipo::Zombis(_) | Tipo::Bandera(_) => true,
         }
     }
 
@@ -391,6 +393,7 @@ impl Sala {
             Some(Tipo::Resurgimiento) => self.avanzar_resurgimiento(),
             Some(Tipo::Carrera(_)) => self.avanzar_carrera(),
             Some(Tipo::Zombis(_)) => self.avanzar_zombis(),
+            Some(Tipo::Bandera(_)) => self.avanzar_bandera(),
             None => {}
         }
     }
@@ -406,6 +409,7 @@ impl Sala {
             Tipo::Carrera(c) => self.marcador_de_carrera(p, c),
             // Su estado va aparte, en `zombies` y en el aviso `zombie_state`
             Tipo::Zombis(_) => Value::Null,
+            Tipo::Bandera(b) => self.marcador_de_bandera(p, b),
         }
     }
 

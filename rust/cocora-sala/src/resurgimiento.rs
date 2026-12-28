@@ -112,7 +112,9 @@ impl Sala {
         // La baja de quien ya salió de la sala (su bala seguía en el aire) no es de ningún bando
         let sigue = atacante.filter(|a| self.jugadores.contains_key(&a.id));
         let enemigo = sigue.filter(|a| a.id != v.id && !son_aliados(a.ficha(), v.ficha()));
-        if let Some(b) = enemigo.and_then(|a| a.bando) {
+        // En Captura la bandera los puntos son las capturas, no las bajas
+        let cuentan_las_bajas = matches!(p.tipo, Tipo::Resurgimiento);
+        if let Some(b) = enemigo.and_then(|a| a.bando).filter(|_| cuentan_las_bajas) {
             p.puntos[b as usize] += 1.0;
         }
         if causa != "quit" {

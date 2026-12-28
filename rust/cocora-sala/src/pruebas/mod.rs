@@ -1,6 +1,7 @@
 //! Las reglas de la sala que ninguna partida congelada recorre (`tests/data/partidas/`), con los mismos casos y las
 //! mismas cifras de las pruebas de JavaScript de donde vienen. `docs/EQUIVALENCIA_PRUEBAS.md` dice cuál es cuál.
 
+mod bandera;
 mod bots;
 mod cerca;
 mod drones;

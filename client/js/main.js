@@ -104,7 +104,8 @@ import { createLobbyChat } from './ui/lobbyChat.js';
 import { createTeamHud } from './ui/teamHud.js';
 import { createZombieHud } from './ui/zombieHud.js';
 import { createZombieWorld, wallWeaponLabel } from './world/zombieWorld.js';
-import { ZOMBIE_CONFIG, ZOMBIE_LAYOUT, ZOMBIE_PERKS, ZOMBIE_POWERUPS, ZOMBIE_LIMBS, ZOMBIE_BOSSES, ZOMBIE_BOSS_SUFFIX, zombiePerkCost } from '/shared/zombieMode.js';
+import { createCtfFlags } from './world/ctfFlags.js';
+import { ZOMBIE_CONFIG, ZOMBIE_LAYOUT, ZOMBIE_PERKS, ZOMBIE_POWERUPS, ZOMBIE_LIMBS, ZOMBIE_BOSSES, ZOMBIE_BOSS_SUFFIX, zombiePerkCost, isZombieId } from '/shared/zombieMode.js';
 import { applyZombiePose, ZOMBIE_SWIPE_MS } from './player/zombiePose.js';
 import { createSettingsMenu } from './ui/settingsMenu.js';
 import { onSettingsChange, renderKeyHints, keyHint, getSettings, updateSettings, mapKey, fovDegrees, FOV_FIRST_MIN, FOV_FIRST_MAX } from './core/settings.js';
@@ -1599,6 +1600,7 @@ const net = new NetworkManager(scene, {
     teamLobby.render(data);
     resurgenceLobby.render(data);
     gunGameLobby.render(data);
+    ctfLobby.render(data);
     lobbyCharacters = new Set((data.players || []).map((p) => p.character));
     // En plena partida solo llegan espectadores, que no se ven: su personaje se carga al volver a la sala
     if (!localPlayer.active) for (const id of lobbyCharacters) needCharacter(id);
@@ -1636,7 +1638,7 @@ const net = new NetworkManager(scene, {
       world.applyCloudiness(data.cloudiness || world.cloudiness || 'auto', data.nextSeed);
     }
     if (data.phase === GAME_PHASE.LOBBY && Number.isInteger(data.nextSeed)) {
-      lobbyNextMap = { seed: data.nextSeed, mapId: sanitizeMapId(data.mapId), scenarioId: data.resurgenceConfig?.mapId, gunGameScenarioId: data.gunGameConfig?.mapId };
+      lobbyNextMap = { seed: data.nextSeed, mapId: sanitizeMapId(data.mapId), scenarioId: data.resurgenceConfig?.mapId, gunGameScenarioId: data.gunGameConfig?.mapId, ctfScenarioId: data.ctfConfig?.mapId };
     }
     if (data.phase === GAME_PHASE.LOBBY) mapLoadingSent = false; // la partida que cargaba ya no sigue
   },
@@ -1710,6 +1712,8 @@ const net = new NetworkManager(scene, {
     // Práctica y «Arsenal completo»: todas las armas a la vez (sin la regla de un arma por grupo)
     localPlayer.fullArsenal = practiceMatch || teamMatch?.config.weapons === 'all';
     releaseRevive();
+    if (teamMatch?.kind === 'ctf') ctfFlags.sync(teamMatch.flags);
+    else ctfFlags.clear();
     if (teamMatch) {
       teamHud.start(teamMatch);
       hud.setTeamMode(teamHudMode(teamMatch));
@@ -1850,6 +1854,7 @@ const net = new NetworkManager(scene, {
     teamMatch = data.teams || null;
     // Práctica y «Arsenal completo»: todas las armas a la vez (sin la regla de un arma por grupo)
     localPlayer.fullArsenal = practiceMatch || teamMatch?.config.weapons === 'all';
+    if (teamMatch?.kind === 'ctf') ctfFlags.sync(teamMatch.flags);
     if (teamMatch) {
       teamHud.start(teamMatch);
       hud.setTeamMode(teamHudMode(teamMatch));
@@ -2320,7 +2325,8 @@ const net = new NetworkManager(scene, {
       hud.showHitmarker(lethal ? 'kill' : data.isHeadshot ? 'head' : armorOnly ? 'armor' : 'body');
       hud.spawnFloatingDamage(data.hitPoint, data.damage, data.isHeadshot, data.armorDamage || 0, data.shieldDamage || 0);
       if (data.shieldDamage) audio.playShieldHit?.(data.shieldBroken);
-      hud.showEnemyHealthFeedback(data.targetName, data.hp, data.maxHp || 100);
+      // De un zombi solo se ve el daño (el número que flota), no cuánta vida le queda
+      if (!isZombieId(data.targetId)) hud.showEnemyHealthFeedback(data.targetName, data.hp, data.maxHp || 100);
     }
     if (data.targetId === net.selfId) {
       // (si este golpe lo mata, su cuerpo cae según de dónde vino: soldierClips.js deathNodeFor)
@@ -2393,8 +2399,17 @@ const net = new NetworkManager(scene, {
 
   /** Modo Resurgimiento: marcador en vivo, reloj y reapariciones pendientes. */
   onResurgenceState(data) {
-    if (teamMatch?.kind === 'resurgence') teamMatch = { ...teamMatch, ...data };
+    if (teamMatch?.kind === 'resurgence' || teamMatch?.kind === 'ctf') teamMatch = { ...teamMatch, ...data };
     teamHud.resurgenceState(data);
+    if (data?.flags) ctfFlags.sync(data.flags);
+  },
+
+  /** Captura la bandera: a una bandera la tomaron, la soltaron, la devolvieron o la entregaron. */
+  onCtfFlag(data) {
+    teamHud.ctfFlag(data);
+    const myTeam = lastSnapshotPlayers?.[net.selfId]?.team;
+    if (data.action === 'captured' && data.team === myTeam) audio.playVictory?.();
+    else audio.playSelect?.();
   },
 
   /** Modo Zombie: ronda, zombis que faltan y puntos de todos. */
@@ -2651,7 +2666,7 @@ const net = new NetworkManager(scene, {
           }
         });
         // Resurgimiento: se vuelve a los 5 s, y la pantalla de eliminado sola ya dura casi eso (tapaba la cuenta atrás)
-        if (teamMatch?.kind === 'resurgence' || teamMatch?.kind === 'gungame') {
+        if (teamMatch?.kind === 'resurgence' || teamMatch?.kind === 'gungame' || teamMatch?.kind === 'ctf') {
           roundCutAt = performance.now() + RESPAWN_DELAY_MS;
           deathScreen.shorten(1200);
         }
@@ -2817,6 +2832,7 @@ const net = new NetworkManager(scene, {
     if (iWon && isNew && !leftMatch) audio.playVictory();
     zombieHud.hide();
     zombieWorld.clear();
+    ctfFlags.clear();
     teamMatch = null;
     releaseRevive();
     teamHud.hide();
@@ -2849,6 +2865,7 @@ const net = new NetworkManager(scene, {
     scoreboard.hide();
     resetDeathSummary();
     teamMatch = null;
+    ctfFlags.clear();
     zombieHud.hide();
     zombieWorld.clear();
     releaseRevive();
@@ -3005,9 +3022,15 @@ let lastSnapshotPlayers = {};
 let teamMatch = null;
 /** El Modo Zombie puso la noche: al volver a la sala se repone la hora elegida. */
 let zombieNight = false;
+/** Captura la bandera: dónde se dibuja quien lleva una bandera (el jugador local o el avatar de otro). */
+function ctfCarrierPosition(id) {
+  if (id === net.selfId) return localPlayer.alive ? localPlayer : null;
+  return net.remotePlayers.get(id)?.avatar?.root.position ?? null;
+}
+
 /** Datos del modo Equipos para el letrero de la zona del HUD. */
 function teamHudMode(tm) {
-  return { round: tm.round, unlimited: tm.config.roundTimeSec === 0, closing: tm.config.stormCloseSec > 0, resurgence: tm.kind === 'resurgence' || tm.kind === 'gungame' };
+  return { round: tm.round, unlimited: tm.config.roundTimeSec === 0, closing: tm.config.stormCloseSec > 0, resurgence: tm.kind === 'resurgence' || tm.kind === 'gungame' || tm.kind === 'ctf' };
 }
 
 /**
@@ -3414,7 +3437,7 @@ function leaveMatchToLobby({ ended = false } = {}) {
   ui.stormVignette.style.opacity = '0';
   ui.lobbyScreen.classList.remove('hidden');
   // No se puede iniciar otra partida mientras esta sigue: el servidor devuelve a todos a la sala al terminar
-  for (const b of [ui.btnStartSolo, ui.btnStartMatch, ui.btnStartPractice, ui.btnStartTeams, ui.btnStartResurgence, ui.btnStartZombies, ui.btnStartGunGame]) if (b) b.disabled = true;
+  for (const b of [ui.btnStartSolo, ui.btnStartMatch, ui.btnStartPractice, ui.btnStartTeams, ui.btnStartResurgence, ui.btnStartZombies, ui.btnStartGunGame, ui.btnStartCtf]) if (b) b.disabled = true;
   mainMenu.syncPlayState();
   if (ui.lobbyCountdown) {
     ui.lobbyCountdown.textContent = ended
@@ -3472,6 +3495,7 @@ localPlayer.getSpectateTargets = () => {
   const out = [];
   for (const e of net.remotePlayers.values()) {
     if (!e.alive || e.state === PLAYER_STATE.PLANE || e.state === PLAYER_STATE.LOBBY || !e.avatar?.root || e.avatarShown === false) continue; // lógico (no el recorte por encuadre: cullRemoteAvatar)
+    if (isZombieId(e.id)) continue; // Modo Zombie: solo se sigue a jugadores
     out.push({
       id: e.id,
       name: e.name,
@@ -3693,9 +3717,13 @@ const teamLobby = createTeamLobby({ root: document.getElementById('tm-root'), ne
 const resurgenceLobby = createTeamLobby({ root: document.getElementById('rs-root'), net, audio, getSelfId: () => net.selfId, mode: 'resurgence' });
 // Modo Carrera de armas: el mismo panel sin bandos (escenario, jugadores, tiempo límite, bots)
 const gunGameLobby = createTeamLobby({ root: document.getElementById('gg-root'), net, audio, getSelfId: () => net.selfId, mode: 'gungame' });
+// Modo Captura la bandera: el panel de escuadras con sus opciones (escenario, capturas para ganar, duración, bots)
+const ctfLobby = createTeamLobby({ root: document.getElementById('ctf-root'), net, audio, getSelfId: () => net.selfId, mode: 'ctf' });
 const lobbyChat = createLobbyChat({ root: document.getElementById('lb-chat'), net, getSelfId: () => net.selfId });
 const zombieHud = createZombieHud({ getSelfId: () => net.selfId });
 const zombieWorld = createZombieWorld({ scene });
+// Modo Captura la bandera: las dos banderas y los aros de sus bases
+const ctfFlags = createCtfFlags({ scene });
 // Modo Zombie: de pie junto a una barrera o un arma de pared sale el aviso, y E la compra (el servidor cobra y decide)
 /** @type {{ kind: 'weapon' | 'barrier' | 'box' | 'perk', id: string, def: any } | null} */
 let zombieBuyTarget = null;
@@ -3801,7 +3829,7 @@ window.addEventListener('keydown', (e) => {
   }
   net.zombieBuy(zombieBuyTarget.kind, zombieBuyTarget.id);
 });
-const teamHud = createTeamHud({ camera, getSelfId: () => net.selfId, localPlayer, net, getPlayers: () => lastSnapshotPlayers, getMap: () => world.mapData });
+const teamHud = createTeamHud({ camera, getSelfId: () => net.selfId, localPlayer, net, getPlayers: () => lastSnapshotPlayers, getMap: () => world.mapData, getFlagPosition: (team) => ctfFlags.positionOfFlag(team) });
 // Disparo automático del móvil (opcional): ¿la mira pasa por un enemigo vivo a menos de `range` m y sin pared en medio?
 // Cuerpo aproximado por tres esferas (piernas, pecho y cabeza) sobre la posición dibujada; sin asignaciones salvo el
 // rayo contra los vóxeles, y solo cuando ya hay alguien alineado.
@@ -4524,6 +4552,7 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
   hud.update(dt);
   pingMarkers.update();
   updateOutlineScale(camera, window.innerHeight);
+  if (teamMatch?.kind === 'ctf') ctfFlags.update(dt, performance.now() / 1000, ctfCarrierPosition, camera.position);
   teamHud.update();
   updateGameAudio(dt);
 
@@ -4703,7 +4732,7 @@ net.startGame = (options = {}) => {
   }
   // Resurgimiento se juega en su escenario, no en el mapa del selector
   // (y el Modo Zombie, siempre en el suyo, con su propia pantalla de carga)
-  const scenarioId = options?.zombies ? ZOMBIE_CONFIG.mapId : options?.resurgence ? lobbyNextMap.scenarioId : options?.gunGame ? lobbyNextMap.gunGameScenarioId : null;
+  const scenarioId = options?.zombies ? ZOMBIE_CONFIG.mapId : options?.resurgence ? lobbyNextMap.scenarioId : options?.gunGame ? lobbyNextMap.gunGameScenarioId : options?.ctf ? lobbyNextMap.ctfScenarioId : null;
   const mapId = sanitizeMapId(scenarioId ?? options?.mapId ?? lobbyNextMap.mapId);
   const seed = lobbyNextMap.seed;
   // Otro mapa que el anunciado (el selector cambió y la sala aún no contestó): lo arma el inicio de la partida

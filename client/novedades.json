@@ -1,11 +1,31 @@
 [
   {
+    "id": 16,
+    "fecha": "2026-12-28",
+    "titulo": "El pueblo de Salento",
+    "cambios": [
+      "Salento es ahora un pueblo: una calle empedrada con casas, bar, escuela y centro médico. Las casas traen un arbolito con regalo y los edificios grandes, cofres en sus cuartos.",
+      "Se entra por las ventanas abiertas, y de noche algunas casas tienen la luz prendida. Los cafetales quedaron despejados."
+    ]
+  },
+  {
+    "id": 15,
+    "fecha": "2026-12-28",
+    "titulo": "Modo nuevo: Captura la bandera",
+    "cambios": [
+      "Dos escuadras, cada una con su bandera en su base: roba la del rival y llévala a la tuya para sumar una captura.",
+      "Solo puedes entregar si tu bandera está en casa. Si caes con la bandera, queda en el suelo: los tuyos la devuelven al tocarla y el rival puede volver a recogerla.",
+      "Se juega en el Pueblo atómico y en el Carguero, con reaparición a los 5 segundos y bots que también van por la bandera.",
+      "El anfitrión lo configura como el modo por equipos: tamaño de las escuadras, capturas para ganar, duración, cuánto tarda en volver una bandera caída, arma inicial y bots.",
+      "Modo Zombie: los zombis ya no muestran su vida ni el contorno rojo; al dispararles solo ves el daño que les haces.",
+      "Modo Zombie: si caes, la cámara de espectador solo pasa entre tus compañeros, no entre los zombis."
+    ]
+  },
+  {
     "id": 14,
     "fecha": "2026-12-28",
     "titulo": "Movimiento y mundo",
     "cambios": [
-      "Salento es ahora un pueblo: una calle empedrada con casas, bar, escuela y centro médico. Las casas traen un arbolito con regalo y los edificios grandes, cofres en sus cuartos.",
-      "Se entra por las ventanas abiertas, y de noche algunas casas tienen la luz prendida. Los cafetales quedaron despejados.",
       "La zona del Valle del Cocora se cierra más despacio: hay tiempo de equiparse antes de tener que correr.",
       "Los disparos hechos corriendo ya dan donde está la cruz.",
       "Los tiros a la cabeza de quien mira muy abajo o muy arriba ahora dan donde se ve la cabeza.",

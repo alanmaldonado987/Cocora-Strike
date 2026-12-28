@@ -15,6 +15,7 @@ mod atracciones;
 pub mod avion;
 pub mod aviso;
 pub mod balas;
+mod bandera;
 pub mod bases;
 pub mod botin;
 pub mod bots;

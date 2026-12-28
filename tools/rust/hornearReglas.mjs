@@ -25,6 +25,7 @@ import * as equipos from '../../shared/teamMode.js';
 import * as abatido from '../../shared/downed.js';
 import * as resurgimiento from '../../shared/resurgenceMode.js';
 import * as carrera from '../../shared/gunGameMode.js';
+import * as bandera from '../../shared/ctfMode.js';
 import { CHARACTER_OPTIONS, PARACHUTE_OPTIONS } from '../../shared/loadout.js';
 import { REGALOS } from '../../shared/regalos.data.js';
 
@@ -169,6 +170,7 @@ const CAMPOS_EQUIPOS = {
   stormCloseSec: 'n', stormFinalRadius: 'n', wildlife: 'b'
 };
 const CAMPOS_CARRERA = { players: 'n', durationSec: 'n', fillBots: 'b', botDifficulty: 't', mapId: 't' };
+const CAMPOS_BANDERA = { teamSize: 'n', durationSec: 'n', capturesToWin: 'n', returnSec: 'n', weapons: 't', fillBots: 'b', botDifficulty: 't', mapId: 't' };
 const CAMPOS_RESURGIMIENTO = { teamSize: 'n', durationSec: 'n', weapons: 't', fillBots: 'b', botDifficulty: 't', mapId: 't' };
 
 /** Los números de un dron de `DRONE_TYPES`; el nombre va aparte y el choque del Atlas, como un explosivo más. */
@@ -229,6 +231,7 @@ function generar() {
 //! ARCHIVO GENERADO: no editar a mano. Se regenera con \`node tools/rust/hornearReglas.mjs\` (el CI lo comprueba con
 //! \`--comprobar\`).
 
+use crate::bandera::ConfigBandera;
 use crate::arma::{Arma, Botin, DisparoAlterno, EstiloRecarga, Explosivo, RecargaArma, TipoAlterno, Zona};
 use crate::bots::NivelBot;
 use crate::carrera::ConfigCarrera;
@@ -284,6 +287,9 @@ use crate::vuelo::PerfilCohete;
     `/// \`DEFAULT_RESURGENCE_CONFIG\`\npub const RESURGIMIENTO_DE_FABRICA: ConfigResurgimiento = ${literal('ConfigResurgimiento', CAMPOS_RESURGIMIENTO, R.DEFAULT_RESURGENCE_CONFIG, 'DEFAULT_RESURGENCE_CONFIG')};\n`,
     ...['GUN_GAME_WEAPON_IDS', 'GUN_GAME_PLAYER_COUNTS', 'GUN_GAME_DURATIONS', 'GUN_GAME_MAP_IDS'].map((k) => lista(`\`${k}\``, k, carrera[k])),
     `/// \`DEFAULT_GUN_GAME_CONFIG\`\npub const CARRERA_DE_FABRICA: ConfigCarrera = ${literal('ConfigCarrera', CAMPOS_CARRERA, carrera.DEFAULT_GUN_GAME_CONFIG, 'DEFAULT_GUN_GAME_CONFIG')};\n`,
+    ...['CTF_DURATIONS', 'CTF_CAPTURES_TO_WIN', 'CTF_RETURN_OPTIONS', 'CTF_MAP_IDS'].map((k) => lista(`\`${k}\` (\`ctfMode.js\`)`, k, bandera[k])),
+    ...['CTF_PICKUP_RADIUS', 'CTF_CAPTURE_RADIUS', 'CTF_REACH_HEIGHT'].map((k) => num(`\`${k}\` (\`ctfMode.js\`)`, k, bandera[k])),
+    `/// \`DEFAULT_CTF_CONFIG\`\npub const BANDERA_DE_FABRICA: ConfigBandera = ${literal('ConfigBandera', CAMPOS_BANDERA, bandera.DEFAULT_CTF_CONFIG, 'DEFAULT_CTF_CONFIG')};\n`,
     lista('`TRANSPORT_AIRCRAFT_TYPES`', 'AVIONES', config.TRANSPORT_AIRCRAFT_TYPES),
     lista('`CHARACTER_OPTIONS`: sus ids', 'PERSONAJES', CHARACTER_OPTIONS.map((o) => o.id)),
     lista('Los personajes que se reparten entre los bots (`randomCharacter`)', 'PERSONAJES_DE_BOTS', CHARACTER_OPTIONS.filter((o) => o.id !== 'auto' && o.bots !== false).map((o) => o.id)),

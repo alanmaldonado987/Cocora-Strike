@@ -46,6 +46,7 @@ fn fila_partida(s: &Sala) -> Value {
                 (Some("gungame"), por_id(muertes), por_id(niveles))
             }
             Tipo::Zombis(_) => (Some("zombies"), json!([]), json!([])),
+            Tipo::Bandera(_) => (Some("ctf"), marcador(p.muertes), json!([])),
         };
         let mut fila = json!({
             "kind": kind,
@@ -58,6 +59,9 @@ fn fila_partida(s: &Sala) -> Value {
         });
         if let Tipo::Zombis(z) = &p.tipo {
             fila["zombies"] = z.resumen();
+        }
+        if let Tipo::Bandera(b) = &p.tipo {
+            fila["flags"] = b.resumen();
         }
         fila
     });

@@ -31,6 +31,7 @@ import {
   RESURGENCE_MAP_IDS,
   DEFAULT_RESURGENCE_CONFIG
 } from '/shared/resurgenceMode.js';
+import { CTF_TEAM_SIZES, CTF_DURATIONS, CTF_CAPTURES_TO_WIN, CTF_RETURN_OPTIONS, CTF_WEAPON_MODES, CTF_MAP_IDS, DEFAULT_CTF_CONFIG } from '/shared/ctfMode.js';
 import { GUN_GAME_PLAYER_COUNTS, GUN_GAME_DURATIONS, GUN_GAME_MAP_IDS, DEFAULT_GUN_GAME_CONFIG } from '/shared/gunGameMode.js';
 
 const DIFFICULTY_LABEL = { easy: 'Fácil', normal: 'Normal', hard: 'Difícil' };
@@ -70,6 +71,17 @@ const RESURGENCE_FIELDS = [
   { key: 'botDifficulty', group: 'bots', label: 'Dificultad de los bots', values: Object.keys(DIFFICULTY_LABEL), text: (v) => DIFFICULTY_LABEL[v], dependsOn: 'fillBots' }
 ];
 
+/** Opciones del modo Captura la bandera. */
+const CTF_FIELDS = [
+  { key: 'teamSize', group: 'match', label: 'Tamaño de cada escuadra', values: CTF_TEAM_SIZES, text: (v) => `${v} por escuadra` },
+  { key: 'capturesToWin', group: 'match', label: 'Capturas para ganar', values: CTF_CAPTURES_TO_WIN, text: (v) => (v === 1 ? 'La primera captura' : `Primero a ${v}`) },
+  { key: 'durationSec', group: 'match', label: 'Duración', values: CTF_DURATIONS, text: fmtTime },
+  { key: 'returnSec', group: 'match', label: 'Bandera caída vuelve a su base', values: CTF_RETURN_OPTIONS, text: (v) => `A los ${v} s` },
+  { key: 'weapons', group: 'match', label: 'Arma inicial', values: CTF_WEAPON_MODES, text: teamWeaponLabel },
+  { key: 'fillBots', group: 'bots', label: 'Rellenar con bots', bool: true },
+  { key: 'botDifficulty', group: 'bots', label: 'Dificultad de los bots', values: Object.keys(DIFFICULTY_LABEL), text: (v) => DIFFICULTY_LABEL[v], dependsOn: 'fillBots' }
+];
+
 /** Opciones del modo Carrera de armas (todos contra todos: sin bandos). */
 const GUN_GAME_FIELDS = [
   { key: 'players', group: 'match', label: 'Jugadores', values: GUN_GAME_PLAYER_COUNTS, text: (v) => `${v} en la partida` },
@@ -79,16 +91,18 @@ const GUN_GAME_FIELDS = [
 ];
 
 /**
- * @param {{ root: HTMLElement, net: object, audio: object, getSelfId: () => string|null, mode?: 'teams'|'resurgence'|'gungame' }} deps
+ * @param {{ root: HTMLElement, net: object, audio: object, getSelfId: () => string|null, mode?: 'teams'|'resurgence'|'gungame'|'ctf' }} deps
  */
 export function createTeamLobby({ root, net, audio, getSelfId, mode = 'teams' }) {
-  const resurgence = mode === 'resurgence';
+  const ctf = mode === 'ctf';
+  // Captura la bandera usa las columnas de escuadras del Resurgimiento, con sus propias opciones
+  const resurgence = mode === 'resurgence' || ctf;
   // Carrera de armas: escenario, opciones y bots, sin columnas de bandos
   const gunGame = mode === 'gungame';
   const scenario = resurgence || gunGame;
-  const fieldList = gunGame ? GUN_GAME_FIELDS : resurgence ? RESURGENCE_FIELDS : FIELDS;
+  const fieldList = gunGame ? GUN_GAME_FIELDS : ctf ? CTF_FIELDS : resurgence ? RESURGENCE_FIELDS : FIELDS;
   const groups = scenario ? { match: 'Partida', bots: 'Bots' } : GROUPS;
-  const defaults = gunGame ? DEFAULT_GUN_GAME_CONFIG : resurgence ? DEFAULT_RESURGENCE_CONFIG : DEFAULT_TEAM_CONFIG;
+  const defaults = gunGame ? DEFAULT_GUN_GAME_CONFIG : ctf ? DEFAULT_CTF_CONFIG : resurgence ? DEFAULT_RESURGENCE_CONFIG : DEFAULT_TEAM_CONFIG;
   const noun = resurgence ? 'Escuadra' : 'Equipo';
   let state = null; // último LOBBY_STATE
   let config = { ...defaults };
@@ -119,6 +133,7 @@ export function createTeamLobby({ root, net, audio, getSelfId, mode = 'teams' })
     audio?.init?.();
     config = { ...config, ...patch };
     if (gunGame) net.setGunGameConfig(config);
+    else if (ctf) net.setCtfConfig(config);
     else if (resurgence) net.setResurgenceConfig(config);
     else net.setTeamConfig(config);
   }
@@ -190,7 +205,7 @@ export function createTeamLobby({ root, net, audio, getSelfId, mode = 'teams' })
   function renderMaps(host) {
     mapsWrap.classList.toggle('hidden', !scenario);
     if (!scenario) return;
-    mapsEl.innerHTML = resurgenceMapCards(gunGame ? GUN_GAME_MAP_IDS : RESURGENCE_MAP_IDS, config.mapId, host)
+    mapsEl.innerHTML = resurgenceMapCards(gunGame ? GUN_GAME_MAP_IDS : ctf ? CTF_MAP_IDS : RESURGENCE_MAP_IDS, config.mapId, host)
       .map((c) => `<button type="button" class="tm-map${c.selected ? ' selected' : ''}" data-act="map" data-map="${escapeHtml(c.id)}" role="radio" aria-checked="${c.selected}"${c.disabled ? ' disabled' : ''}>
         ${c.thumb ? `<img src="${escapeHtml(c.thumb)}" alt="" loading="lazy">` : '<span class="tm-map-noimg"></span>'}
         <span class="tm-map-name">${escapeHtml(c.label)}</span>
@@ -224,7 +239,7 @@ export function createTeamLobby({ root, net, audio, getSelfId, mode = 'teams' })
   /** Redibuja con el estado de la sala (lista de jugadores, bandos, anfitrión y opciones). */
   function render(data) {
     state = data;
-    const incoming = gunGame ? data.gunGameConfig : resurgence ? data.resurgenceConfig : data.teamConfig;
+    const incoming = gunGame ? data.gunGameConfig : ctf ? data.ctfConfig : resurgence ? data.resurgenceConfig : data.teamConfig;
     if (incoming) config = { ...defaults, ...incoming };
     const selfId = getSelfId();
     const host = isHost();
@@ -245,7 +260,9 @@ export function createTeamLobby({ root, net, audio, getSelfId, mode = 'teams' })
         ? 'Tú configuras la partida. Todos contra todos: cada baja te da el arma siguiente de una lista al azar (todas menos el Javelin) y la última es el machete. Gana la primera baja con el machete o, si se acaba el tiempo, quien vaya más adelante. Al morir reapareces a los 5 s.'
         : 'Solo el anfitrión cambia las opciones e inicia la partida. Todos contra todos: cada baja te da el arma siguiente y gana la primera baja con el machete.'
       : host
-      ? resurgence
+      ? ctf
+        ? 'Tú configuras la partida. Roba la bandera de la otra escuadra y llévala a tu base: solo cuenta si la tuya está en casa. Si caes con ella, queda en el suelo; toca la tuya para devolverla. Al morir reapareces a los 5 s.'
+        : resurgence
         ? 'Tú configuras la partida. Al morir reapareces a los 5 s con el arma inicial; al acabar el tiempo gana la escuadra con más bajas (si empatan, la de menos muertes).'
         : 'Tú configuras la partida. Gana la ronda el equipo que elimine al otro; si se acaba el tiempo, el que tenga más gente en pie. Mantén E junto al cuerpo de un aliado para revivirlo.'
       : `Solo el anfitrión cambia las opciones e inicia la partida. Elige tu ${resurgence ? 'escuadra' : 'bando'} con «Unirme».`;

@@ -2121,6 +2121,12 @@ body.is-downed .consumables-row { visibility: hidden; }
   background: rgba(220, 38, 38, 0.85); border: 2px solid #fff; animation: tm-pulse 1.2s ease-in-out infinite;
 }
 .tm-marker-down em { font-style: normal; font-size: 10px; color: #cbd5e1; }
+/* Captura la bandera: marca sobre cada bandera y sobre la base donde se entrega */
+.tm-marker-flag b { font-size: 20px; line-height: 1; color: var(--tm-c); filter: drop-shadow(0 0 4px var(--tm-c)); }
+.tm-marker-flag span { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: rgba(2, 6, 23, 0.66); border: 1px solid var(--tm-c); }
+.tm-marker-flag em { font-style: normal; font-size: 10px; color: #cbd5e1; }
+.tm-marker-flag.tm-flag-out b { animation: tm-pulse 0.9s ease-in-out infinite; }
+.tm-marker-flag.tm-flag-home span { background: rgba(22, 101, 52, 0.8); border-color: #a3e635; }
 .tm-marker-down.tm-near em { color: #a3e635; font-size: 12px; }
 .tm-marker-down i { display: block; height: 3px; width: 0; max-width: 60px; background: #a3e635; border-radius: 2px; }
 @keyframes tm-pulse { 50% { transform: scale(1.15); } }

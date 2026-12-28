@@ -13,6 +13,15 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## El espectador no veía lo mismo que el jugador (28 de diciembre de 2026)
+
+Reporte del usuario: por el puente, un jugador veía piedras y él, que lo espectaba, no.
+
+- **Causa.** Lo que se dibuja por cercanía (cantos rodados, espuma y pasto alto a 110 m; coberturas a 320 m; pasto y flores; detalle de los árboles; centro del mapa de sombras) se decidía con la posición del jugador local (`world.updateRenderBudget(localPlayer, …)` en `main.js`). Quien mira a otro tiene su jugador parado en otro sitio: el cuerpo donde murió o, si entró con la partida en curso, el punto fijo (40, 52, 0). A 52 m de altura, además, el pasto ni se generaba.
+- **Arreglo** (`client/js/core/renderViewer.js`, `pickRenderViewer`): mirando a otro, el punto es el jugador que se sigue; en cámara libre, repetición de la muerte y vista del dron, la cámara; vivo, el propio jugador, como antes.
+- **Comprobado con dos clientes** en el Cocora: el segundo entró con la partida en curso y siguió al primero, a 152 m de su propio punto. Los 7 bloques de piedras encendidos quedaron todos a menos de 97 m del espectado y a más de 111 m del punto del espectador, y había pasto. Prueba: `espectadorVeIgual`.
+- **No es esto:** el mapa de los dos es el mismo (misma semilla, comprobada al entrar). Lo que sí puede seguir distinto entre dos jugadores es lo que depende de la calidad de cada equipo (con poca calidad el pasto y las piedras pequeñas se dibujan menos lejos).
+
 ## Viento de los árboles: el tronco quieto y las hojas moviéndose (27 de diciembre de 2026)
 
 Reporte del usuario: en el Cocora los árboles se movían enteros, con toda la estructura. El viento desplazaba cada vértice en proporción a su altura (`createWindFoliageMaterial`), así que el árbol se inclinaba como un bloque, tronco incluido: medio metro en la punta de un árbol de 16 m.

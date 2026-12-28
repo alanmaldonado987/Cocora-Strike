@@ -575,7 +575,13 @@ fn paso_nucleo(
     {
         levantarse(m, e);
     }
-    let sprinting = sprint_held && !ads_held && !op.reloading && !e.is_sliding && !e.is_prone;
+    // Disparando no se esprinta: el arma sube y se sigue al trote (FIRE_HOLD lo marca el cliente tras cada disparo)
+    let sprinting = sprint_held
+        && !ads_held
+        && !op.reloading
+        && !e.is_sliding
+        && !e.is_prone
+        && buttons & bt::FIRE_HOLD == 0;
     if sprinting && e.is_crouching && cabe_capsula(m, e.x, e.y, e.z, PLAYER_RADIUS, PLAYER_HEIGHT) {
         e.is_crouching = false;
     }
@@ -605,6 +611,8 @@ fn paso_nucleo(
 
     // Coyote time y jump buffering
     e.coyote_timer = if was_on_ground {
+        // En el suelo se recupera el segundo salto
+        e.air_jump_used = false;
         mc::COYOTE_TIME_SEC
     } else {
         js::max(0.0, o_cero(e.coyote_timer) - dt)
@@ -617,6 +625,8 @@ fn paso_nucleo(
 
     let swimming_now = !e.is_vaulting && nadando_en(m, e.x, e.y, e.z);
     if swimming_now {
+        // En el agua también se recupera el segundo salto
+        e.air_jump_used = false;
         let nado = Nado {
             wish_x,
             wish_z,
@@ -811,6 +821,30 @@ fn paso_nucleo(
             e.air_peak_y = e.y;
             ev.parachute_opened = true;
             return;
+        }
+        // Segundo salto: Espacio otra vez en el aire da un impulso más fuerte que el salto normal, una vez por vuelo.
+        // No en plancha ni a ras del suelo cayendo (ahí el pulso es el salto encadenado: lo guarda jump_buffer_timer)
+        let near_landing = e.vy < 0.0 && e.current_ground_clearance < mc::AIR_JUMP_MIN_CLEARANCE;
+        if jump_just_pressed && !e.air_jump_used && !e.is_diving && !e.is_prone && !near_landing {
+            e.air_jump_used = true;
+            e.vy = mc::AIR_JUMP_VELOCITY;
+            e.jump_buffer_timer = 0.0;
+            if e.is_healing {
+                ev.cancel_heal = true;
+            }
+            // Empujón hacia donde se lleva la palanca, sin pasar de la velocidad de esprint
+            let wish = js::hypot(&[wish_x, wish_z]);
+            if wish > 0.1 {
+                let before = js::hypot(&[e.vx, e.vz]);
+                let nvx = e.vx + (wish_x / wish) * mc::AIR_JUMP_PUSH;
+                let nvz = e.vz + (wish_z / wish) * mc::AIR_JUMP_PUSH;
+                let after = js::hypot(&[nvx, nvz]);
+                let cap = js::max(before, mc::SPRINT_SPEED);
+                let k = if after > cap { cap / after } else { 1.0 };
+                e.vx = nvx * k;
+                e.vz = nvz * k;
+            }
+            ev.air_jumped = true;
         }
     }
 

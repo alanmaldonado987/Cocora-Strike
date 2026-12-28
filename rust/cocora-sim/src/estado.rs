@@ -39,6 +39,8 @@ pub struct EstadoJugador {
     pub deploy_timer: f64,
     pub coyote_timer: f64,
     pub jump_buffer_timer: f64,
+    /// `airJumpUsed`: ya gastó el segundo salto de este vuelo
+    pub air_jump_used: bool,
     pub prev_jump_held: bool,
     pub prev_crouch_held: bool,
     pub prev_slide_held: bool,
@@ -113,6 +115,7 @@ impl EstadoJugador {
             deploy_timer: 0.0,
             coyote_timer: 0.0,
             jump_buffer_timer: 0.0,
+            air_jump_used: false,
             prev_jump_held: false,
             prev_crouch_held: false,
             prev_slide_held: false,
@@ -190,6 +193,7 @@ impl EstadoJugador {
             ("deployTimer", n(self.deploy_timer)),
             ("coyoteTimer", n(self.coyote_timer)),
             ("jumpBufferTimer", n(self.jump_buffer_timer)),
+            ("airJumpUsed", b(self.air_jump_used)),
             ("prevJumpHeld", b(self.prev_jump_held)),
             ("prevCrouchHeld", b(self.prev_crouch_held)),
             ("prevSlideHeld", b(self.prev_slide_held)),
@@ -272,6 +276,8 @@ pub struct Opciones<'a> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Eventos {
     pub jumped: bool,
+    /// `airJumped`: segundo salto, en el aire
+    pub air_jumped: bool,
     pub landed: bool,
     pub from_parachute: bool,
     pub landing_impact_speed: f64,
@@ -306,6 +312,7 @@ impl Eventos {
     pub fn nuevos() -> Self {
         Self {
             jumped: false,
+            air_jumped: false,
             landed: false,
             from_parachute: false,
             landing_impact_speed: 0.0,
@@ -353,6 +360,7 @@ impl Eventos {
         let b = Valor::Bool;
         let mut o = Valor::objeto([
             ("jumped", b(self.jumped)),
+            ("airJumped", b(self.air_jumped)),
             ("landed", b(self.landed)),
             ("fromParachute", b(self.from_parachute)),
             ("landingImpactSpeed", n(self.landing_impact_speed)),

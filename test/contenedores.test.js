@@ -70,6 +70,7 @@ test('a cada pila de 2 o 3 se sube desde una vecina un piso más baja', () => {
   }
 });
 
+// (se salta solo desde el suelo: pulsar otra vez en el aire es el segundo salto, que sube sin trepar)
 test('con W + Espacio se trepa de la cubierta al primer piso, y de ahí al segundo y al tercero', () => {
   const map = fresh();
   const stacks = stacksOf(map);
@@ -79,7 +80,7 @@ test('con W + Espacio se trepa de la cubierta al primer piso, y de ahí al segun
     let vaulted = false;
     for (let i = 0; i < 240; i++) {
       const near = Math.hypot(tx - st.x, tz - st.z) < 0.5;
-      stepPlayer(st, { moveX: near ? 0 : Math.sin(yaw), moveZ: near ? 0 : Math.cos(yaw), yaw, pitch: 0, buttons: !vaulted && i % 12 === 0 ? PLAYER_INPUT_BUTTONS.JUMP : 0 }, 1 / 60, map, {});
+      stepPlayer(st, { moveX: near ? 0 : Math.sin(yaw), moveZ: near ? 0 : Math.cos(yaw), yaw, pitch: 0, buttons: !vaulted && st.onGround && i % 12 === 0 ? PLAYER_INPUT_BUTTONS.JUMP : 0 }, 1 / 60, map, {});
       if (st.moveMode === MOVE_MODE.VAULT_CLIMB) vaulted = true;
       if (vaulted && !st.isVaulting && st.onGround) break;
     }
@@ -112,7 +113,7 @@ test('se entra caminando en los abiertos, adentro no se atraviesa el techo y en 
     const dx = Math.round(Math.sin(c.yaw));
     const dz = Math.round(Math.cos(c.yaw));
     const st = createPlayerKinematicState({ x: c.x + dx * 4.6, y: DECK, z: c.z + dz * 4.6, yaw: c.yaw + Math.PI, state: PLAYER_STATE.GROUND, onGround: true });
-    for (let i = 0; i < 150; i++) stepPlayer(st, { moveX: -dx, moveZ: -dz, yaw: st.yaw, pitch: 0, buttons: i % 20 === 0 ? PLAYER_INPUT_BUTTONS.JUMP : 0 }, 1 / 60, map, {});
+    for (let i = 0; i < 150; i++) stepPlayer(st, { moveX: -dx, moveZ: -dz, yaw: st.yaw, pitch: 0, buttons: st.onGround && i % 20 === 0 ? PLAYER_INPUT_BUTTONS.JUMP : 0 }, 1 / 60, map, {});
     const { minX, maxX, minZ, maxZ } = c.foot;
     assert.ok(st.x > minX && st.x < maxX && st.z > minZ && st.z < maxZ, `no entró en ${c.id}: ${st.x.toFixed(1)},${st.z.toFixed(1)}`);
     assert.ok(st.y < DECK + 1.6, `atravesó el techo de ${c.id}: ${st.y}`);

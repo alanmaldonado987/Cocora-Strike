@@ -3286,7 +3286,7 @@ export const viewmodelMethods = {
    */
   playInteractGesture(kind, target = null) {
     // El cuerpo también (tercera persona, tpInteract.js: la izquierda hacia la puerta o el objeto)
-    if (this.alive) this.avatar?.playInteract?.(kind);
+    if (this.alive) this.avatar?.playInteract?.(kind, target);
     const first = this.viewMode === 'first';
     const fp = this.alive && first && !this.isSwimming ? this.fpRig.playInteract(kind, target) : 0;
     // Sin gesto de primera persona (tercera persona, o en primera nadando: el arma y las manos no se dibujan) sus sonidos

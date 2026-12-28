@@ -77,6 +77,7 @@ pub mod player_input_buttons {
     pub const PARACHUTE: u32 = 32;
     pub const PRONE: u32 = 64;
     pub const COVER: u32 = 128;
+    pub const FIRE_HOLD: u32 = 256;
 }
 /// `MOVE_MODE`
 pub mod move_mode {
@@ -123,11 +124,15 @@ pub mod player_state {
 pub mod movement_config {
     pub const WALK_SPEED: f64 = 5.5;
     pub const SPRINT_SPEED: f64 = 8.2;
+    pub const SPRINT_FIRE_HOLD_SEC: f64 = 0.4;
     pub const CROUCH_SPEED: f64 = 3.4;
     pub const PRONE_SPEED: f64 = 1.15;
     pub const PRONE_TRANSITION_SEC: f64 = 0.45;
     pub const JUMP_VELOCITY: f64 = 7.6;
     pub const GRAVITY: f64 = 22.0;
+    pub const AIR_JUMP_VELOCITY: f64 = 9.4;
+    pub const AIR_JUMP_PUSH: f64 = 1.6;
+    pub const AIR_JUMP_MIN_CLEARANCE: f64 = 0.45;
     pub const GROUND_ACCEL: f64 = 76.0;
     pub const GROUND_FRICTION: f64 = 8.5;
     pub const STOP_SPEED: f64 = 1.4;

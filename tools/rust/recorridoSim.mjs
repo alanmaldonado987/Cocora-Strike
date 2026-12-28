@@ -35,7 +35,8 @@ const PROB = Object.freeze([
   [B.ADS, 0.2],
   [B.PARACHUTE, 0.05],
   [B.PRONE, 0.06],
-  [B.COVER, 0.25]
+  [B.COVER, 0.25],
+  [B.FIRE_HOLD, 0.15]
 ]);
 const PASOS_X = Object.freeze([-1, -0.5, 0, 0.5, 1]);
 /** Semilla del recorrido de los vectores, de `cargo test` y de `sim_huella` del WASM. */

@@ -1,3 +1,4 @@
+e.airJumpUsed b 0
 e.airMomentumX n 0000000000000000
 e.airMomentumZ n 0000000000000000
 e.airPeakY n 4034000000000000
@@ -56,6 +57,7 @@ e.x n 0000000000000000
 e.y n 4034000000000000
 e.yaw n 0000000000000000
 e.z n 0000000000000000
+v.airJumped b 0
 v.cancelHeal b 0
 v.enteredWater b 0
 v.exitedWater b 0
@@ -81,6 +83,7 @@ v.vehicle.landedSpeed n 0000000000000000
 v.vehicle.rotorStrike n 0000000000000000
 v.wasUnprotectedSkydive b 0
 v.waterDepth n 0000000000000000
+e.airJumpUsed b 0
 e.airMomentumX n 0000000000000000
 e.airMomentumZ n 0000000000000000
 e.airPeakY n 4034000000000000
@@ -152,6 +155,7 @@ e.x n 0000000000000000
 e.y n 4034000000000000
 e.yaw n 0000000000000000
 e.z n 0000000000000000
+v.airJumped b 0
 v.cancelHeal b 0
 v.enteredWater b 0
 v.exitedWater b 0

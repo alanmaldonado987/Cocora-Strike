@@ -88,7 +88,7 @@ impl Registro {
 
 /// Las claves de `createPlayerKinematicState()` (en su orden) y las que `stepPlayer` o el servidor ponen después,
 /// hasta `ridingAttraction` (que sigue con las de `Paseo`).
-const ESTADO: [&str; 63] = [
+const ESTADO: [&str; 64] = [
     "x",
     "y",
     "z",
@@ -115,6 +115,7 @@ const ESTADO: [&str; 63] = [
     "deployTimer",
     "coyoteTimer",
     "jumpBufferTimer",
+    "airJumpUsed",
     "prevJumpHeld",
     "prevCrouchHeld",
     "prevSlideHeld",
@@ -172,8 +173,9 @@ const PASEO: [&str; 13] = [
 ];
 
 /// Las claves de `createStepEvents()` sin `vehicle`, más las que `stepPlayer` crea a medio camino.
-const EVENTOS: [&str; 23] = [
+const EVENTOS: [&str; 24] = [
     "jumped",
+    "airJumped",
     "landed",
     "fromParachute",
     "landingImpactSpeed",
@@ -509,6 +511,7 @@ pub fn leer_estado(r: &Registro, desde: usize) -> Result<EstadoJugador, String> 
     e.deploy_timer = l.num("deployTimer")?;
     e.coyote_timer = l.num("coyoteTimer")?;
     e.jump_buffer_timer = l.num("jumpBufferTimer")?;
+    e.air_jump_used = l.bool("airJumpUsed")?;
     e.prev_jump_held = l.bool("prevJumpHeld")?;
     e.prev_crouch_held = l.bool("prevCrouchHeld")?;
     e.prev_slide_held = l.bool("prevSlideHeld")?;
@@ -618,6 +621,7 @@ pub fn escribir_estado(e: &EstadoJugador, r: &mut Registro) {
     r.num(e.deploy_timer);
     r.num(e.coyote_timer);
     r.num(e.jump_buffer_timer);
+    r.bool(e.air_jump_used);
     r.bool(e.prev_jump_held);
     r.bool(e.prev_crouch_held);
     r.bool(e.prev_slide_held);
@@ -708,6 +712,7 @@ pub fn leer_eventos(r: &Registro, desde: usize) -> Result<Eventos, String> {
     let l = &mut l;
     let mut ev = Eventos::nuevos();
     ev.jumped = l.bool("jumped")?;
+    ev.air_jumped = l.bool("airJumped")?;
     ev.landed = l.bool("landed")?;
     ev.from_parachute = l.bool("fromParachute")?;
     ev.landing_impact_speed = l.num("landingImpactSpeed")?;
@@ -749,6 +754,7 @@ pub fn leer_eventos(r: &Registro, desde: usize) -> Result<Eventos, String> {
 /// Escribe los eventos con todos los campos de `campos_eventos`; los tres de medio camino ausentes van `T_AUSENTE`.
 pub fn escribir_eventos(ev: &Eventos, r: &mut Registro) {
     r.bool(ev.jumped);
+    r.bool(ev.air_jumped);
     r.bool(ev.landed);
     r.bool(ev.from_parachute);
     r.num(ev.landing_impact_speed);

@@ -32,6 +32,7 @@ import { COFFEE_PLOTS, coffeeRowSpots } from './coffeePlots.js';
 import { groundBoulders, lieLengthwise } from './slopeFit.js';
 import { trailBranchAt } from './trailBranches.js';
 import { InstanceCuller } from './instanceCulling.js';
+import { buildLampGlow } from './lampGlow.js';
 import { createCloudPuffGeometry } from './cloudPuff.js';
 import { FOLIAGE_TIERS, FOLIAGE_STREAM_INTERVAL, tileDetailLevel } from './foliageStreaming.js';
 import { usesCheapMaterials } from '../core/textureBudget.js';
@@ -219,7 +220,8 @@ export const foliageMethods = {
     if (!this._unityFoliage) {
       this._unityFoliage = buildUnityNaturePrototypes(
         this.prototypes,
-        (map, wind) => createTexturedWindFoliageMaterial(this.windUniform, wind === 'tall' ? 0.032 : 0.065, map, true),
+        // (leaf: los árboles con viento por vértice, treeSway.js: cuánto tiembla una hoja, en metros)
+        (map, wind, leaf = false) => createTexturedWindFoliageMaterial(this.windUniform, wind === 'tall' ? 0.032 : 0.065, map, true, leaf ? (wind === 'tall' ? 0.11 : 0.07) : 0),
         (map, kind) => createTexturedStaticMaterial(map, kind)
       );
       for (const { geo, mat, lod } of Object.values(this._unityFoliage)) {
@@ -509,6 +511,12 @@ export const foliageMethods = {
       }
     }
 
+    // Resplandor de noche en la cabeza de cada farola (lampGlow.js); lo prende applyTimeOfDay
+    this.lampGlow = buildLampGlow(map.props);
+    if (this.lampGlow) {
+      this.lampGlow.visible = this.timeOfDay === 'night';
+      this.foliageGroup.add(this.lampGlow);
+    }
   },
 
   // Enciende/apaga bloques por distancia y alterna el LOD de los árboles (cada FOLIAGE_STREAM_INTERVAL s).

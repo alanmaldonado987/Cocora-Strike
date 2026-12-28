@@ -13,6 +13,20 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Modo Captura la bandera (28 de diciembre de 2026)
+
+Dos escuadras en el Pueblo atómico o en el Carguero, cada una con su bandera en su base. Se roba la del rival y se lleva a la base propia; solo cuenta con la bandera propia en casa. Va montado sobre el Resurgimiento: mismas escuadras, reaparición a los 5 s, cajas de caídos y bots.
+
+- **Reglas (servidor).** `rust/cocora-sala/src/bandera.rs`, con `Tipo::Bandera(Banderas)`. Cada bandera está en su base, la lleva alguien o está caída. Un rival a menos de `CTF_PICKUP_RADIUS` la recoge; quien la lleva y cae (o se va) la deja en el piso que tenía debajo; uno de los suyos la devuelve al tocarla, y si nadie la toca vuelve sola a los `returnSec`. Se entrega a `CTF_CAPTURE_RADIUS` de la base propia. Nada se toma desde otro piso (`CTF_REACH_HEIGHT`), que es lo que importa en el Carguero.
+- **Cómo termina.** Al llegar a `capturesToWin` o al acabarse el tiempo: gana quien tenga más capturas y, con las mismas, la escuadra con menos muertes. Las bajas no dan puntos (`muerte_en_resurgimiento` solo las suma en Resurgimiento).
+- **Configuración.** `shared/ctfMode.js` (`sanitizeCtfConfig`): tamaño de escuadra, capturas para ganar, duración, cuánto espera una bandera caída, arma inicial, bots y mapa. Se hornea con `tools/rust/hornearReglas.mjs` (`ConfigBandera` en `rust/cocora-rules/src/bandera.rs`). Mensaje `set_ctf_config`, `ctfConfig` en `lobby_state` y `ctf: true` en `start_game`.
+- **Red.** El marcador es el del Resurgimiento (`resurgence_state`, con `kind: 'ctf'` y `flags`: estado, sitio, base y quién la lleva). Cada cosa que le pasa a una bandera sale además en `ctf_flag` (`taken`, `dropped`, `returned`, `captured`).
+- **Bots.** Sin enemigos a la vista (`meta_de_bandera`, desde `meta_de_equipo`): quien lleva la bandera va a su base; uno de cada dos va por la del rival y los otros recuperan la suya si anda fuera o acompañan a quien lleva la del rival.
+- **Cliente.** Tarjeta y panel del modo en el menú (`teamLobby.js` con `mode: 'ctf'`). En la partida, `client/js/world/ctfFlags.js` dibuja las dos banderas (la tela mira a la cámara; caída queda ladeada; a cuestas sigue a quien la lleva) y el aro de cada base. `teamHud.js` pone una marca sobre cada bandera, otra sobre la base propia cuando llevas la del rival, y el aviso de cada suceso (`ctfText.js`).
+- **Pruebas.** 10 de sala (`pruebas/bandera.rs`: robar, entregar, soltar, devolver, vuelta sola, fin por capturas y por tiempo, Carguero y bots en los dos mapas), 2 de `cocora-rules` y `test/ctfMode.test.js`. Las 85 partidas congeladas siguen igual.
+- **Visto en el juego.** El panel de la sala, la partida en los dos mapas, las banderas con sus marcas y a los bots robándolas y perdiéndolas. No se vio una captura completa hecha por una persona ni la pantalla final.
+- **Pendiente.** La bandera no sale en el minimapa. No tiene sonidos propios (usa el de victoria y el de selección). Quien la lleva no tiene ninguna desventaja. No tiene pantalla de carga propia.
+
 ## Personaje nuevo: Juan (28 de diciembre de 2026)
 
 Archivos: `client/assets/models/characters/character_juan.glb`, `characterModels.js`, `shared/loadout.js`, `fpArmsOutfit.js`, pruebas `handRig`, `skinStretch` e `itemClip`.
@@ -572,6 +586,7 @@ Modo nuevo en «Elige el modo». Es todos contra todos, en los escenarios de Res
 - **Andar de zombi.** Usaban los clips de los jugadores con el machete y quedaban en guardia, como con un arma. `client/js/player/zombiePose.js` pone, después de animar, el tronco echado adelante, la cabeza ladeada y los brazos estirados al frente, y el zarpazo al golpear; las piernas siguen con el clip. No se aplica al que se arrastra ni al muerto.
 - Pruebas: 18 de sala (`pruebas/zombis.rs`: manadas, jefe, casa tumbada, respiro entre golpes) y `test/zombieMode.test.js` con las cifras nuevas. Visto en el juego: la pantalla de carga y la manada llegando; la pose, en las capturas de la herramienta. **No se probó jugando** una ronda entera con el jefe ni ver caer una casa: solo las pruebas de sala.
 - **Nombres de personajes.** Solo cambia el `label` en `shared/loadout.js` (los `id` siguen igual): `cunado` → Pablo Escobar, `ejecutiva` → Makima, `juan` → Trump, `andres` → Milei, `eduard` → Putin.
+- **Zombis sin vida ni contorno, y espectador solo de jugadores.** `isZombieId` (`shared/zombieMode.js`) reconoce el id `zombie_…`. En `network.js` su relación es `'zombie'`: sin placa de nombre y vida y sin contorno rojo. Al herirlos sigue saliendo el número de daño, pero no la barra de vida del rival (`showEnemyHealthFeedback` en `main.js`). `getSpectateTargets` los salta: al morir solo se sigue a jugadores, y si no queda ninguno, cámara libre. Visto en el juego: la manada sin contorno ni placas y la lista de espectador vacía con 12 zombis vivos; no se probó con dos personas.
 - **Granadas compradas.** Ya no se dan dos al empezar (`startGrenades: 0`): se compran en `layout.grenadeStation` (400 puntos, de a `grenadePack` y hasta `grenadeMax`), con `zombie_buy` de clase `grenade` (`limpieza.rs` y `comprar_en_zombis`).
 - Pendiente: en el Carguero (`ZOMBIE_MAP_IDS`) el jefe no tiene casas que tumbar; los escombros son la misma malla aplastada, sin polvo ni sonido propio.
 

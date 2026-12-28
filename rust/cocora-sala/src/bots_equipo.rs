@@ -152,7 +152,11 @@ impl Sala {
                 }
             }
         }
-        let meta = self.buscar_al_otro_bando(i)?;
+        // En Captura la bandera, primero la bandera
+        let meta = match self.meta_de_bandera(i) {
+            Some(meta) => meta,
+            None => self.buscar_al_otro_bando(i)?,
+        };
         Some(MetaDeEquipo::Buscar {
             meta: self.por_el_rio(i, meta),
             rapidez: BUSCA_RIVAL,

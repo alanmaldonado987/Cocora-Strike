@@ -285,7 +285,7 @@ impl Sala {
             }
         }
         match self.partida.as_ref().map(|p| &p.tipo) {
-            Some(Tipo::Resurgimiento) => {
+            Some(Tipo::Resurgimiento | Tipo::Bandera(_)) => {
                 self.muerte_en_resurgimiento(victima, d.atacante.as_ref(), d.causa);
             }
             Some(Tipo::Carrera(_)) => {

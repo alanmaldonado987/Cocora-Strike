@@ -28,6 +28,7 @@ import { C2S, S2C } from '/shared/protocol.js';
 import { rayHitsBody, hitboxPoseOf } from '/shared/hitbox.js';
 import { planReload } from '/shared/reloadPlan.js';
 import { WorldTickDecoder } from '/shared/snapshotCodec.js';
+import { isZombieId } from '/shared/zombieMode.js';
 import { seatFacing } from '../player/vehicleDriving.js';
 import { hideRemoteAvatar, showRemoteAvatar, cullRemoteAvatar, AVATAR_CULL_RADIUS, AVATAR_CULL_RADIUS_CHUTE, applyRemoteEmote, noteRemoteHealEnd, applyRemoteHealDrawn, applyRemoteReviveDrawn } from './remoteAvatarState.js';
 import { syncReviveTarget } from '../player/reviveTarget.js';
@@ -49,13 +50,14 @@ export const MAX_INPUT_PACKETS_PER_SEND = 3;
 const MAX_STEPS_RESENT = 24;
 
 // Placa de nombre y vida: visible solo cerca de la cámara (ver overheadPlateOpacity en animLod.js). En el modo
-// Equipos la de los rivales va en rojo y los aliados no la llevan (tienen su marcador del color del bando, teamHud.js)
+// Equipos la de los rivales va en rojo y los aliados no la llevan (tienen su marcador del color del bando, teamHud.js).
+// Los zombis tampoco: de ellos solo se ve el daño que reciben
 function updateOverheadPlate(avatar, camera, relation = null) {
   const plate = avatar.overheadPlate;
   if (!plate) return;
   plate.userData.setRelation?.(relation === 'enemy' ? 'enemy' : null);
   let opacity = 0;
-  if (camera && relation !== 'ally' && relation !== 'down') {
+  if (camera && relation !== 'ally' && relation !== 'down' && relation !== 'zombie') {
     plate.getWorldPosition(_plateWorldPos);
     const e = camera.matrixWorld.elements;
     const distance = Math.hypot(_plateWorldPos.x - e[12], _plateWorldPos.y - e[13], _plateWorldPos.z - e[14]);
@@ -67,10 +69,13 @@ function updateOverheadPlate(avatar, camera, relation = null) {
   plate.material.opacity = opacity;
 }
 
-/** Contorno del soldado (player/avatarOutline.js): se crea la primera vez que se dibuja, con el color de su relación. */
+/**
+ * Contorno del soldado (player/avatarOutline.js): se crea la primera vez que se dibuja, con el color de su relación.
+ * Los zombis no lo llevan: con una manada encima, tanto rojo no deja ver nada.
+ */
 function syncAvatarOutline(avatar, relation) {
   avatar.outlines ??= addAvatarOutline(avatar.root);
-  setAvatarOutline(avatar.outlines, relation);
+  setAvatarOutline(avatar.outlines, relation, relation !== 'zombie');
 }
 
 export class NetworkManager {
@@ -483,6 +488,9 @@ export class NetworkManager {
     s.on(S2C.RESURGENCE_STATE, (data) => {
       this.callbacks.onResurgenceState?.(data);
     });
+    s.on(S2C.CTF_FLAG, (data) => {
+      this.callbacks.onCtfFlag?.(data);
+    });
     s.on(S2C.RESURGENCE_RESPAWN, (data) => {
       this.callbacks.onResurgenceRespawn?.(data);
     });
@@ -868,8 +876,9 @@ export class NetworkManager {
       const seatVeh = entry.state === PLAYER_STATE.VEHICLE ? this.vehicleView?.get(entry.vehicleId) : null;
       entry.avatar.setVehicleSeat?.(seatVeh?.root ?? null, seatVeh?.type, entry.seat);
       entry.avatar.setWeapon(entry.equipped);
-      updateOverheadPlate(entry.avatar, camera, downedBody ? 'down' : this.relationTo(entry));
-      syncAvatarOutline(entry.avatar, this.relationTo(entry));
+      const relation = isZombieId(entry.id) ? 'zombie' : this.relationTo(entry);
+      updateOverheadPlate(entry.avatar, camera, downedBody ? 'down' : relation);
+      syncAvatarOutline(entry.avatar, relation);
 
       let effectiveMode =
         entry.isSwimming && entry.moveMode !== MOVE_MODE.SWIM && entry.moveMode !== MOVE_MODE.SWIM_FAST && entry.moveMode !== MOVE_MODE.SWIM_IDLE
@@ -1481,6 +1490,11 @@ export class NetworkManager {
   /** Anfitrión: opciones del modo Resurgimiento (shared/resurgenceMode.js). */
   setResurgenceConfig(config) {
     this.socket?.emit(C2S.SET_RESURGENCE_CONFIG, { config });
+  }
+
+  /** Anfitrión: opciones del modo Captura la bandera (shared/ctfMode.js). */
+  setCtfConfig(config) {
+    this.socket?.emit(C2S.SET_CTF_CONFIG, { config });
   }
 
   /** Anfitrión: opciones del modo Carrera de armas (shared/gunGameMode.js). */

@@ -24,10 +24,12 @@ use cocora_map::ayudantes::BRIDGE_SECTIONS;
 use cocora_math::{js, Mulberry32};
 use cocora_rayos::Campo;
 use cocora_rules::bala::Balas;
+use cocora_rules::bandera::ConfigBandera;
 use cocora_rules::bots::NivelBot;
 use cocora_rules::carrera::ConfigCarrera;
 use cocora_rules::datos::{
-    CARRERA_DE_FABRICA, EQUIPOS_DE_FABRICA, NIVELES_BOT, RESURGIMIENTO_DE_FABRICA,
+    BANDERA_DE_FABRICA, CARRERA_DE_FABRICA, EQUIPOS_DE_FABRICA, NIVELES_BOT,
+    RESURGIMIENTO_DE_FABRICA,
 };
 use cocora_rules::equipos::ConfigEquipos;
 use cocora_rules::resurgimiento::ConfigResurgimiento;
@@ -227,6 +229,8 @@ pub struct Sala {
     /// `teamConfig` y `gunGameConfig`: de los modos que aún no se juegan aquí, solo lo que se elige en la sala.
     pub config_equipos: ConfigEquipos,
     pub config_carrera: ConfigCarrera,
+    /// La configuración de Captura la bandera (`ctfConfig`).
+    pub config_bandera: ConfigBandera,
     /// `practice`: partida libre (`practica.rs`).
     pub practica: bool,
     /// `testField` y `testFieldStorm`: el campo de pruebas (`campo.rs`) y si su zona se cierra.
@@ -330,6 +334,7 @@ impl Sala {
             config_resurgimiento: RESURGIMIENTO_DE_FABRICA,
             config_equipos: EQUIPOS_DE_FABRICA,
             config_carrera: CARRERA_DE_FABRICA,
+            config_bandera: BANDERA_DE_FABRICA,
             practica: false,
             campo_de_pruebas: false,
             tormenta_de_campo: false,
@@ -412,7 +417,8 @@ impl Sala {
             | "reset_lobby"
             | "set_team_config"
             | "set_resurgence_config"
-            | "set_gun_game_config" => {
+            | "set_gun_game_config"
+            | "set_ctf_config" => {
                 if self.es_anfitrion(id) {
                     self.entrada_de_anfitrion(ev, datos)?;
                 }
@@ -456,6 +462,7 @@ impl Sala {
             "set_resurgence_config" => self.configurar_resurgimiento(&datos["config"]),
             "set_team_config" => self.configurar_equipos(&datos["config"]),
             "set_gun_game_config" => self.configurar_carrera(&datos["config"]),
+            "set_ctf_config" => self.configurar_bandera(&datos["config"]),
             _ => {}
         }
         Ok(())

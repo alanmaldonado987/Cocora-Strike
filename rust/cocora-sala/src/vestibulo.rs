@@ -328,6 +328,7 @@ impl Sala {
             if IdEscenario::desde(id).is_some() {
                 self.config_resurgimiento.map_id = id;
                 self.config_carrera.map_id = id;
+                self.config_bandera.map_id = id;
             }
             self.mapa_siguiente = id;
         }
@@ -514,6 +515,7 @@ impl Sala {
             Tipo::Resurgimiento => self.terminar_resurgimiento(),
             Tipo::Carrera(_) => self.terminar_carrera(None),
             Tipo::Zombis(_) => self.terminar_zombis(),
+            Tipo::Bandera(_) => self.terminar_bandera(),
         }
     }
 
@@ -560,6 +562,10 @@ impl Sala {
         if opciones["resurgence"] == true {
             self.borrar_partida();
             return self.empezar_resurgimiento();
+        }
+        if opciones["ctf"] == true {
+            self.borrar_partida();
+            return self.empezar_bandera();
         }
         if opciones["gunGame"] == true {
             self.borrar_partida();

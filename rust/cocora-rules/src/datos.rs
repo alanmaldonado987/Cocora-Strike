@@ -5,6 +5,7 @@
 //! ARCHIVO GENERADO: no editar a mano. Se regenera con `node tools/rust/hornearReglas.mjs` (el CI lo comprueba con
 //! `--comprobar`).
 
+use crate::bandera::ConfigBandera;
 use crate::arma::{Arma, Botin, DisparoAlterno, EstiloRecarga, Explosivo, RecargaArma, TipoAlterno, Zona};
 use crate::bots::NivelBot;
 use crate::carrera::ConfigCarrera;
@@ -394,6 +395,22 @@ pub const GUN_GAME_DURATIONS: [f64; 3] = [300.0, 600.0, 900.0];
 pub const GUN_GAME_MAP_IDS: [&str; 2] = ["pueblo_atomico", "carguero"];
 /// `DEFAULT_GUN_GAME_CONFIG`
 pub const CARRERA_DE_FABRICA: ConfigCarrera = ConfigCarrera { players: 8.0, duration_sec: 600.0, fill_bots: true, bot_difficulty: "normal", map_id: "pueblo_atomico" };
+/// `CTF_DURATIONS` (`ctfMode.js`)
+pub const CTF_DURATIONS: [f64; 3] = [300.0, 600.0, 900.0];
+/// `CTF_CAPTURES_TO_WIN` (`ctfMode.js`)
+pub const CTF_CAPTURES_TO_WIN: [f64; 4] = [1.0, 3.0, 5.0, 7.0];
+/// `CTF_RETURN_OPTIONS` (`ctfMode.js`)
+pub const CTF_RETURN_OPTIONS: [f64; 4] = [10.0, 20.0, 30.0, 60.0];
+/// `CTF_MAP_IDS` (`ctfMode.js`)
+pub const CTF_MAP_IDS: [&str; 2] = ["pueblo_atomico", "carguero"];
+/// `CTF_PICKUP_RADIUS` (`ctfMode.js`)
+pub const CTF_PICKUP_RADIUS: f64 = 1.8;
+/// `CTF_CAPTURE_RADIUS` (`ctfMode.js`)
+pub const CTF_CAPTURE_RADIUS: f64 = 2.6;
+/// `CTF_REACH_HEIGHT` (`ctfMode.js`)
+pub const CTF_REACH_HEIGHT: f64 = 2.2;
+/// `DEFAULT_CTF_CONFIG`
+pub const BANDERA_DE_FABRICA: ConfigBandera = ConfigBandera { team_size: 4.0, duration_sec: 600.0, captures_to_win: 3.0, return_sec: 20.0, weapons: "assault_rifle", fill_bots: true, bot_difficulty: "normal", map_id: "pueblo_atomico" };
 /// `TRANSPORT_AIRCRAFT_TYPES`
 pub const AVIONES: [&str; 3] = ["auto", "ac130", "ch47"];
 /// `CHARACTER_OPTIONS`: sus ids

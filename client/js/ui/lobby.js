@@ -47,7 +47,7 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
    */
   function applyHostControls() {
     const host = isSelfHost();
-    for (const el of [ui.btnStartSolo, ui.btnStartPractice, ui.btnStartMatch, ui.btnStartTeams, ui.btnStartResurgence, ui.btnStartZombies, ui.btnStartGunGame, ui.btnAddBot, ui.btnClearBots, ui.botDifficultySelect, ui.botCountSelect, ui.aircraftTypeSelect, ui.mapSelect, ui.timeOfDaySelect, ui.cloudinessSelect]) {
+    for (const el of [ui.btnStartSolo, ui.btnStartPractice, ui.btnStartMatch, ui.btnStartTeams, ui.btnStartResurgence, ui.btnStartZombies, ui.btnStartGunGame, ui.btnStartCtf, ui.btnAddBot, ui.btnClearBots, ui.botDifficultySelect, ui.botCountSelect, ui.aircraftTypeSelect, ui.mapSelect, ui.timeOfDaySelect, ui.cloudinessSelect]) {
       if (!el) continue;
       el.disabled = !host;
       el.title = host ? el.title.replace(/ \(solo el anfitrión\)$/, '') : `${el.title.replace(/ \(solo el anfitrión\)$/, '')} (solo el anfitrión)`;
@@ -170,6 +170,11 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
       const { title, line } = gunGameGameOverText(data.teams, data.winnerId, getSelfId());
       ui.gameoverTitle.textContent = title;
       ui.gameoverWinner.textContent = line;
+    } else if (data.teams?.kind === 'ctf') {
+      // Captura la bandera: capturas de cada escuadra
+      const { winner, score, labels } = data.teams;
+      ui.gameoverTitle.textContent = !winner ? 'EMPATE' : iWon ? '¡TU ESCUADRA GANÓ!' : 'TU ESCUADRA PERDIÓ';
+      ui.gameoverWinner.textContent = `Banderas capturadas: ${labels.A} ${score.A} · ${labels.B} ${score.B}`;
     } else if (data.teams?.kind === 'resurgence') {
       // Modo Resurgimiento: bajas y muertes de cada escuadra y el que más bajas hizo
       const { winner, score, deaths, labels, bestId } = data.teams;
@@ -349,6 +354,13 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
     ui.btnStartZombies?.addEventListener('click', () => {
       audio.init();
       net.startGame({ zombies: true });
+    });
+
+    ui.btnStartCtf?.addEventListener('click', () => {
+      audio.init();
+      const timeOfDay = ui.timeOfDaySelect?.value || 'day';
+      const cloudiness = ui.cloudinessSelect?.value || 'auto';
+      net.startGame({ ctf: true, timeOfDay, cloudiness });
     });
 
     ui.btnStartGunGame?.addEventListener('click', () => {

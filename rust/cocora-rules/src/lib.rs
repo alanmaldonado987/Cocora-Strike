@@ -13,6 +13,7 @@ pub mod carrera;
 pub mod colocados;
 #[rustfmt::skip]
 pub mod datos;
+pub mod bandera;
 pub mod disparo;
 pub mod dron;
 pub mod equipos;

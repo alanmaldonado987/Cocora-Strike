@@ -109,6 +109,12 @@ export const ZOMBIE_BOSSES = Object.freeze([
 export const ZOMBIE_BOSS_SUFFIX = '_jefe';
 
 /**
+ * ¿Es el id de un zombi? El servidor los nombra `zombie_…`; el cliente los reconoce así.
+ * @param {unknown} id
+ */
+export const isZombieId = (id) => String(id).startsWith('zombie_');
+
+/**
  * El jefe de una ronda, ya con lo que le suma la ronda y la cantidad de jugadores.
  * @param {number} round
  * @param {number} [players]

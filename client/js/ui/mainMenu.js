@@ -12,11 +12,12 @@ const MODES = {
   resurgence: { button: 'btnStartResurgence', label: 'Resurgimiento' },
   zombies: { button: 'btnStartZombies', label: 'Zombie' },
   gungame: { button: 'btnStartGunGame', label: 'Carrera de armas' },
+  ctf: { button: 'btnStartCtf', label: 'Captura la bandera' },
   practice: { button: 'btnStartPractice', label: 'Práctica' }
 };
 const MODE_KEY = 'cocora.menuMode';
 /** Modos con su propio panel de opciones (se abre al elegirlos). */
-const CONFIG_DRAWER_MODES = new Set(['teams', 'resurgence', 'gungame']);
+const CONFIG_DRAWER_MODES = new Set(['teams', 'resurgence', 'gungame', 'ctf']);
 
 /**
  * @param {{ ui: object, audio: object }} deps
@@ -35,6 +36,7 @@ export function createMainMenu({ ui, audio }) {
     teams: $('lb-drawer-teams'),
     resurgence: $('lb-drawer-resurgence'),
     gungame: $('lb-drawer-gungame'),
+    ctf: $('lb-drawer-ctf'),
     controls: $('lb-drawer-controls')
   };
   let mode = (() => {
@@ -65,7 +67,7 @@ export function createMainMenu({ ui, audio }) {
     modeArt.dataset.art = mode;
     modeArt.innerHTML = art?.innerHTML || '';
     modeConfig.classList.toggle('hidden', !CONFIG_DRAWER_MODES.has(mode));
-    modeConfig.textContent = mode === 'resurgence' ? 'Configurar escuadras' : mode === 'gungame' ? 'Configurar partida' : 'Configurar equipos';
+    modeConfig.textContent = mode === 'resurgence' || mode === 'ctf' ? 'Configurar escuadras' : mode === 'gungame' ? 'Configurar partida' : 'Configurar equipos';
     syncPlayState();
   }
 
@@ -98,7 +100,7 @@ export function createMainMenu({ ui, audio }) {
   });
   // lobby.js cambia `disabled` de las acciones al saber quién es el anfitrión: se copia al botón JUGAR
   const observer = new MutationObserver(syncPlayState);
-  for (const key of ['btnStartSolo', 'btnStartMatch', 'btnStartPractice', 'btnStartTeams', 'btnStartResurgence', 'btnStartZombies', 'btnStartGunGame']) {
+  for (const key of ['btnStartSolo', 'btnStartMatch', 'btnStartPractice', 'btnStartTeams', 'btnStartResurgence', 'btnStartZombies', 'btnStartGunGame', 'btnStartCtf']) {
     if (ui[key]) observer.observe(ui[key], { attributes: true, attributeFilter: ['disabled', 'title'] });
   }
 

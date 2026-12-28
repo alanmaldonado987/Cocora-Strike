@@ -811,12 +811,17 @@ export const BOT_DIFFICULTIES = {
   }
 };
 
+/**
+ * Fases de la zona del Valle del Cocora: 6 minutos desde que todos aterrizan hasta que se cierra del todo
+ * (195 s detenida y 165 s cerrándose). Antes eran 3 min 17 s con 28 s para equiparse y se sentía apurada.
+ * El borde va a 1,8-2,5 m/s (hasta ~4,5 por el lado hacia el que se corre el centro): se le gana caminando.
+ */
 export const STORM_PHASES = [
-  { waitSec: 28, shrinkSec: 32, targetRadius: 245, dps: 1 },
-  { waitSec: 18, shrinkSec: 26, targetRadius: 160, dps: 2 },
-  { waitSec: 15, shrinkSec: 22, targetRadius: 92, dps: 5 },
-  { waitSec: 12, shrinkSec: 18, targetRadius: 38, dps: 8 },
-  { waitSec: 10, shrinkSec: 16, targetRadius: 0, dps: 10 }
+  { waitSec: 70, shrinkSec: 48, targetRadius: 245, dps: 1 },
+  { waitSec: 45, shrinkSec: 38, targetRadius: 160, dps: 2 },
+  { waitSec: 35, shrinkSec: 32, targetRadius: 92, dps: 5 },
+  { waitSec: 25, shrinkSec: 26, targetRadius: 38, dps: 8 },
+  { waitSec: 20, shrinkSec: 21, targetRadius: 0, dps: 10 }
 ];
 /**
  * Fases del Gran Malecón (malecon_rio): corredor de ~1,4 km a lo largo del río que arranca con un radio de ~890 m.

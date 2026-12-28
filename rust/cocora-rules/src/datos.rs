@@ -375,7 +375,7 @@ pub const RESURGENCE_MAP_IDS: [&str; 2] = ["pueblo_atomico", "carguero"];
 /// `RESURGENCE_WEAPON_MODES`
 pub const RESURGENCE_WEAPON_MODES: [&str; 18] = ["all", "fists", "pistol", "revolver", "shotgun", "smg", "assault_rifle", "rifle", "sniper", "lmg_m60", "rocket_launcher", "sawed_off", "burst_pistol", "rapid_pistol", "burst_rifle", "battle_rifle", "drum_shotgun", "heavy_sniper"];
 /// `STORM_PHASES`: `[waitSec, shrinkSec, targetRadius, dps]` de cada fase del Valle
-pub const STORM_PHASES: [[f64; 4]; 5] = [[28.0, 32.0, 245.0, 1.0], [18.0, 26.0, 160.0, 2.0], [15.0, 22.0, 92.0, 5.0], [12.0, 18.0, 38.0, 8.0], [10.0, 16.0, 0.0, 10.0]];
+pub const STORM_PHASES: [[f64; 4]; 5] = [[70.0, 48.0, 245.0, 1.0], [45.0, 38.0, 160.0, 2.0], [35.0, 32.0, 92.0, 5.0], [25.0, 26.0, 38.0, 8.0], [20.0, 21.0, 0.0, 10.0]];
 /// `STORM_PHASES_LONG`: `[waitSec, shrinkSec, targetRadius, dps]` de cada fase del Gran Malecón
 pub const STORM_PHASES_LONG: [[f64; 4]; 6] = [[45.0, 70.0, 520.0, 1.0], [25.0, 45.0, 330.0, 2.0], [20.0, 34.0, 190.0, 3.0], [15.0, 24.0, 92.0, 5.0], [12.0, 18.0, 38.0, 8.0], [10.0, 16.0, 0.0, 10.0]];
 /// `STORM_CLOSED_DPS`

@@ -13,6 +13,14 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Disparar corriendo da donde apuntas, y la zona del Valle más lenta (28 de diciembre de 2026)
+
+Traído de la rama (`8c8de040`).
+
+- `rust/cocora-sala/src/combate.rs`: el margen que se acepta al origen del disparo crece con los pasos en cola y la rapidez (antes 2,1 m fijos: corriendo, la bala salía en paralelo desde la posición vieja). Con su prueba.
+- `STORM_PHASES`: 6 minutos desde que todos aterrizan hasta que se cierra (antes 3 min 17 s).
+- Se rehicieron las 85 partidas congeladas; con los valores de antes salían iguales.
+
 ## Las zonas de impacto siguen a la cabeza al mirar arriba y abajo (28 de diciembre de 2026)
 
 Traído de la rama (`ff9088da`). La cabeza dibujada y su zona pasan de 17 cm de desfase a 4 de pie: mirando abajo las zonas de encima de la cintura bajan, mirando arriba se echan atrás más, y agachado la cintura va a 0,75 m.

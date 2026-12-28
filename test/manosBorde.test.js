@@ -4,6 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+// (registra la resolución de "/shared/…" que usan los módulos del cliente)
+import '../tools/lib/avatarNode.mjs';
 
 const { MOVE_MODE } = await import('../shared/mapData.js');
 const { ledgeHandPoint, ledgeReachWeight, applyLedgeHands, createVaultPoseState, stepVaultPose, LEDGE_PALM_UP, LEDGE_REACH } = await import('../client/js/player/tpVault.js');

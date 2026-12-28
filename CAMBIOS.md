@@ -89,6 +89,8 @@ Tras disparar un arma de fuego no se esprinta durante 0,4 s: el arma sube y se s
 - Rust: el mismo corte en `cocora-sim/src/jugador.rs` y la máscara de botones de `cocora-server/src/limpieza.rs`, de `0xff` a `0x1ff`, con su prueba.
 - El recorrido de prueba del movimiento (`tools/rust/recorridoSim.mjs` y `recorrido.rs`) ahora también mantiene `FIRE_HOLD`.
 - Prueba: `dispararCorriendo`.
+
+**Ojo, por decidir:** el segundo salto pasa por encima de paredes y rejas que cerraban el paso (cabaña y cancha del Malecón, pabellón de cristal) y sube a contenedores sin trepar. Las pruebas `maleconEntradas` y `contenedores` comprueban ahora el salto desde el suelo, no el segundo.
 ## Personaje nuevo: Juan (28 de diciembre de 2026)
 
 Archivos: `client/assets/models/characters/character_juan.glb`, `characterModels.js`, `shared/loadout.js`, `fpArmsOutfit.js`, pruebas `handRig`, `skinStretch` e `itemClip`.

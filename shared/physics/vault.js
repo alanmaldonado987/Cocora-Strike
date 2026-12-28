@@ -300,3 +300,51 @@ function findVaultableVehicle(map, x, y, z, yaw, vehicles) {
   }
   return best;
 }
+
+/** Distancias (m) a las que se busca el borde: las del salto y, por si no sale nada, más cerca (quien ya lo empezó). */
+const LEDGE_PROBES = Object.freeze([Object.freeze([0.58, 0.88, 1.18]), Object.freeze([0.34, 0.12])]);
+
+/**
+ * El borde de arriba del obstáculo que se salta o se trepa desde (x, y, z) mirando hacia yaw: el que elige el salto
+ * (findVaultableStatic), sin exigir sitio para caer. Solo para dibujar: el avatar de tercera persona lleva ahí las manos
+ * (client/js/player/tpVault.js). No lo usa la simulación, así que no tiene puerto en Rust. No ve los vehículos.
+ * @returns {{ topY: number, minX: number, maxX: number, minZ: number, maxZ: number } | null} la huella del choque y su alto
+ */
+export function findVaultLedge(map, x, y, z, yaw) {
+  if (!map || !map.colliders) return null;
+  const fx = dsin(yaw);
+  const fz = dcos(yaw);
+  const nearby = map.colliders.queryNear(x + fx * 0.95, z + fz * 0.95, 1.6);
+  for (const probes of LEDGE_PROBES) {
+    let best = null;
+    let bestDist = Infinity;
+    for (const probeD of probes) {
+      const px = x + fx * probeD;
+      const pz = z + fz * probeD;
+      for (let i = 0; i < nearby.length; i++) {
+        const c = nearby[i];
+        if (c.enabled === false || !isVaultable(c)) continue;
+        const obsH = c.maxY - y;
+        if (obsH < 0.42 || obsH > maxHeightFor(c)) continue;
+        if (isContainer(c) && c.minY > y + 0.6) continue;
+        let hit = false;
+        if (c.type === 'cylinder') {
+          hit = Math.hypot(px - c.x, pz - c.z) <= c.r + PLAYER_RADIUS * 0.85;
+        } else {
+          const cx = Math.max(c.minX, Math.min(c.maxX, px));
+          const cz = Math.max(c.minZ, Math.min(c.maxZ, pz));
+          hit = Math.hypot(px - cx, pz - cz) <= PLAYER_RADIUS * 0.85;
+        }
+        if (hit && (probeD < bestDist || (probeD === bestDist && best && c.maxY > best.maxY))) {
+          bestDist = probeD;
+          best = c;
+        }
+      }
+    }
+    if (best) {
+      if (best.type === 'cylinder') return { topY: best.maxY, minX: best.x - best.r, maxX: best.x + best.r, minZ: best.z - best.r, maxZ: best.z + best.r };
+      return { topY: best.maxY, minX: best.minX, maxX: best.maxX, minZ: best.minZ, maxZ: best.maxZ };
+    }
+  }
+  return null;
+}

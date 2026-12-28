@@ -145,7 +145,8 @@ import { createDecals } from './world/decals.js';
 import { createRemoteFootprints } from './world/remoteFootprints.js';
 import { createGunFx } from './world/gunFx.js';
 import { installBrowserShortcutGuard } from './core/browserShortcuts.js';
-import { preloadSoldierModel, setSoldierGroundSampler, ensureSoldierCharacter, isSoldierCharacterReady, releaseSoldierCharacter } from './player/soldierAvatar.js';
+import { preloadSoldierModel, setSoldierGroundSampler, setSoldierLedgeFinder, ensureSoldierCharacter, isSoldierCharacterReady, releaseSoldierCharacter } from './player/soldierAvatar.js';
+import { findVaultLedge } from '/shared/physics/vault.js';
 import { createAvatarWarmGroup, addWarmAvatar, avatarWarmSpecs, runWhenIdle } from './player/avatarWarmUp.js';
 import { createAvatarWarmWorker } from './player/avatarWarmPlan.js';
 import { nextFrame } from './core/slicedWork.js';
@@ -355,6 +356,8 @@ let lobbyNextMap = { seed: initialMapCfg.seed, mapId: initialMapCfg.mapId };
 bootMark('mundo');
 // Pies de los soldados sobre el suelo real (escaleras, puentes, laderas); lee siempre el mapa vigente
 setSoldierGroundSampler((x, z, refY) => currentMap?.getGroundHeightAt?.(x, z, refY) ?? NaN);
+// Borde del obstáculo que salta o trepa un soldado: ahí van sus manos (tpVault.js)
+setSoldierLedgeFinder((x, y, z, yaw) => findVaultLedge(currentMap, x, y, z, yaw));
 
 const localPlayer = new LocalPlayerController(scene, camera, renderer.domElement, audio);
 // Arma en mano en calidad baja: sin mapa de entorno (lo más caro de su shader en gráfica integrada)
@@ -462,7 +465,7 @@ function updateFerrisGestures(clock) {
     const pose = getFerrisCabinPose(ferris, r.cabinIndex, clock);
     const at = { ...ferrisLocalToWorld(ferris, pose, 0.1, 0.62), y: pose.riderY + 1.05 };
     if (id === net.selfId) playGesture('door', gestureAt(at, 0));
-    else remoteGesture(id, 'door');
+    else remoteGesture(id, 'door', at);
     audio.playDoorToggle?.(true, Math.hypot(at.x - localPlayer.x, at.z - localPlayer.z), at);
   }
 }
@@ -1996,7 +1999,10 @@ const net = new NetworkManager(scene, {
   onDoorStateChanged(data) {
     world.applyDoorState(data, true);
     // Otro jugador la movió (el servidor dice quién): su mano en la puerta y el golpe o el pestillo
-    remoteGesture(data.playerId, 'door');
+    // (la manija donde está ahora la hoja, antes de girar: ahí va su mano)
+    const doorView = world.doorVisuals?.get(data.doorId);
+    const opener = net.remotePlayers.get(data.playerId)?.avatar?.root.position;
+    remoteGesture(data.playerId, 'door', doorView && opener ? doorGrip(doorView.data, doorView.curAngle, opener.x, opener.z, gestureTarget) : null);
     invalidateHudSensors(hudSensorState);
     const dist = Math.hypot((data.x || 0) - localPlayer.x, (data.z || 0) - localPlayer.z);
     if (data.destroyed) {
@@ -2074,9 +2080,10 @@ const net = new NetworkManager(scene, {
   },
 
   onLootPicked(data) {
+    const pickedItem = world.lootItemsData.get(data.lootId);
     world.removeLootItem(data.lootId);
     // Otro jugador lo cogió con E (no al pasar por encima): su mano izquierda se estira hacia el objeto (tpInteract.js)
-    if (data.manual) remoteGesture(data.playerId, 'loot');
+    if (data.manual) remoteGesture(data.playerId, 'loot', pickedItem ? gestureAt(pickedItem, 0.08) : null);
     invalidateHudSensors(hudSensorState);
     if (data.playerId === net.selfId) {
       applyLootedInventory(data);
@@ -2093,7 +2100,10 @@ const net = new NetworkManager(scene, {
     if (data.playerId && data.playerId !== net.selfId) {
       const last = lastCrateBy.get(data.playerId);
       const now = performance.now();
-      if (!last || last.lootId !== data.lootId || now - last.t > CRATE_GESTURE_AGAIN_MS) remoteGesture(data.playerId, 'crate');
+      if (!last || last.lootId !== data.lootId || now - last.t > CRATE_GESTURE_AGAIN_MS) {
+        const crate = world.lootItemsData.get(data.lootId);
+        remoteGesture(data.playerId, 'crate', crate ? gestureAt(crate, 0.45) : null);
+      }
       lastCrateBy.set(data.playerId, { lootId: data.lootId, t: now });
     }
     const item = world.lootItemsData.get(data.lootId);
@@ -2147,7 +2157,7 @@ const net = new NetworkManager(scene, {
   onGiftOpened(data) {
     const item = world.lootItemsData.get(data.lootId);
     world.openGiftVisual(data.lootId);
-    remoteGesture(data.playerId, 'gift');
+    remoteGesture(data.playerId, 'gift', item ? gestureAt(item, 0.25) : null);
     invalidateHudSensors(hudSensorState);
     if (item) {
       const d = Math.hypot(item.x - camera.position.x, item.y - camera.position.y, item.z - camera.position.z);
@@ -3546,13 +3556,14 @@ const CRATE_GESTURE_AGAIN_MS = 4000;
 /**
  * Gesto de otro jugador cuando el servidor dice quién fue (puerta, recoger con E, regalo, caja militar, enderezar): su
  * mano en tercera persona (tpInteract.js) y el sonido del gesto si está cerca. El propio ya lo hizo al pulsar E.
+ * `target`: lo que toca (punto del mundo), si se sabe: su mano va ahí.
  */
-function remoteGesture(playerId, kind) {
+function remoteGesture(playerId, kind, target = null) {
   if (!playerId || playerId === net.selfId) return;
   const entry = net.remotePlayers.get(playerId);
   const avatar = entry?.avatar;
   if (!avatar || !entry.alive) return;
-  avatar.playInteract?.(kind);
+  avatar.playInteract?.(kind, target);
   const p = avatar.root.position;
   const d = camera.position.distanceTo(p);
   if (kind === 'flip') {
@@ -4381,6 +4392,8 @@ function atmosphereViewer() {
   return _atmosphereViewer;
 }
 
+const _renderViewer = { x: 0, y: 0, z: 0 };
+
 /** Plano cercano de la cámara según la altura y la vista (core/nearPlane.js): desde lo alto nada parpadea a lo lejos. */
 function updateNearPlane() {
   const p = camera.position;
@@ -4389,8 +4402,6 @@ function updateNearPlane() {
   if (ground === undefined) return;
   const st = localPlayer.state;
   const third = localPlayer.viewMode === 'third';
-const _renderViewer = { x: 0, y: 0, z: 0 };
-
   let view = third ? 'third' : 'first';
   if (killcam.active || droneControl.viewOnDrone() || !localPlayer.alive) view = 'first';
   else if (st === PLAYER_STATE.PLANE) view = localPlayer.planeViewMode === 'plane_exterior' ? 'open' : 'cabin';

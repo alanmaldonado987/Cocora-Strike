@@ -13,6 +13,14 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Las zonas de impacto siguen a la cabeza al mirar arriba y abajo (28 de diciembre de 2026)
+
+Traído de la rama (`ff9088da`). La cabeza dibujada y su zona pasan de 17 cm de desfase a 4 de pie: mirando abajo las zonas de encima de la cintura bajan, mirando arriba se echan atrás más, y agachado la cintura va a 0,75 m.
+
+- `shared/hitbox.js` (`hitboxLook`, `hitboxWaistY`) y su puerto en `rust/cocora-rules/src/impacto.rs`.
+- Se regeneraron los vectores de impacto y se rehicieron 10 partidas congeladas; con los valores anteriores las 85 salían iguales.
+- Prueba: `miraZonas`.
+
 ## Luces de noche: farolas, faros, postes y estrella (28 de diciembre de 2026)
 
 Traído de la rama `feat/texturas-casas-ventanas-puertas-paracaidas` (parte de `8c8de040`), sin las casas con la luz prendida, que van con el bloque de las casas.

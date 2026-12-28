@@ -28,7 +28,7 @@ export const CHARACTER_VARIANTS = Object.freeze([
   Object.freeze({ id: 'neblina', file: 'characters/character_neblina.glb' }),
   // El cuñado: hecho con Meshy desde una foto (camisa blanca de manga corta, bigote)
   Object.freeze({ id: 'cunado', file: 'characters/character_cunado.glb' }),
-  // La Maga: hecha con Meshy desde una imagen generada (sombrero de copa, frac azul)
+  // furina: hecha con Meshy desde una imagen generada (sombrero de copa, frac azul)
   Object.freeze({ id: 'maga', file: 'characters/character_maga.glb' }),
   // El Vago: modelo texturizado de Meshy (Deadbeat Drifter), reducido a 25k triángulos y con rigging de Meshy
   Object.freeze({ id: 'drifter', file: 'characters/character_drifter.glb' }),

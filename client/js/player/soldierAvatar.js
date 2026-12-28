@@ -285,7 +285,7 @@ let _variants = [];
 
 /**
  * Escala de un cuerpo: `head_end` queda siempre a HEAD_END_GAME_M del suelo, así el sombrero, el moño o el pelo no
- * encogen ni agrandan el cuerpo (la paisa quedaba 11 % más baja, la maga ×1,148). Sin ese hueso, o con
+ * encogen ni agrandan el cuerpo (la paisa quedaba 11 % más baja, furina ×1,148). Sin ese hueso, o con
  * heightFrom 'box' en rigRegistry.js, la caja completa mide SOLDIER_HEIGHT_M como antes.
  * @param {THREE.Object3D} scene
  * @param {THREE.Box3} box

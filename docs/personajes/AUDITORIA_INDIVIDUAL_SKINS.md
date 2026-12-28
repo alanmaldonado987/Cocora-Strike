@@ -6,7 +6,7 @@ Solo análisis: no se modificó, movió ni renombró ningún archivo del juego. 
 
 - **No hay escala no uniforme en ningún nodo ni matriz de enlace** de los 20 `.glb` (armadura ×0,01 uniforme en todos). El estiramiento no viene de ahí.
 - **Los pesos de piel suman 1 en todos** (tolerancia 2 %). El problema son pesos *mal repartidos*: láminas de malla que crecen 5–26 cm al animar, concentradas en la novia, la paisa, el drifter, el guerrillero y Petro.
-- **El tamaño distinto sale de una línea de código**: `soldierAvatar.js:258` escala cada cuerpo para que la caja completa mida 1,78 m, *incluidos sombrero, moño y pelo*. La paisa (sombrero) queda 11 % más baja y la maga (sombrero de copa) con el cuerpo agrandado ×1,148.
+- **El tamaño distinto sale de una línea de código**: `soldierAvatar.js:258` escala cada cuerpo para que la caja completa mida 1,78 m, *incluidos sombrero, moño y pelo*. La paisa (sombrero) queda 11 % más baja y furina (sombrero de copa) con el cuerpo agrandado ×1,148.
 - **Las manos «fuera de sitio» tienen dos causas medibles**: brazos cortos que no llegan al guardamanos (8 personajes con 5–8 cm de déficit; la mano se desliza por el cañón) y un centro de palma mal medido en mangas anchas (novia: 4,6 unidades de lado, ≈ cm; 6 personajes con la empuñadura 3,5–4,6 unidades más cerca de la muñeca que el soldado).
 - **El anclaje de cadera entre paquetes de clips funciona**: al pasar de idle a sprint, trepar o baile, la cadera se mueve igual que en el soldado base (±0,5 cm). Excepción: nado (paisa +4,7 cm, pibe +2,8, maga −3,3, scout −2,8).
 - **Hay un desfase fijo de cadera hacia delante** de 6–18 cm en 8 cuerpos (novia, montana, guerrillero, maga…), que es la distancia entre la raíz del avatar y su pelvis.

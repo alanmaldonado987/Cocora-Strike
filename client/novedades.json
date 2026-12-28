@@ -1,5 +1,13 @@
 [
   {
+    "id": 13,
+    "fecha": "2026-12-28",
+    "titulo": "Personajes con nombre nuevo",
+    "cambios": [
+      "En el selector, el Cuñado ahora se llama Pablo Escobar, la Ejecutiva es Makima, Juan es Trump, Andrés es Milei y Eduard es Putin."
+    ]
+  },
+  {
     "id": 12,
     "fecha": "2026-12-28",
     "titulo": "Modo Zombie",

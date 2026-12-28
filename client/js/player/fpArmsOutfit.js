@@ -152,7 +152,7 @@ export const OUTFITS = Object.freeze({
     sleeve: { swatch: 'cunado.jpg', metres: 0.12, color: '#ecebe8', start: NEVER },
     skin: '#bf8c79'
   }),
-  // La Maga: frac azul marino ceñido hasta la muñeca con un ribete dorado fino en el puño, guantes blancos, piel clara
+  // furina: frac azul marino ceñido hasta la muñeca con un ribete dorado fino en el puño, guantes blancos, piel clara
   maga: outfit({
     sleeve: { swatch: 'maga.jpg', metres: 0.059, color: '#1f2540', start: 0.012 },
     bands: [{ from: 0.012, to: 0.024, color: '#b8954a' }],
@@ -195,6 +195,21 @@ export const OUTFITS = Object.freeze({
     sleeve: { swatch: 'operadora.jpg', metres: 0.064, color: '#3a3b3b', start: 0 },
     gloves: { color: '#2c2c2e', fabric: false },
     skin: '#eec8bb'
+  }),
+  // Juan: manga de abrigo azul marino hasta la muñeca, piel clara
+  juan: outfit({
+    sleeve: { swatch: 'juan.jpg', metres: 0.114, color: '#091425', start: 0 },
+    skin: '#bd806b'
+  }),
+  // Andrés: manga de saco gris hasta la muñeca
+  andres: outfit({
+    sleeve: { swatch: 'andres.jpg', metres: 0.113, color: '#413e3d', start: 0 },
+    skin: '#be7c5a'
+  }),
+  // Eduard: manga de saco azul oscuro hasta la muñeca
+  eduard: outfit({
+    sleeve: { swatch: 'eduard.jpg', metres: 0.112, color: '#12121a', start: 0 },
+    skin: '#c5856d'
   })
 });
 
@@ -411,7 +426,9 @@ export function setArmsOutfit(character, colorIdx = 0) {
     SHARED.fpoEnabled.value = 0;
     return null;
   }
-  const id = resolveOutfitCharacter(character, colorIdx);
+  // Un cuerpo sin ropa de brazos propia (los zombis, que no son jugables) lleva la del soldado base
+  const resolved = resolveOutfitCharacter(character, colorIdx);
+  const id = OUTFITS[resolved] ? resolved : 'base';
   const o = OUTFITS[id];
   _current = id;
   SHARED.fpoEnabled.value = 1;

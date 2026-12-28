@@ -58,6 +58,7 @@ pub mod sala;
 pub mod tormenta;
 pub mod vehiculos;
 pub mod vestibulo;
+pub mod zombis;
 
 pub use aviso::{Aviso, Para};
 pub use sala::{NoEntra, Sala};

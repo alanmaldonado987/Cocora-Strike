@@ -395,6 +395,10 @@ impl Sala {
             "player_drop_weapon" => self.soltar_la_empunada(id),
             "player_ping" => self.marcar(id, datos),
             "player_forfeit" => self.abandonar(id),
+            "zombie_buy" => {
+                let (clase, cual) = (texto("kind").unwrap_or(""), texto("id").unwrap_or(""));
+                self.comprar_en_zombis(id, clase, cual);
+            }
 
             // `handlePlayerSlide` no hace nada: el deslizamiento sale de los pasos
             "player_slide" => {}
@@ -483,6 +487,9 @@ impl Sala {
                 if !matches!(p.tipo, Tipo::Equipos(_)) {
                     p.acaba_en += TICK_MS;
                 }
+                if let Tipo::Zombis(z) = &mut p.tipo {
+                    z.esperar(TICK_MS);
+                }
             }
             self.avanzar_campo();
             self.avanzar_reloj();
@@ -540,7 +547,9 @@ impl Sala {
         self.terminar_cura(i);
         self.avanzar_recarga(i);
         self.recoger_al_pasar(i);
-        if self.jugadores[i].es_bot {
+        if self.jugadores[i].zombi.is_some() {
+            self.mover_zombi(i);
+        } else if self.jugadores[i].es_bot {
             if self.jugadores[i].quieto {
                 return;
             }

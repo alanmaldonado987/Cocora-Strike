@@ -135,7 +135,7 @@ function detachHandsFromLegs(doc) {
 
 /**
  * Despega de los brazos los faldones (frac, gabardina, falda). En la pose A las colas del abrigo cuelgan junto a las
- * manos y el rigging automático les da peso del brazo (La Maga): al apuntar, un trozo del faldón sube con el brazo como
+ * manos y el rigging automático les da peso del brazo (furina): al apuntar, un trozo del faldón sube con el brazo como
  * una tabla. Cada vértice por debajo de la cintura (el hueso Spine02) con peso de un hueso del brazo y más cerca del
  * tronco o de una pierna que de ese brazo (segmentos hombro -> codo -> muñeca -> punta de la mano), o a más de
  * ARM_RADIUS de él, pasa ese peso al hueso de tronco o pierna más cercano. La mano y la manga quedan como estaban: están pegadas a su hueso.
@@ -196,7 +196,7 @@ function detachSkirtFromArms(doc, { wideSleeves = false } = {}) {
           const d = segDist(p, ...s);
           if (d < dBody) [dBody, target] = [d, b];
         }
-        // La manga y la mano quedan a pocos cm de su hueso (< 8 cm en La Maga); el faldón, mucho más lejos. Las mangas
+        // La manga y la mano quedan a pocos cm de su hueso (< 8 cm en furina); el faldón, mucho más lejos. Las mangas
         // anchas (La Novia) cuelgan más allá de ARM_RADIUS: con wideSleeves solo se despega lo que está más cerca del
         // cuerpo que del brazo (si no, el bajo de la manga se queda en la cadera y se estira como una lámina)
         if (dBody >= dArm && (wideSleeves || dArm <= ARM_RADIUS)) continue;

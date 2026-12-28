@@ -1,10 +1,34 @@
 [
   {
-    "id": 12,
+    "id": 14,
     "fecha": "2026-12-28",
     "titulo": "Segundo salto en el aire",
     "cambios": [
       "Segundo salto: pulsa salto otra vez en el aire y sales impulsado más alto que con el salto normal (unos 2 metros más). Una vez por salto; se recupera al tocar el suelo. El cuerpo se recoge y patea hacia abajo al tomar el impulso, y bajo los pies se abre un aro claro."
+    ]
+  },
+  {
+    "id": 13,
+    "fecha": "2026-12-28",
+    "titulo": "Personajes con nombre nuevo",
+    "cambios": [
+      "En el selector, el Cuñado ahora se llama Pablo Escobar, la Ejecutiva es Makima, Juan es Trump, Andrés es Milei y Eduard es Putin."
+    ]
+  },
+  {
+    "id": 12,
+    "fecha": "2026-12-28",
+    "titulo": "Modo Zombie",
+    "cambios": [
+      "Modo nuevo en el menú: sobrevive por rondas con tus amigos en el Pueblo atómico, de noche y sin bots.",
+      "Ganas puntos por cada impacto y cada baja, y los gastas en abrir barreras, armas de pared, la caja de armas, la mejora del arma y ventajas.",
+      "Los zombis pierden brazos y piernas según dónde les dispares: sin piernas se arrastran y un tiro a la cabeza los tumba.",
+      "Entre más personas jueguen, más zombis salen, más rápidos y más fuertes. A veces dejan potenciadores: munición llena, tiro mortal, puntos dobles y dinamita.",
+      "Los zombis llegan en manadas desde cualquier parte del pueblo, corren desde la segunda ronda y caminan con los brazos estirados, como zombis.",
+      "Al acabar con todos aparece el jefe de la ronda: grande, rápido, salta cercas y tumba las casas que toca. Cada ronda es uno distinto y más duro, y tumbarlo da 1000 puntos.",
+      "El modo tiene su propia pantalla de carga.",
+      "Empiezas solo con la pistola y el machete: las granadas se compran en su puesto, de a dos y hasta cuatro.",
+      "Personaje nuevo en el selector: Juan, con abrigo largo azul marino y corbata de rayas, Andrés, con traje gris de tres piezas y corbata azul, y Eduard, con traje azul oscuro y corbata oscura."
     ]
   },
   {

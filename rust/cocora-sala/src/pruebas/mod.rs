@@ -10,6 +10,7 @@ mod melee;
 mod partidas;
 mod personas;
 mod vehiculos;
+mod zombis;
 
 use crate::sala::DEFAULT_MAP_SEED;
 use crate::Sala;

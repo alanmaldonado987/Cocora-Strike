@@ -3,6 +3,8 @@
 // JUGAR (o al recibir el inicio de la partida, quien no es el anfitrión) y esta pantalla tapa la espera hasta que el
 // mapa está en la GPU. Mismo aspecto que la de arranque (index.html), con el nombre del mapa y una barra que solo avanza.
 // De fondo pasan las fotos de ese mapa (assets/ui/carga/<mapa>/, hechas con tools/capture_cargas.mjs).
+// Un modo puede traer su propia pantalla (LOADING_THEMES): el Modo Zombie, con sus escenas de combate
+// (assets/ui/carga/zombis/, de tools/capture_cargas_zombis.mjs), su título, sus consejos y la barra en rojo.
 
 import { MAP_IDS, isMaleconMapId, sanitizeMapId } from '../../../shared/maps.js';
 
@@ -14,16 +16,40 @@ const TIPS = [
   'Mantén <b>G</b> para cocinar la granada antes de lanzarla.'
 ];
 
+/** Pantallas de carga propias de un modo: carpeta y número de fotos, título, consejos y clase de estilo. */
+export const LOADING_THEMES = Object.freeze({
+  zombies: Object.freeze({
+    folder: 'zombis',
+    photos: 6,
+    top: 'Modo Zombie',
+    name: 'Sobrevive a la horda',
+    tips: Object.freeze([
+      'Un tiro a la <b>cabeza</b> tumba a cualquier zombi.',
+      'Dispara a las <b>piernas</b>: sin ellas solo pueden arrastrarse.',
+      'Cada impacto da puntos. Gástalos en <b>barreras</b>, armas y ventajas.',
+      'Si caes, vuelves al empezar la ronda siguiente… si alguien sigue en pie.',
+      'Entre más sean ustedes, más zombis salen, más rápidos y más fuertes.',
+      'Recoge los <b>potenciadores</b> que sueltan: valen para todo el equipo.'
+    ])
+  })
+});
+
 export const PHOTOS_PER_MAP = 10;
 const PHOTO_MS = 4500;
 const FIRST_WAIT_MS = 1500;
 
 const photoFolder = (mapId) => (isMaleconMapId(mapId) ? 'malecon_rio' : sanitizeMapId(mapId));
 
-/** Las fotos de un mapa, barajadas (los sectores del Malecón usan las del mapa entero). */
-export function loadingPhotos(mapId, random = Math.random) {
-  const folder = photoFolder(mapId);
-  const list = Array.from({ length: PHOTOS_PER_MAP }, (_, i) => `/assets/ui/carga/${folder}/${String(i + 1).padStart(2, '0')}.webp`);
+/**
+ * Las fotos de un mapa, barajadas (los sectores del Malecón usan las del mapa entero). Con `theme`, las de ese modo.
+ * @param {string} mapId
+ * @param {() => number} [random]
+ * @param {string | null} [theme] clave de LOADING_THEMES
+ */
+export function loadingPhotos(mapId, random = Math.random, theme = null) {
+  const own = LOADING_THEMES[theme];
+  const folder = own ? own.folder : photoFolder(mapId);
+  const list = Array.from({ length: own ? own.photos : PHOTOS_PER_MAP }, (_, i) => `/assets/ui/carga/${folder}/${String(i + 1).padStart(2, '0')}.webp`);
   for (let i = list.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
     [list[i], list[j]] = [list[j], list[i]];
@@ -46,8 +72,9 @@ export function createMapLoading() {
   // Una foto de cada mapa ya descargada al abrir el juego: armar el mapa ocupa el hilo principal y, si la primera
   // se pidiera en ese momento, la pantalla quedaría en negro un buen rato
   const ready = new Map();
-  for (const folder of new Set(MAP_IDS.map(photoFolder))) {
-    const src = loadingPhotos(folder)[0];
+  const first = [...new Set(MAP_IDS.map(photoFolder))].map((folder) => [folder, loadingPhotos(folder)[0]]);
+  for (const [theme, own] of Object.entries(LOADING_THEMES)) first.push([own.folder, loadingPhotos('', Math.random, theme)[0]]);
+  for (const [folder, src] of first) {
     fetch(src)
       .then((r) => (r.ok ? r.blob() : null))
       .then((blob) => blob && ready.set(folder, { src, url: URL.createObjectURL(blob) }))
@@ -114,14 +141,17 @@ export function createMapLoading() {
     /**
      * @param {string} mapName nombre del mapa (MAP_CATALOG)
      * @param {string} mapId de quién son las fotos de fondo
+     * @param {string | null} [theme] pantalla propia de un modo (LOADING_THEMES), o la del mapa
      * @returns {Promise<void>} cuando la primera foto ya se ve: hasta entonces no hay que ocupar el hilo principal
      */
-    show(mapName, mapId) {
+    show(mapName, mapId, theme = null) {
       if (!el) build();
       stopPhotos();
+      const own = LOADING_THEMES[theme] || null;
+      for (const key of Object.keys(LOADING_THEMES)) el.classList.toggle(`mls-${key}`, key === theme);
       for (const l of layers) l.classList.remove('show', 'now'); // sin la foto del mapa anterior
-      photos = loadingPhotos(mapId);
-      const first = ready.get(photoFolder(mapId));
+      photos = loadingPhotos(mapId, Math.random, theme);
+      const first = ready.get(own ? own.folder : photoFolder(mapId));
       if (first) photos = [first.src, ...photos.filter((src) => src !== first.src)];
       layer = 0;
       layers[0].src = first ? first.url : photos[0];
@@ -129,8 +159,10 @@ export function createMapLoading() {
       const token = turn;
       timer = window.setTimeout(() => showPhoto(1, token), PHOTO_MS);
       el.classList.remove('done');
-      el.querySelector('.mls-name').textContent = mapName || '';
-      el.querySelector('.mls-tip').innerHTML = TIPS[Math.floor(Math.random() * TIPS.length)];
+      const tips = own ? own.tips : TIPS;
+      el.querySelector('.mls-top').textContent = own ? `${own.top}${mapName ? ` · ${mapName}` : ''}` : 'Cargando mapa';
+      el.querySelector('.mls-name').textContent = own ? own.name : mapName || '';
+      el.querySelector('.mls-tip').innerHTML = tips[Math.floor(Math.random() * tips.length)];
       current = 0;
       this.set(2, 'Generando el terreno…');
       return painted(layers[0]);

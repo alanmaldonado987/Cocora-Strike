@@ -671,6 +671,52 @@
   ],
   "shot_smg_sup_far": [
    "shots/smg_sup_far_1.flac"
+  ],
+  "zombie_groan": [
+   "zombies/zombie_groan_1.wav",
+   "zombies/zombie_groan_2.wav",
+   "zombies/zombie_groan_3.wav",
+   "zombies/zombie_groan_4.wav",
+   "zombies/zombie_groan_5.wav",
+   "zombies/zombie_groan_6.wav",
+   "zombies/zombie_groan_7.wav",
+   "zombies/zombie_groan_8.wav",
+   "zombies/zombie_groan_9.wav",
+   "zombies/zombie_groan_10.wav",
+   "zombies/zombie_groan_11.wav",
+   "zombies/zombie_groan_12.wav",
+   "zombies/zombie_groan_13.wav",
+   "zombies/zombie_groan_14.wav"
+  ],
+  "zombie_attack": [
+   "zombies/zombie_attack_1.wav",
+   "zombies/zombie_attack_2.wav",
+   "zombies/zombie_attack_3.wav",
+   "zombies/zombie_attack_4.wav",
+   "zombies/zombie_attack_5.wav",
+   "zombies/zombie_attack_6.wav",
+   "zombies/zombie_attack_7.wav"
+  ],
+  "zombie_bite": [
+   "zombies/zombie_bite_1.wav",
+   "zombies/zombie_bite_2.wav",
+   "zombies/zombie_bite_3.wav",
+   "zombies/zombie_bite_4.wav"
+  ],
+  "zombie_hurt": [
+   "zombies/zombie_hurt_1.wav",
+   "zombies/zombie_hurt_2.wav",
+   "zombies/zombie_hurt_3.wav",
+   "zombies/zombie_hurt_4.wav",
+   "zombies/zombie_hurt_5.wav",
+   "zombies/zombie_hurt_6.wav"
+  ],
+  "zombie_death": [
+   "zombies/zombie_death_1.wav",
+   "zombies/zombie_death_2.wav",
+   "zombies/zombie_death_3.wav",
+   "zombies/zombie_death_4.wav",
+   "zombies/zombie_death_5.wav"
   ]
  },
  "gains": {

@@ -185,6 +185,10 @@ impl Sala {
         if self.fase != Fase::Jugando {
             return;
         }
+        if self.en_zombis() {
+            self.revisar_derrota();
+            return;
+        }
         if self.partida.is_some() {
             self.revisar_ronda();
             return;

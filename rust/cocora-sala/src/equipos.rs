@@ -8,6 +8,7 @@ use crate::jugador::{Gesto, MUNICION_INICIAL};
 use crate::resurgimiento::cuantizar;
 use crate::rondas::Rondas;
 use crate::sala::{Fase, Sala};
+use crate::zombis::Zombis;
 use cocora_map::escenarios::base::Salida;
 use cocora_math::js;
 use cocora_rules::arma::arma;
@@ -33,6 +34,7 @@ pub enum Tipo {
     Equipos(Rondas),
     Resurgimiento,
     Carrera(Carrera),
+    Zombis(Box<Zombis>),
 }
 
 /// `teamMatch`. Lo de cada bando va por `Bando`.
@@ -74,7 +76,7 @@ impl Partida {
     pub fn ronda(&self) -> f64 {
         match &self.tipo {
             Tipo::Equipos(r) => r.numero,
-            Tipo::Resurgimiento | Tipo::Carrera(_) => 1.0,
+            Tipo::Resurgimiento | Tipo::Carrera(_) | Tipo::Zombis(_) => 1.0,
         }
     }
 
@@ -82,7 +84,7 @@ impl Partida {
     pub fn peleando(&self) -> bool {
         match &self.tipo {
             Tipo::Equipos(r) => r.pausa_hasta.is_none(),
-            Tipo::Resurgimiento | Tipo::Carrera(_) => true,
+            Tipo::Resurgimiento | Tipo::Carrera(_) | Tipo::Zombis(_) => true,
         }
     }
 
@@ -323,6 +325,10 @@ impl Sala {
             self.dar_arma_del_nivel(i);
             return;
         }
+        if self.en_zombis() {
+            self.dar_equipo_de_zombis(i);
+            return;
+        }
         let modo = self.partida.as_ref().expect("sin partida").config.weapons;
         let p = &mut self.jugadores[i];
         p.blindaje = 0.0;
@@ -384,6 +390,7 @@ impl Sala {
             Some(Tipo::Equipos(_)) => self.avanzar_rondas(),
             Some(Tipo::Resurgimiento) => self.avanzar_resurgimiento(),
             Some(Tipo::Carrera(_)) => self.avanzar_carrera(),
+            Some(Tipo::Zombis(_)) => self.avanzar_zombis(),
             None => {}
         }
     }
@@ -397,13 +404,18 @@ impl Sala {
             Tipo::Equipos(r) => self.marcador_de_rondas(p, r),
             Tipo::Resurgimiento => self.marcador_de_resurgimiento(p),
             Tipo::Carrera(c) => self.marcador_de_carrera(p, c),
+            // Su estado va aparte, en `zombies` y en el aviso `zombie_state`
+            Tipo::Zombis(_) => Value::Null,
         }
     }
 
     /// `clearTeamMatch()`
     pub(crate) fn borrar_partida(&mut self) {
-        if self.partida.take().is_none() {
+        let Some(mut partida) = self.partida.take() else {
             return;
+        };
+        if let Tipo::Zombis(z) = &mut partida.tipo {
+            self.dejar_los_zombis(z);
         }
         self.jugadores.retain(|_, p| !p.bot_de_equipo);
         for p in self.jugadores.values_mut() {

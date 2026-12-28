@@ -461,7 +461,7 @@ fn limpiar_paso(s: &Value) -> Option<Value> {
         "moveZ": acotado(&s["moveZ"], -1.5, 1.5),
         "yaw": coordenada(&s["yaw"]).unwrap_or(0.0),
         "pitch": acotado(&s["pitch"], -1.45, 1.45),
-        "buttons": js::to_uint32(numero(&s["buttons"]).unwrap_or(0.0)) & 0xff,
+        "buttons": js::to_uint32(numero(&s["buttons"]).unwrap_or(0.0)) & 0x1ff,
     }))
 }
 

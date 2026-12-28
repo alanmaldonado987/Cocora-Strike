@@ -896,7 +896,10 @@ export const PLAYER_INPUT_BUTTONS = {
   PARACHUTE: 1 << 5,
   PRONE: 1 << 6,
   // Cubrirse / recostarse en la pared (shared/physics/cover.js): pulsar para entrar o salir
-  COVER: 1 << 7
+  COVER: 1 << 7,
+  // Acaba de disparar un arma de fuego (MOVEMENT_CONFIG.sprintFireHoldSec): mientras dura no esprinta, trota con el
+  // arma arriba. Lo pone el cliente en cada paso, así predice lo mismo que simula el servidor
+  FIRE_HOLD: 1 << 8
 };
 
 // ==================== FASE 2: CINEMÁTICA Y SENSACIÓN DE MOVIMIENTO (GAME FEEL) ====================
@@ -905,11 +908,18 @@ export const MOVEMENT_CONFIG = {
   // Velocidades objetivo base en suelo (m/s) — idénticas al balance original
   walkSpeed: 5.5,
   sprintSpeed: 8.2,
+  sprintFireHoldSec: 0.4,     // tras un disparo, tiempo sin esprintar (se sigue al trote con el arma apuntando)
   crouchSpeed: 3.4,
   proneSpeed: 1.15,           // arrastrándose cuerpo a tierra
   proneTransitionSec: 0.45,   // tirarse al suelo o levantarse: sin avanzar mientras dura
   jumpVelocity: 7.6,
   gravity: 22.0,
+  // Segundo salto, en el aire (una vez por salto: se recupera al tocar el suelo o el agua). Es un impulso más fuerte que
+  // el salto normal: 9,4 m/s suben 2,0 m desde donde se pulsa (el normal, 7,6 m/s, sube 1,3 m). Entre los dos, hasta unos
+  // 3,3 m sobre el suelo: por debajo de los 4,5 m desde los que la caída quita vida
+  airJumpVelocity: 9.4,
+  airJumpPush: 1.6,           // m/s que suma hacia donde se empuja la palanca (sin pasar de la velocidad de esprint)
+  airJumpMinClearance: 0.45,  // cayendo a menos de esto del suelo no se gasta: ese pulso es el salto encadenado al aterrizar
 
   // Aceleración y fricción progresivas (suelo y aire)
   groundAccel: 76.0,          // m/s²: respuesta ágil alcanzando tope exacto sin tirón instantáneo

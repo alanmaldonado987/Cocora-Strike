@@ -3,11 +3,57 @@
 use crate::plano::Puerta;
 use crate::sala::{Fase, Sala};
 use cocora_map::espacial::{Forma, IndiceColisiones, Meta};
+use cocora_map::estructuras::Estructuras;
 use cocora_math::js;
 use cocora_rules::datos::bot_ai_config;
 use cocora_sim::config_datos::player_state;
 use cocora_sim::mapa::MapaFisico;
+use cocora_sim::mapa::MapaJugable;
 use serde_json::json;
+use std::collections::HashSet;
+
+/// Casas con la luz prendida de noche (`HOUSE_NIGHT_LIGHTS`): qué parte de ellas y cuántas ventanas de cada una.
+const LIT_SHARE: f64 = 0.34;
+const LIT_WINDOWS: usize = 2;
+
+/// Sorteo fijo en [0, 1) a partir de un texto (FNV-1a y una mezcla).
+fn sorteo(texto: &str, mezcla: u32) -> f64 {
+    let mut h: u32 = 2166136261;
+    for b in texto.bytes() {
+        h ^= u32::from(b);
+        h = h.wrapping_mul(16777619);
+    }
+    h ^= h >> 15;
+    h = h.wrapping_mul(mezcla);
+    h ^= h >> 13;
+    f64::from(h) / 4294967296.0
+}
+
+/// `litWindowIds(map, seed)`: en cada casa alumbrada, las ventanas más cercanas al bombillo.
+fn ventanas_alumbradas(e: &Estructuras, semilla: i32) -> HashSet<String> {
+    let mut casas: Vec<(usize, [f64; 3], f64)> = e
+        .destructible_houses
+        .iter()
+        .filter_map(|h| {
+            let luz = sorteo(&format!("{semilla}|luz|{}", h.id), 2246822507);
+            h.tree.map(|t| (h.id, t, luz))
+        })
+        .collect();
+    let cuantas = js::ceil(casas.len() as f64 * LIT_SHARE) as usize;
+    casas.sort_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)));
+    let mut out = HashSet::new();
+    for (id, tree, _) in casas.into_iter().take(cuantas) {
+        let mut cerca: Vec<(&str, f64)> = e
+            .windows
+            .iter()
+            .filter(|w| w.house == id)
+            .map(|w| (w.id.as_str(), js::hypot(&[w.x - tree[0], w.z - tree[2]])))
+            .collect();
+        cerca.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(b.0)));
+        out.extend(cerca.iter().take(LIT_WINDOWS).map(|(w, _)| w.to_string()));
+    }
+    out
+}
 
 /// `KICK_REACH_M`: hasta dónde llega la patada de quien corre contra una puerta.
 const KICK_REACH_M: f64 = 0.8;
@@ -46,6 +92,47 @@ impl Sala {
         };
         self.puertas = self.plano.puertas.iter().map(nueva).collect();
         self.vidrios_rotos = vec![false; self.plano.vidrios.len()];
+    }
+
+    /// `applyHouseOpenings()`: cómo empiezan las puertas y contraventanas de las casas. De día, parte de ellas abiertas
+    /// (las mismas para todos: salen de la semilla del mapa); de noche, todo cerrado menos las contraventanas de las
+    /// ventanas alumbradas.
+    pub(crate) fn abrir_las_casas(&mut self) {
+        let Some(campo) = self.campo.as_mut() else {
+            return;
+        };
+        let MapaJugable::Valle(valle) = &mut campo.mapa else {
+            return;
+        };
+        let semilla = js::to_int32(valle.ctx.seed);
+        let de_dia = !self.de_noche;
+        let alumbradas = if de_dia {
+            HashSet::new()
+        } else {
+            ventanas_alumbradas(&valle.estructuras, semilla)
+        };
+        let mut chocan = Vec::new();
+        for (estado, d) in self.puertas.iter_mut().zip(&valle.estructuras.doors) {
+            if estado.destruida {
+                continue;
+            }
+            let llave = d
+                .shutter
+                .as_ref()
+                .map_or(d.id.as_str(), |s| s.window.as_str());
+            let azar = sorteo(&format!("{semilla}|{llave}"), 2246822519);
+            estado.abierta = if de_dia {
+                azar < if d.shutter.is_some() { 0.5 } else { 0.4 }
+            } else {
+                d.shutter
+                    .as_ref()
+                    .is_some_and(|s| alumbradas.contains(&s.window))
+            };
+            chocan.push((d.collider, !estado.abierta));
+        }
+        for (collider, activo) in chocan {
+            campo.mapa.colisiones().colisionador_mut(collider).enabled = activo;
+        }
     }
 
     /// `handleInteractDoor(socketId, doorId)`
@@ -226,5 +313,27 @@ impl Sala {
             "z": d.z,
         });
         self.emitir("door_state_changed", datos);
+    }
+}
+
+#[cfg(test)]
+mod pruebas_de_las_casas {
+    use super::*;
+
+    /// Las ventanas alumbradas de noche son las que da `litWindowIds` en JavaScript (las dibuja el cliente).
+    #[test]
+    fn las_ventanas_alumbradas_son_las_del_cliente() {
+        let mapa = cocora_map::mapa::Mapa::generar(12345.0);
+        let mut ids: Vec<String> = ventanas_alumbradas(&mapa.estructuras, 12345)
+            .into_iter()
+            .collect();
+        ids.sort();
+        assert_eq!(
+            ids,
+            [
+                "win_19", "win_22", "win_25", "win_26", "win_28", "win_30", "win_47", "win_49",
+                "win_75", "win_76"
+            ]
+        );
     }
 }

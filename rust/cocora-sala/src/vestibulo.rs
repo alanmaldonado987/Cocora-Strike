@@ -609,6 +609,7 @@ impl Sala {
         self.vehiculos.clear();
         self.siguiente_vehiculo = 1;
         self.reponer_puertas();
+        self.abrir_las_casas();
         self.preparar_malecon();
         self.espera_mapa = Some(EsperaMapa {
             esperando: IndexSet::new(),

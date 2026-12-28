@@ -276,8 +276,16 @@ export const inputMethods = {
     if (dx || dy) this.lastMouseLookAt = performance.now(); // la cámara del vehículo deja de alinearse
     const deltaYaw = -dx * sens;
     const deltaPitch = -dy * sens * ((invertY ?? prefs.invertY) ? -1 : 1);
-    this.yaw += deltaYaw;
-    // Si el jugador compensa el retroceso bajando el ratón, absorber primero el remanente del resorte
+    // Si el jugador compensa el retroceso (de lado o bajando el ratón), absorber primero el remanente del resorte: así la
+    // mira no se pasa al soltar el gatillo
+    const recoilYaw = this.recoilState.targetYaw || 0;
+    if (deltaYaw * recoilYaw < 0) {
+      const absorbedYaw = Math.sign(recoilYaw) * Math.min(Math.abs(recoilYaw), Math.abs(deltaYaw));
+      this.recoilState.targetYaw = recoilYaw - absorbedYaw;
+      this.yaw += deltaYaw + absorbedYaw;
+    } else {
+      this.yaw += deltaYaw;
+    }
     if (deltaPitch < 0 && this.recoilState.targetPitch > 0) {
       const absorbed = Math.min(this.recoilState.targetPitch, -deltaPitch);
       this.recoilState.targetPitch -= absorbed;

@@ -26,6 +26,7 @@ import {
   EXPLOSIVES
 } from '/shared/mapData.js';
 import { getSettings } from '../core/settings.js';
+import { isMobileMode } from '../core/mobile.js';
 import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS, primaryInSlot } from '/shared/weaponGroups.js';
 import { createJavelinLock, findLockCandidate, stepJavelinLock } from '/shared/javelinLock.js';
 import {
@@ -56,6 +57,8 @@ const ROCKET_SCOPE_WEAPON = 'rocket_launcher';
 const ROCKET_SCOPE_SIGHT = 'x2_5';
 /** M2 emplazada por el alza: parte del retroceso de la vista que queda (el trípode se lleva el resto). */
 const MOUNT_RECOIL = 0.35;
+/** Con controles táctiles, parte del retroceso que llega a la vista en las armas que lo acumulan (`sustain`): el pulgar corrige peor que el ratón. */
+const TOUCH_RECOIL = 0.6;
 
 const _fireCamDir = new THREE.Vector3();
 const _fireAimDir = new THREE.Vector3();
@@ -767,11 +770,12 @@ export const weaponMethods = {
       this.recoilState.targetYaw = Math.max(-0.10, Math.min(0.10, this.recoilState.targetYaw + yawJitter));
     }
 
-    if (mounted) {
-      this.recoilState.targetPitch = recoilPitch0 + (this.recoilState.targetPitch - recoilPitch0) * MOUNT_RECOIL;
-      this.recoilState.targetYaw = recoilYaw0 + (this.recoilState.targetYaw - recoilYaw0) * MOUNT_RECOIL;
-      this.m2MountShake = 1;
+    const recoilShare = (mounted ? MOUNT_RECOIL : 1) * (wSpec.recoilPattern?.sustain && isMobileMode() ? TOUCH_RECOIL : 1);
+    if (recoilShare !== 1) {
+      this.recoilState.targetPitch = recoilPitch0 + (this.recoilState.targetPitch - recoilPitch0) * recoilShare;
+      this.recoilState.targetYaw = recoilYaw0 + (this.recoilState.targetYaw - recoilYaw0) * recoilShare;
     }
+    if (mounted) this.m2MountShake = 1;
 
     const suppressed = this.isSuppressorActive();
     // Cuerpo a cuerpo: el golpe que toca de la cadena (shared/melee.js; el servidor lleva la suya y manda en el daño)

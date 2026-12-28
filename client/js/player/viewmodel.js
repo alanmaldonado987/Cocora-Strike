@@ -1543,7 +1543,9 @@ export class FirstPersonWeaponRig {
         : weaponId === 'revolver'
         ? 0.068
         : weaponId === 'smg'
-        ? 0.032
+        ? 0.024
+        : weaponId === 'rifle'
+        ? 0.064
         : weaponId === 'assault_rifle'
         ? 0.042
         : 0.05;

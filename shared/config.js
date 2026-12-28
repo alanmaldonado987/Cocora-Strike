@@ -635,13 +635,15 @@ export const BALLISTICS_CONFIG = {
 //   recovery        multiplicador de la velocidad de retorno al centro (1 = WEAPON_FEEL_CONFIG.recoilReturnOmega)
 //   maxPitch        tope acumulado de la patada vertical
 //   adsMult / crouchMult  reducción al apuntar / agachado
+//   sustain         la ráfaga acumula: durante `sec` segundos tras cada tiro (algo más que la cadencia) solo vuelve al
+//                   centro esa parte de lo normal, apuntando (ads) o de cadera (hip); sin él, vuelve entera entre tiros
 export const RECOIL_PATTERNS = {
   pistol: { vertical: 0.0205, horizontalBias: 0.05, horizontalRandom: 0.3, firstShotMult: 1.0, climb: 0.02, climbCap: 5, recovery: 1.35, maxPitch: 0.14, adsMult: 0.7, crouchMult: 0.82 },
   revolver: { vertical: 0.046, horizontalBias: 0.12, horizontalRandom: 0.25, firstShotMult: 1.0, climb: 0, climbCap: 1, recovery: 0.95, maxPitch: 0.16, adsMult: 0.72, crouchMult: 0.85 },
   shotgun: { vertical: 0.052, horizontalBias: 0, horizontalRandom: 0.2, firstShotMult: 1.0, climb: 0, climbCap: 1, recovery: 0.85, maxPitch: 0.16, adsMult: 0.75, crouchMult: 0.85 },
-  smg: { vertical: 0.0074, horizontalBias: 0, horizontalRandom: 1.1, firstShotMult: 1.0, climb: 0.025, climbCap: 10, recovery: 1.2, maxPitch: 0.1, adsMult: 0.62, crouchMult: 0.78 },
-  assault_rifle: { vertical: 0.0112, horizontalBias: 0.12, horizontalRandom: 0.4, firstShotMult: 1.2, climb: 0.05, climbCap: 10, recovery: 1.0, maxPitch: 0.16, adsMult: 0.6, crouchMult: 0.8 },
-  rifle: { vertical: 0.0175, horizontalBias: 0.5, horizontalRandom: 0.35, firstShotMult: 1.3, climb: 0.07, climbCap: 10, recovery: 0.9, maxPitch: 0.2, adsMult: 0.65, crouchMult: 0.82 },
+  smg: { vertical: 0.0056, horizontalBias: 0, horizontalRandom: 1.0, firstShotMult: 1.0, climb: 0.01, climbCap: 10, recovery: 1.2, maxPitch: 0.1, adsMult: 0.62, crouchMult: 0.78, sustain: { sec: 0.11, ads: 0.08, hip: 0.35 } },
+  assault_rifle: { vertical: 0.0095, horizontalBias: 0.08, horizontalRandom: 0.35, firstShotMult: 1.2, climb: 0.015, climbCap: 10, recovery: 1.0, maxPitch: 0.16, adsMult: 0.6, crouchMult: 0.8, sustain: { sec: 0.14, ads: 0.08, hip: 0.35 } },
+  rifle: { vertical: 0.0145, horizontalBias: 0.25, horizontalRandom: 0.35, firstShotMult: 1.45, climb: 0.02, climbCap: 10, recovery: 0.9, maxPitch: 0.2, adsMult: 0.65, crouchMult: 0.82, sustain: { sec: 0.21, ads: 0.08, hip: 0.35 } },
   sniper: { vertical: 0.075, horizontalBias: 0.05, horizontalRandom: 0.1, firstShotMult: 1.0, climb: 0, climbCap: 1, recovery: 0.7, maxPitch: 0.2, adsMult: 0.55, crouchMult: 0.8, proneMult: 0.38 },
   // proneMult: cuerpo a tierra (shared/recoil.js; sin él, 0,52); la M60 y los francotiradores con el bípode apoyado
   lmg_m60: { vertical: 0.0135, horizontalBias: 0.25, horizontalRandom: 0.5, firstShotMult: 1.1, climb: 0.1, climbCap: 14, recovery: 0.6, maxPitch: 0.24, adsMult: 0.7, crouchMult: 0.85, proneMult: 0.38 },

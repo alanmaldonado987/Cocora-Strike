@@ -59,6 +59,7 @@ import { createFrameGovernor, gpuLeversFor, gpuLevelCount } from './core/frameGo
 import { createFramePacer, createCappedClock } from './core/framePacer.js';
 import { SceneUpscaler, readScaleOverride } from './core/upscaler.js';
 import { applyNearPlane, nearPlaneFor } from './core/nearPlane.js';
+import { pickRenderViewer } from './core/renderViewer.js';
 import { createPostFx, postFxConfig } from './core/postFx.js';
 import { cineLut } from './core/cineLook.js';
 import { syncRealMaterials } from './world/realMaterials.js';
@@ -145,7 +146,8 @@ import { createDecals } from './world/decals.js';
 import { createRemoteFootprints } from './world/remoteFootprints.js';
 import { createGunFx } from './world/gunFx.js';
 import { installBrowserShortcutGuard } from './core/browserShortcuts.js';
-import { preloadSoldierModel, setSoldierGroundSampler, ensureSoldierCharacter, isSoldierCharacterReady, releaseSoldierCharacter } from './player/soldierAvatar.js';
+import { preloadSoldierModel, setSoldierGroundSampler, setSoldierLedgeFinder, ensureSoldierCharacter, isSoldierCharacterReady, releaseSoldierCharacter } from './player/soldierAvatar.js';
+import { findVaultLedge } from '/shared/physics/vault.js';
 import { createAvatarWarmGroup, addWarmAvatar, avatarWarmSpecs, runWhenIdle } from './player/avatarWarmUp.js';
 import { createAvatarWarmWorker } from './player/avatarWarmPlan.js';
 import { nextFrame } from './core/slicedWork.js';
@@ -355,6 +357,8 @@ let lobbyNextMap = { seed: initialMapCfg.seed, mapId: initialMapCfg.mapId };
 bootMark('mundo');
 // Pies de los soldados sobre el suelo real (escaleras, puentes, laderas); lee siempre el mapa vigente
 setSoldierGroundSampler((x, z, refY) => currentMap?.getGroundHeightAt?.(x, z, refY) ?? NaN);
+// Borde del obstáculo que salta o trepa un soldado: ahí van sus manos (tpVault.js)
+setSoldierLedgeFinder((x, y, z, yaw) => findVaultLedge(currentMap, x, y, z, yaw));
 
 const localPlayer = new LocalPlayerController(scene, camera, renderer.domElement, audio);
 // Arma en mano en calidad baja: sin mapa de entorno (lo más caro de su shader en gráfica integrada)
@@ -462,7 +466,7 @@ function updateFerrisGestures(clock) {
     const pose = getFerrisCabinPose(ferris, r.cabinIndex, clock);
     const at = { ...ferrisLocalToWorld(ferris, pose, 0.1, 0.62), y: pose.riderY + 1.05 };
     if (id === net.selfId) playGesture('door', gestureAt(at, 0));
-    else remoteGesture(id, 'door');
+    else remoteGesture(id, 'door', at);
     audio.playDoorToggle?.(true, Math.hypot(at.x - localPlayer.x, at.z - localPlayer.z), at);
   }
 }
@@ -1331,6 +1335,9 @@ const showcase = createShowcase({ scene, getMap: () => (testFieldMatch ? current
 /** Al entrar o salir del campo de pruebas: vitrinas puestas o quitadas, entorno como en el juego. */
 function syncTestFieldScene() {
   testEnvironment.reset();
+  // reset() deja el cielo y las luces como al abrir el juego (de día) y borra la intensidad base: sin esto, una partida
+  // de noche empezaba con el sol y el cielo del día
+  world.applyTimeOfDay(world.timeOfDay || 'day');
   showcase.rebuild();
   if (!testFieldMatch) testFieldPanel?.close();
 }
@@ -2000,7 +2007,10 @@ const net = new NetworkManager(scene, {
   onDoorStateChanged(data) {
     world.applyDoorState(data, true);
     // Otro jugador la movió (el servidor dice quién): su mano en la puerta y el golpe o el pestillo
-    remoteGesture(data.playerId, 'door');
+    // (la manija donde está ahora la hoja, antes de girar: ahí va su mano)
+    const doorView = world.doorVisuals?.get(data.doorId);
+    const opener = net.remotePlayers.get(data.playerId)?.avatar?.root.position;
+    remoteGesture(data.playerId, 'door', doorView && opener ? doorGrip(doorView.data, doorView.curAngle, opener.x, opener.z, gestureTarget) : null);
     invalidateHudSensors(hudSensorState);
     const dist = Math.hypot((data.x || 0) - localPlayer.x, (data.z || 0) - localPlayer.z);
     if (data.destroyed) {
@@ -2078,9 +2088,10 @@ const net = new NetworkManager(scene, {
   },
 
   onLootPicked(data) {
+    const pickedItem = world.lootItemsData.get(data.lootId);
     world.removeLootItem(data.lootId);
     // Otro jugador lo cogió con E (no al pasar por encima): su mano izquierda se estira hacia el objeto (tpInteract.js)
-    if (data.manual) remoteGesture(data.playerId, 'loot');
+    if (data.manual) remoteGesture(data.playerId, 'loot', pickedItem ? gestureAt(pickedItem, 0.08) : null);
     invalidateHudSensors(hudSensorState);
     if (data.playerId === net.selfId) {
       applyLootedInventory(data);
@@ -2097,7 +2108,10 @@ const net = new NetworkManager(scene, {
     if (data.playerId && data.playerId !== net.selfId) {
       const last = lastCrateBy.get(data.playerId);
       const now = performance.now();
-      if (!last || last.lootId !== data.lootId || now - last.t > CRATE_GESTURE_AGAIN_MS) remoteGesture(data.playerId, 'crate');
+      if (!last || last.lootId !== data.lootId || now - last.t > CRATE_GESTURE_AGAIN_MS) {
+        const crate = world.lootItemsData.get(data.lootId);
+        remoteGesture(data.playerId, 'crate', crate ? gestureAt(crate, 0.45) : null);
+      }
       lastCrateBy.set(data.playerId, { lootId: data.lootId, t: now });
     }
     const item = world.lootItemsData.get(data.lootId);
@@ -2151,7 +2165,7 @@ const net = new NetworkManager(scene, {
   onGiftOpened(data) {
     const item = world.lootItemsData.get(data.lootId);
     world.openGiftVisual(data.lootId);
-    remoteGesture(data.playerId, 'gift');
+    remoteGesture(data.playerId, 'gift', item ? gestureAt(item, 0.25) : null);
     invalidateHudSensors(hudSensorState);
     if (item) {
       const d = Math.hypot(item.x - camera.position.x, item.y - camera.position.y, item.z - camera.position.z);
@@ -3550,6 +3564,7 @@ localPlayer.onSuppressorChange = (on, picked) => {
 localPlayer.onSpawnHealParticles = (x, y, z) => world.spawnHealParticles(x, y, z);
 localPlayer.onSlideChange = (active) => net.sendSlideState(active);
 localPlayer.onSpawnSlideDust = (x, y, z, yaw) => world.spawnSlideDust(x, y, z, yaw);
+localPlayer.onSpawnAirJumpPuff = (x, y, z) => world.spawnAirJumpPuff(x, y, z);
 localPlayer.onSpawnWaterRipples = (x, z, moving, intensity) => world.spawnWaterRipples(x, z, moving, intensity);
 localPlayer.onFootprint = (x, z, yaw, left) => decals.addFootprint(x, z, yaw, left);
 localPlayer.onBreakWindowRequest = (windowId) => net.requestBreakWindow(windowId);
@@ -3568,13 +3583,14 @@ const CRATE_GESTURE_AGAIN_MS = 4000;
 /**
  * Gesto de otro jugador cuando el servidor dice quién fue (puerta, recoger con E, regalo, caja militar, enderezar): su
  * mano en tercera persona (tpInteract.js) y el sonido del gesto si está cerca. El propio ya lo hizo al pulsar E.
+ * `target`: lo que toca (punto del mundo), si se sabe: su mano va ahí.
  */
-function remoteGesture(playerId, kind) {
+function remoteGesture(playerId, kind, target = null) {
   if (!playerId || playerId === net.selfId) return;
   const entry = net.remotePlayers.get(playerId);
   const avatar = entry?.avatar;
   if (!avatar || !entry.alive) return;
-  avatar.playInteract?.(kind);
+  avatar.playInteract?.(kind, target);
   const p = avatar.root.position;
   const d = camera.position.distanceTo(p);
   if (kind === 'flip') {
@@ -4407,6 +4423,8 @@ function atmosphereViewer() {
   return _atmosphereViewer;
 }
 
+const _renderViewer = { x: 0, y: 0, z: 0 };
+
 /** Plano cercano de la cámara según la altura y la vista (core/nearPlane.js): desde lo alto nada parpadea a lo lejos. */
 function updateNearPlane() {
   const p = camera.position;
@@ -4557,7 +4575,12 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
   }
 
   updateNearPlane();
-  world.updateRenderBudget(localPlayer, camera, dt);
+  // (desde el jugador que se mira, no desde el propio parado en otro sitio: core/renderViewer.js)
+  world.updateRenderBudget(
+    pickRenderViewer(localPlayer, localPlayer.spectatedTarget?.()?.position, camera.position, killcam.active || droneControl.viewOnDrone(), _renderViewer),
+    camera,
+    dt
+  );
   // Mapa de sombras a ritmo del preset (ver QUALITY_PRESETS.shadowEvery)
   if (renderer.shadowMap.enabled && shadowEvery > 1) {
     shadowFrame = (shadowFrame + 1) % shadowEvery;

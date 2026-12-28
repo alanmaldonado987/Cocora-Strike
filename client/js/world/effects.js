@@ -240,6 +240,34 @@ export const effectMethods = {
     }
   },
 
+  /**
+   * Soplo del segundo salto: un aro claro que se abre bajo los pies y sube un poco detrás del jugador.
+   * Va en el aire, así que no usa el polvo del suelo (spawnSlideDust), que ahí no se distingue.
+   */
+  spawnAirJumpPuff(x, y, z) {
+    const n = 10;
+    const turn = Math.random() * Math.PI * 2;
+    for (let i = 0; i < n; i++) {
+      const ang = turn + (i / n) * Math.PI * 2;
+      const out = 2.2 + Math.random() * 0.6;
+      this._acquireParticle(
+        x + Math.cos(ang) * 0.18,
+        y + 0.05,
+        z + Math.sin(ang) * 0.18,
+        Math.cos(ang) * out,
+        // Sube detrás del jugador (que sale a 9,4 m/s): si se queda donde nació, a la décima de segundo ya está un
+        // metro por debajo de los pies y fuera de la pantalla en tercera persona
+        4.2 + Math.random() * 0.8,
+        Math.sin(ang) * out,
+        this.poolMats.waterFoam,
+        0.45,
+        7,
+        0.9,
+        1.3
+      );
+    }
+  },
+
   spawnWaterRipples(x, z, isMoving = false, intensity = 1.0) {
     const count = isMoving ? 3 : 2;
     const surfY = (this.mapData?.waterLevel ?? WATER_LEVEL) + 0.05;

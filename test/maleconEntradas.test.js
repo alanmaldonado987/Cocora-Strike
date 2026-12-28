@@ -27,7 +27,8 @@ function walk(from, to, jump = false) {
     const dz = b.z - s.z;
     const d = Math.hypot(dx, dz);
     if (d < 0.4) break;
-    const buttons = jump && i % 30 === 0 ? PLAYER_INPUT_BUTTONS.JUMP : 0;
+    // (salta solo desde el suelo: pulsar en el aire es el segundo salto, que sí pasa por encima de estas paredes)
+    const buttons = jump && s.onGround && i % 30 === 0 ? PLAYER_INPUT_BUTTONS.JUMP : 0;
     stepPlayer(s, { moveX: dx / d, moveZ: dz / d, yaw: Math.atan2(dx, dz), pitch: 0, buttons }, SIM_DT, map);
   }
   return corridor(s);

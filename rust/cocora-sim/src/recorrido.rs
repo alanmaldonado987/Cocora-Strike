@@ -29,7 +29,7 @@ pub const ARMAS_RECORRIDO: [&str; 10] = [
     "sin_arma",
 ];
 /// `PROB`: probabilidad de mantener cada botón en una intención, en este orden.
-const PROB: [(u32, f64); 8] = [
+const PROB: [(u32, f64); 9] = [
     (bt::JUMP, 0.12),
     (bt::SPRINT, 0.45),
     (bt::CROUCH, 0.12),
@@ -38,6 +38,7 @@ const PROB: [(u32, f64); 8] = [
     (bt::PARACHUTE, 0.05),
     (bt::PRONE, 0.06),
     (bt::COVER, 0.25),
+    (bt::FIRE_HOLD, 0.15),
 ];
 const PASOS_X: [f64; 5] = [-1.0, -0.5, 0.0, 0.5, 1.0];
 pub const CORRIDAS: usize = 40;

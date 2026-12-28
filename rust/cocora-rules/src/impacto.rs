@@ -244,6 +244,38 @@ pub struct GolpeCuerpo {
     pub zona: Zona,
 }
 
+/// Mirando hacia arriba el cuerpo se echa atrás más que hacia delante al mirar abajo.
+const LEAN_UP: f64 = 0.44;
+/// Metros que baja la cabeza mirando abajo a 1 rad, y el alto de la cabeza sobre la cintura al que se refieren.
+const LOOK_DOWN_DROP: f64 = 0.14;
+const HEAD_OVER_WAIST: f64 = 0.6;
+/// Agachado la cadera va más abajo.
+const CROUCH_WAIST_Y: f64 = 0.75;
+
+/// `hitboxWaistY(pose)`
+fn cintura_de(postura: &str) -> f64 {
+    if postura.starts_with("crouch") {
+        CROUCH_WAIST_Y
+    } else {
+        WAIST_Y
+    }
+}
+
+/// `hitboxLook(pitch, pose)`: `(lean, drop)`, metros hacia delante y hacia abajo por metro sobre la cintura.
+fn mirada(pitch: f64, postura: &str) -> (f64, f64) {
+    if o(pitch, 0.0) == 0.0 || !se_inclina(postura) {
+        return (0.0, 0.0);
+    }
+    let p = js::max(-1.0, js::min(1.0, pitch));
+    let inclina = -p * if p > 0.0 { LEAN_UP } else { LEAN };
+    let baja = if p < 0.0 {
+        (LOOK_DOWN_DROP * js::pow(-p, 1.5)) / HEAD_OVER_WAIST
+    } else {
+        0.0
+    };
+    (inclina, baja)
+}
+
 /// `rayHitsBody(o, d, body, maxDist, inflate)`: `de_mas` ensancha cada cápsula (el machete es un tajo, no un punto).
 pub fn rayo_a_cuerpo(
     org: V3,
@@ -274,24 +306,20 @@ pub fn rayo_a_cuerpo(
     let (s, c) = (js::sin(yaw), js::cos(yaw));
     let lo = [r[0] * c - r[2] * s, r[1], r[0] * s + r[2] * c];
     let ld = [d[0] * c - d[2] * s, d[1], d[0] * s + d[2] * c];
-    let inclina = if o(cuerpo.pitch, 0.0) != 0.0 && se_inclina(cuerpo.postura) {
-        -js::max(-1.0, js::min(1.0, cuerpo.pitch)) * LEAN
+    let (inclina, baja) = mirada(cuerpo.pitch, cuerpo.postura);
+    let cintura = if inclina != 0.0 || baja != 0.0 {
+        cintura_de(cuerpo.postura)
     } else {
-        0.0
-    };
-    let corre = |y: f64| {
-        if inclina != 0.0 && y > WAIST_Y {
-            (y - WAIST_Y) * inclina
-        } else {
-            0.0
-        }
+        WAIST_Y
     };
     let mut primero: Option<GolpeCuerpo> = None;
     // Lo primero que no es un brazo: el arma en la mano no hace de escudo
     let mut tronco: Option<GolpeCuerpo> = None;
     for &(zona, k) in capsulas(cuerpo.postura) {
-        let a = [k[0], k[1], k[2] + corre(k[1])];
-        let b = [k[3], k[4], k[5] + corre(k[4])];
+        let ha = if k[1] > cintura { k[1] - cintura } else { 0.0 };
+        let hb = if k[4] > cintura { k[4] - cintura } else { 0.0 };
+        let a = [k[0], k[1] - ha * baja, k[2] + ha * inclina];
+        let b = [k[3], k[4] - hb * baja, k[5] + hb * inclina];
         let t = rayo_capsula(lo, ld, a, b, k[6] + de_mas);
         if t < 0.0 || t > max {
             continue;

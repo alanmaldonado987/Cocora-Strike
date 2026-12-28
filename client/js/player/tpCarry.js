@@ -236,7 +236,8 @@ export const CARRY_DRAW_DIP = Object.freeze({ down: 0.95, y: -0.16, z: -0.06 });
  * - 'stowed': arma guardada (nadando, en el aire con paracaídas o en caída libre, conduciendo, saltando un obstáculo):
  *   no se dibuja en la mano.
  * - 'clip': manda el clip (muerto, golpe o lanzamiento en curso, arma emplazada, curándose, mando del dron, bailando).
- * @param {{ cls: string, state?: string, moveMode?: string, speed?: number, ads?: boolean, firing?: boolean,
+ * `justFired`: disparó hace menos de MOVEMENT_CONFIG.sprintFireHoldSec (mientras dura no se esprinta).
+ * @param {{ cls: string, state?: string, moveMode?: string, speed?: number, ads?: boolean, firing?: boolean, justFired?: boolean,
  *   reloading?: boolean, sliding?: boolean, oneShot?: boolean, deployed?: boolean, dead?: boolean, seated?: boolean,
  *   driving?: boolean, swimming?: boolean, airborne?: boolean, busy?: boolean, crouching?: boolean, coverLow?: boolean }} s
  * @returns {string}
@@ -261,7 +262,8 @@ export function selectCarryPose(s) {
   // Saltando un obstáculo las manos van al borde (el clip de Meshy o tpVault.js): el arma, a la espalda
   if (m === 'vault' || m === 'vault_climb' || m === 'vault_hood' || m === 'vault_window') return 'stowed';
   if (m === 'jump' || m === 'fall') return 'jump';
-  if (m === 'sprint' && speed > 3.2 && !s.ads) return 'sprint';
+  // Recién disparado no hay postura de esprint: el arma sube aunque el cuerpo aún no haya frenado al trote
+  if (m === 'sprint' && speed > 3.2 && !s.ads && !s.justFired) return 'sprint';
   if (s.reloading) return 'reload';
   if (s.ads || s.firing) return 'aim';
   return m === 'crouch_walk' || m === 'crouch_idle' || s.crouching ? 'crouch' : 'ready';

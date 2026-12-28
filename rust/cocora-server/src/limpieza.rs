@@ -466,7 +466,7 @@ fn limpiar_paso(s: &Value) -> Option<Value> {
         "moveZ": acotado(&s["moveZ"], -1.5, 1.5),
         "yaw": coordenada(&s["yaw"]).unwrap_or(0.0),
         "pitch": acotado(&s["pitch"], -1.45, 1.45),
-        "buttons": js::to_uint32(numero(&s["buttons"]).unwrap_or(0.0)) & 0xff,
+        "buttons": js::to_uint32(numero(&s["buttons"]).unwrap_or(0.0)) & 0x1ff,
     }))
 }
 
@@ -781,6 +781,14 @@ mod tests {
             }
             _ => a == b,
         }
+    }
+
+    /// FIRE_HOLD (bit 8, `PLAYER_INPUT_BUTTONS`) pasa; lo que no es un botón se recorta. Node ya no puede responder
+    /// este caso (se borró antes de existir el botón): la máscara de `server/validation.js` era `0x1ff`.
+    #[test]
+    fn el_paso_deja_pasar_fire_hold_y_recorta_lo_demas() {
+        let paso = json!({ "seq": 1, "moveX": 0, "moveZ": 1, "yaw": 0, "pitch": 0, "buttons": 2 | 256 | 4096 });
+        assert_eq!(limpiar_paso(&paso).unwrap()["buttons"], json!(2 | 256));
     }
 
     #[test]

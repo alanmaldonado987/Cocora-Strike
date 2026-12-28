@@ -28,6 +28,7 @@ use cocora_sim::config_datos::{
     deploy_config, move_mode, player_state, PLAYER_CROUCH_EYE_HEIGHT, PLAYER_EYE_HEIGHT,
     PLAYER_PRONE_EYE_HEIGHT, PLAYER_SLIDE_EYE_HEIGHT, SEATED_EYE_HEIGHT,
 };
+use cocora_sim::config_datos::{movement_config, SIM_DT};
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
@@ -89,6 +90,33 @@ impl Dano {
             zona: None,
         }
     }
+}
+
+/// Lo que puede separarse el origen del disparo de donde la sala tiene a un jugador quieto (m).
+const ORIGEN_BASE: f64 = 2.1;
+/// Tiempo (s) de pasos que el cliente ya dio y aún no llegaron cuando sale el disparo.
+const ORIGEN_RED_S: f64 = 0.12;
+const ORIGEN_MAX: f64 = 8.0;
+
+/// `shotOriginSlack(shooter, vehicleSpeed)`: el cliente va por delante del servidor (los pasos en cola y los que no ha
+/// mandado), y corriendo eso son metros. Con un margen fijo la bala salía en paralelo desde la posición vieja.
+fn holgura_origen(p: &Jugador, rapidez_vehiculo: f64) -> f64 {
+    if p.es_bot {
+        return ORIGEN_BASE;
+    }
+    let en_cola = p.pasos.cola.len() as f64 * SIM_DT;
+    // Los pasos en cola pueden ser de arrancar a correr
+    let arrancando = if en_cola > 0.0 {
+        movement_config::SPRINT_SPEED
+    } else {
+        0.0
+    };
+    let c = &p.cuerpo;
+    let rapidez = js::max(
+        js::max(js::hypot(&[c.vx, c.vy, c.vz]), arrancando),
+        js::abs(rapidez_vehiculo),
+    );
+    js::min(ORIGEN_MAX, ORIGEN_BASE + rapidez * (en_cola + ORIGEN_RED_S))
 }
 
 /// `damageSourceXZ(src)`
@@ -693,7 +721,11 @@ impl Sala {
         ]);
         let campo = self.campo.as_ref().expect("sin mapa");
         let rayos = campo.vista();
-        if lejos <= 2.1 && hay_vision(&rayos, ojos, origen, 0.04) {
+        let rapidez_vehiculo = self.vehiculo_de(i).map_or(0.0, |v| {
+            let c = &self.vehiculos[v].cuerpo;
+            js::hypot(&[c.vx, c.vy, c.vz])
+        });
+        if lejos <= holgura_origen(p, rapidez_vehiculo) && hay_vision(&rayos, ojos, origen, 0.04) {
             origen
         } else {
             ojos
@@ -819,5 +851,22 @@ impl Jugador {
             d[2] = fz * h;
         }
         d
+    }
+}
+
+#[cfg(test)]
+mod pruebas_del_origen {
+    use super::*;
+
+    #[test]
+    fn el_margen_del_origen_crece_con_los_pasos_en_cola_y_la_rapidez() {
+        let mut p = Jugador::nuevo("a", "A", false);
+        assert!((holgura_origen(&p, 0.0) - ORIGEN_BASE).abs() < 1e-9);
+        p.cuerpo.vx = movement_config::SPRINT_SPEED;
+        assert!(holgura_origen(&p, 0.0) > ORIGEN_BASE);
+        p.cuerpo.vx = 500.0;
+        assert_eq!(holgura_origen(&p, 0.0), ORIGEN_MAX);
+        let bot = Jugador::nuevo("b", "B", true);
+        assert_eq!(holgura_origen(&bot, 30.0), ORIGEN_BASE);
     }
 }

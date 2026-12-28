@@ -31,6 +31,7 @@ const READ_ONLY_STATE = Object.freeze(['downed', 'shield']);
  * - deployTimer, slideCooldownTimer (0): `(… || 0)` al empezar el paso, que los escribe siempre; antes, cover.js solo
  *   mira `deployTimer > 0`.
  * - coyoteTimer, jumpBufferTimer (0): `> 0` o `(… || 0)`; los `<= 0` van después de escribirlos en el mismo paso.
+ * - airJumpUsed (false): solo `!state.airJumpUsed`, y el paso lo escribe al tocar el suelo o el agua.
  * - prevJumpHeld, prevCrouchHeld, prevSlideHeld, prevProneHeld, prevCoverHeld (false): solo `!state.prev…`.
  * - coverMode, coverSide, coverPeek (0): `> 0`, `=== LOW/WALL/OVER/SIDE`, `& 3`, `|| 0` o si es verdadero.
  * - coverNx, coverNz, coverTop (0): con `|| 0` o `|| 1`; sin eso, solo en cobertura, tras escribirlos con coverMode.
@@ -44,6 +45,7 @@ export const ABSENT_AS_DEFAULT = Object.freeze([
   'slideCooldownTimer',
   'coyoteTimer',
   'jumpBufferTimer',
+  'airJumpUsed',
   'prevJumpHeld',
   'prevCrouchHeld',
   'prevSlideHeld',

@@ -27,6 +27,100 @@ Dos escuadras en el Pueblo atómico o en el Carguero, cada una con su bandera en
 - **Visto en el juego.** El panel de la sala, la partida en los dos mapas, las banderas con sus marcas y a los bots robándolas y perdiéndolas. No se vio una captura completa hecha por una persona ni la pantalla final.
 - **Pendiente.** La bandera no sale en el minimapa. No tiene sonidos propios (usa el de victoria y el de selección). Quien la lleva no tiene ninguna desventaja. No tiene pantalla de carga propia.
 
+## Disparar corriendo da donde apuntas, y la zona del Valle más lenta (28 de diciembre de 2026)
+
+Traído de la rama (`8c8de040`).
+
+- `rust/cocora-sala/src/combate.rs`: el margen que se acepta al origen del disparo crece con los pasos en cola y la rapidez (antes 2,1 m fijos: corriendo, la bala salía en paralelo desde la posición vieja). Con su prueba.
+- `STORM_PHASES`: 6 minutos desde que todos aterrizan hasta que se cierra (antes 3 min 17 s).
+- Se rehicieron las 85 partidas congeladas; con los valores de antes salían iguales.
+
+## Las zonas de impacto siguen a la cabeza al mirar arriba y abajo (28 de diciembre de 2026)
+
+Traído de la rama (`ff9088da`). La cabeza dibujada y su zona pasan de 17 cm de desfase a 4 de pie: mirando abajo las zonas de encima de la cintura bajan, mirando arriba se echan atrás más, y agachado la cintura va a 0,75 m.
+
+- `shared/hitbox.js` (`hitboxLook`, `hitboxWaistY`) y su puerto en `rust/cocora-rules/src/impacto.rs`.
+- Se regeneraron los vectores de impacto y se rehicieron 10 partidas congeladas; con los valores anteriores las 85 salían iguales.
+- Prueba: `miraZonas`.
+
+## Luces de noche: farolas, faros, postes y estrella (28 de diciembre de 2026)
+
+Traído de la rama `feat/texturas-casas-ventanas-puertas-paracaidas` (parte de `8c8de040`), sin las casas con la luz prendida, que van con el bloque de las casas.
+
+- `client/js/world/lampGlow.js`: resplandor en la cabeza de cada farola del Cocora, solo de noche.
+- Faros de los vehículos hechos por código (`setVehicleNightLights`), estrella del árbol y bombillos de los postes del Pueblo atómico, para que el brillo los tome.
+- Entrar o salir del campo de pruebas vuelve a aplicar la hora: antes una partida de noche empezaba con el sol de día.
+- Prueba: `lampGlow`.
+
+## La mano va a lo que se toca con la tecla E (27 de diciembre de 2026)
+
+Segundo paso de la cinemática inversa. En tercera persona la mano izquierda iba a un punto fijo delante del cuerpo; el punto real (la manija, el objeto) solo lo usaba la primera persona.
+
+- **El punto real llega al avatar.** `playInteract(kind, target)` (`soldierAvatar.js`) y `play(k, target)` (`tpInteract.js`) reciben un punto del mundo. El jugador propio le pasa el mismo que a la primera persona (`viewmodel.js`); para los demás, `remoteGesture` de `main.js` lo saca del aviso del servidor: la manija con `doorGrip` (donde está la hoja antes de girar), el objeto recogido, el regalo y la tapa de la caja.
+- **Cómo llega la mano.** Si el punto queda delante y a menos de 1,7 m del hombro, el tronco se inclina lo que le falte al brazo (hasta 0,35 rad en puertas y 0,6 en objetos, regalos y cajas), el hombro se adelanta y la mano va al punto; si aun así no llega, el brazo queda estirado hacia él. Detrás o lejos, la mano va a su punto de siempre. En la puerta se suma al clip de abrir (no a la patada).
+- **La columna de este esqueleto va Spine02 → Spine01 → Spine de abajo arriba.** Inclinar `Spine` casi no mueve el hombro; hay que inclinar desde `Spine02`.
+- **Medido con el avatar en Node** (distancia mínima de la mano al punto): manija a 0,55 m del cuerpo, de 21 cm a 4; a 0,80 m, de 42 a 27; a 1,10 m, de 71 a 55. Tapa de caja a 0,60 m, de 59 a 38; regalo, de 76 a 56; objeto en el suelo, de 89 a 69.
+- **Lo que no se logra.** La mano solo toca la manija estando casi pegado a la puerta; a un metro se queda a medio camino. Lo del suelo no se alcanza de pie: haría falta doblar las rodillas y bajar el cuerpo, que este gesto no hace.
+- **Solo dibujo.** La inclinación del tronco (hasta 21 cm en la cabeza, durante 0,6 a 0,8 s) no la conoce el servidor: las zonas de impacto siguen donde estaban.
+- Pruebas: `manoToca` (nueva). Pasan `tpInteract`, `viewmodelInteract`, `fpInteract` e `interactTimeline`. **Sin ver en pantalla:** solo medido.
+
+## Manos en el borde al saltar (27 de diciembre de 2026)
+
+Primer paso de usar más cinemática inversa en las animaciones. Al saltar con los clips de Meshy las manos seguían al clip, hecho para un muro de 1,4 m, sin mirar dónde estaba el borde.
+
+- **El borde de verdad** (`findVaultLedge` en `shared/physics/vault.js`): el mismo obstáculo que elige el salto, sin exigir sitio para caer. La elección se sacó a `nearestVaultable`, que usan los dos. No ve los vehículos: el capó lo sigue animando su clip.
+- **Las manos** (`applyLedgeHands` en `client/js/player/tpVault.js`): cada mano va al punto del borde más cercano a su hombro, con el peso que ya tenía cada salto (`handL`, `handR`). Si el brazo no llega, adelanta el hombro (`protractToReach`) y va estirado hacia el borde con menos peso; pasado 1,45 largos de brazo, se suelta y manda el clip. El avatar busca el borde una vez por salto, desde donde estaba el cuerpo justo antes (`setSoldierLedgeFinder`, lo conecta `main.js`).
+- **Medido con el avatar de verdad en Node**, alto de la mano izquierda sobre el alféizar durante el salto: en una ventana de 1,01 m pasaba hasta 19 cm por encima y ahora hasta 11 (el objetivo es 5, la palma); en una de 1,19 m se metía 16 cm en el muro en la mitad del salto y ahora queda de 1 a 5 cm por encima (los primeros pasos, con el peso aún subiendo, sigue 14 cm por debajo).
+- **Lo que no cambia.** Obstáculos de menos de ~0,75 m: el hombro pasa a más de 0,8 m y la mano no llega; sigue al clip, 45 a 85 cm por encima. Trepar (`VAULT_CLIMB`, rejas y ventanas altas): la simulación sube el cuerpo enseguida y el hombro queda de 0,5 a 1,1 m sobre el borde con un brazo de 0,46 m; las manos siguen a la pose de antes. Arreglar eso pide cambiar la trayectoria del cuerpo, no las manos.
+- Pruebas: `manosBorde` (nueva; carga los 20 cuerpos, tarda). Pasan `vaultObstacles`, `parkourClips`, `soldierClips` y `puertasDiaNoche`. **Sin ver en pantalla:** solo medido.
+- Siguiente en el orden acordado: mano en la puerta o el cofre al abrir, y luego mirar hacia donde se apunta (ese mueve cabeza y tronco: hay que cuidar las zonas de impacto del servidor).
+
+## El espectador no veía lo mismo que el jugador (28 de diciembre de 2026)
+
+Reporte del usuario: por el puente, un jugador veía piedras y él, que lo espectaba, no.
+
+- **Causa.** Lo que se dibuja por cercanía (cantos rodados, espuma y pasto alto a 110 m; coberturas a 320 m; pasto y flores; detalle de los árboles; centro del mapa de sombras) se decidía con la posición del jugador local (`world.updateRenderBudget(localPlayer, …)` en `main.js`). Quien mira a otro tiene su jugador parado en otro sitio: el cuerpo donde murió o, si entró con la partida en curso, el punto fijo (40, 52, 0). A 52 m de altura, además, el pasto ni se generaba.
+- **Arreglo** (`client/js/core/renderViewer.js`, `pickRenderViewer`): mirando a otro, el punto es el jugador que se sigue; en cámara libre, repetición de la muerte y vista del dron, la cámara; vivo, el propio jugador, como antes.
+- **Comprobado con dos clientes** en el Cocora: el segundo entró con la partida en curso y siguió al primero, a 152 m de su propio punto. Los 7 bloques de piedras encendidos quedaron todos a menos de 97 m del espectado y a más de 111 m del punto del espectador, y había pasto. Prueba: `espectadorVeIgual`.
+- **No es esto:** el mapa de los dos es el mismo (misma semilla, comprobada al entrar). Lo que sí puede seguir distinto entre dos jugadores es lo que depende de la calidad de cada equipo (con poca calidad el pasto y las piedras pequeñas se dibujan menos lejos).
+
+## Viento de los árboles: el tronco quieto y las hojas moviéndose (27 de diciembre de 2026)
+
+Reporte del usuario: en el Cocora los árboles se movían enteros, con toda la estructura. El viento desplazaba cada vértice en proporción a su altura (`createWindFoliageMaterial`), así que el árbol se inclinaba como un bloque, tronco incluido: medio metro en la punta de un árbol de 16 m.
+
+- **Pesos por vértice** (`client/js/world/treeSway.js`, atributo `aSway` que hornea `unityNature.js` en el modelo y en su versión lejana): cuánto tiembla como hoja (0 a 1) y cuánto se dobla con la racha (metros de «altura», con el cuadrado de la altura desde donde el tronco cede: la base no se mueve).
+- **Qué es hoja en cada especie.** Los modelos traen una sola malla y una sola textura, así que no hay piezas separadas. Árbol de selva y de niebla: las tarjetas que usan la mitad de abajo del atlas (v > 0,5), la misma regla de `treeCrown.js`. Palmas y plátano: la copa empieza a una altura fija y lo que se aleja del eje es hoja. Guadua: hojas a todo lo alto.
+- **Cuánto cede el tronco** (`TREE_SWAY`): árbol de selva y de niebla, nada hasta el 40-45 % de la altura y arriba un 22 % del vaivén de antes; palma de cera, cimbrea desde el pie (50 %); palma de selva, desde el 10 % (50 %); guadua, entera desde el pie (85 %); plátano, desde el 15 % (45 %).
+- **Sombreador** (variante `-sway` de `createWindFoliageMaterial` en `materials.js`, `uLeafAmp`): las hojas tiemblan cada una con su fase, hasta 11 cm en los árboles altos y 7 en el plátano. Es un programa nuevo; se crea con los prototipos, antes del precalentado. Arbustos, cafetos, pasto y helechos siguen con el viento de siempre (en una mata baja inclinarse desde el pie es lo correcto).
+- **Visto en una partida** (práctica, Cocora, calidad alta): dos fotogramas con el viento en momentos distintos y su diferencia. En el árbol de selva el tronco no cambia y las hojas sí; en la palma de cera el tronco cede a lo largo y el penacho se mueve; la guadua se dobla entera. Sin errores de sombreador. No se vio en movimiento continuo (el navegador de prueba va a pocos FPS).
+- **Sin tocar.** Los árboles del Malecón, los frutales y los procedurales de respaldo usan otro material. La sombra de los árboles no sigue al viento (ya era así).
+- Pruebas: `vientoArboles` (nueva; carga los modelos de verdad). Pasan `copasLejanas`, `fruitTrees` y `gpuWarmUp`.
+
+## Segundo salto en el aire, con impulso (27 de diciembre de 2026)
+
+Pedido del usuario: que el segundo salto sea un impulso más fuerte y más alto que el normal, con su animación. No existía un segundo salto en el aire (solo el salto encadenado al aterrizar); el usuario confirmó que quería el del aire.
+
+- **Física** (`shared/physics/playerController.js`, `MOVEMENT_CONFIG.airJumpVelocity`): Espacio otra vez en el aire pone la velocidad vertical en 9,4 m/s (el salto normal, 7,6). Sube 2,0 m desde donde se pulsa frente a 1,3 m del normal; entre los dos, unos 3,3 m sobre el suelo, por debajo de los 4,5 m desde los que la caída quita vida. Además empuja 1,6 m/s hacia donde va la palanca, sin pasar de la velocidad de esprint.
+- **Una vez por vuelo** (`airJumpUsed`, en `PREDICTION_CARRY_FIELDS`): se recupera al tocar el suelo o el agua. No sale en plancha, cuerpo a tierra ni saltando un obstáculo.
+- **No pisa lo que ya había.** El paracaídas a mano (caída de 6 m con 5 m libres) se decide antes. Cayendo a menos de 0,45 m del suelo el pulso no lo gasta: ese es el salto encadenado, que sigue igual.
+- **Gesto en tercera persona** (`client/js/player/airBoost.js`): el cuerpo se recoge (rodillas al pecho, tronco adelante) y enseguida patea hacia abajo y se arquea, medio segundo, encima de la pose de salto. No viaja por la red: cada avatar lo arranca al ver subir de golpe su velocidad vertical en el aire (contra lo más bajo de los últimos 0,15 s, porque la de los demás llega suavizada). La patada deshace las rodillas dobladas de la pose de salto (`KICK`): medido en Práctica, el pie pasa de 18 cm bajo la cadera (recogido) a unos 70 cm (estirado; de pie son unos 80).
+- **Para quien salta:** el sonido de salto fuerte y un aro claro que se abre bajo los pies (`spawnAirJumpPuff` en `world/effects.js`, pedido desde `controller.js`). No es el polvo de la barrida: en el aire no se distinguía. Las partículas suben detrás del jugador; quietas quedaban fuera de la pantalla a la décima de segundo.
+- **Medido con el avatar en Node:** a los 0,1 s del segundo salto la cadera queda más de 18 cm más cerca de los pies que en una caída normal; a los 0,3 s las piernas ya están estiradas.
+- **Lo que no tiene.** Los bots no lo usan. Los demás no oyen el sonido ni ven el polvo, solo el gesto. En primera persona no hay gesto propio de manos ni de cámara: se nota por la subida. La zona de impacto en el aire es la de siempre (`air`): durante el cuarto de segundo de piernas recogidas no las sigue.
+- **Cambia el juego:** con 3,3 m se llega a techos bajos, muros y ventanas altas que antes pedían trepar. **Hay que reiniciar el servidor.**
+- Pruebas: `dobleSalto` (física) e `impulsoSalto` (gesto).
+- **Servidor de Rust** (28 de diciembre): `air_jump_used` y `air_jumped` en `cocora-sim`, la regla en `jugador.rs` y el puente (`puente.rs`, `wasmSim.js`). Los vectores del movimiento se regeneraron con Node.
+
+## Disparar corriendo en el servidor de Rust (28 de diciembre de 2026)
+
+Tras disparar un arma de fuego no se esprinta durante 0,4 s: el arma sube y se sigue al trote. El cliente lo marca en cada paso con el botón `FIRE_HOLD` (bit 8), así que la predicción y el servidor simulan lo mismo.
+
+- `shared/`: botón, `sprintFireHoldSec` y el corte del esprint en `stepPlayer`. Cliente: `controller.js`, `weapons.js`, `tpCarry.js` y `soldierAvatar.js`.
+- Rust: el mismo corte en `cocora-sim/src/jugador.rs` y la máscara de botones de `cocora-server/src/limpieza.rs`, de `0xff` a `0x1ff`, con su prueba.
+- El recorrido de prueba del movimiento (`tools/rust/recorridoSim.mjs` y `recorrido.rs`) ahora también mantiene `FIRE_HOLD`.
+- Prueba: `dispararCorriendo`.
+
+**Ojo, por decidir:** el segundo salto pasa por encima de paredes y rejas que cerraban el paso (cabaña y cancha del Malecón, pabellón de cristal) y sube a contenedores sin trepar. Las pruebas `maleconEntradas` y `contenedores` comprueban ahora el salto desde el suelo, no el segundo.
 ## Personaje nuevo: Juan (28 de diciembre de 2026)
 
 Archivos: `client/assets/models/characters/character_juan.glb`, `characterModels.js`, `shared/loadout.js`, `fpArmsOutfit.js`, pruebas `handRig`, `skinStretch` e `itemClip`.

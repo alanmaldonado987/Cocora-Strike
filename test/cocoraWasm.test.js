@@ -215,8 +215,8 @@ test('cocora-wasm: SimCliente deja la salida del paso en la memoria del WASM, si
   const nums = [];
   const poner = (t, n = 0) => { tipos.push(t); nums.push(n); };
   const texto = (s) => { poner(T_TEXTO, textos.length); textos.push(s); };
-  const bools = new Set(['onGround', 'isCrouching', 'isProne', 'isDiving', 'isSliding', 'isSwimming', 'isVaulting', 'isHealing', 'prevJumpHeld', 'prevCrouchHeld', 'prevSlideHeld', 'prevProneHeld', 'prevCoverHeld',
-    'jumped', 'landed', 'fromParachute', 'wasUnprotectedSkydive', 'landedInDeepWater', 'enteredWater', 'exitedWater', 'vaultStarted', 'slideStarted', 'slideEnded', 'slideEndedToCrouch', 'parachuteOpened', 'parachuteClosed', 'cancelHeal', 'vehicle.drowned', 'vehicle.flippedNow']);
+  const bools = new Set(['onGround', 'isCrouching', 'isProne', 'isDiving', 'isSliding', 'isSwimming', 'isVaulting', 'isHealing', 'airJumpUsed', 'prevJumpHeld', 'prevCrouchHeld', 'prevSlideHeld', 'prevProneHeld', 'prevCoverHeld',
+    'jumped', 'airJumped', 'landed', 'fromParachute', 'wasUnprotectedSkydive', 'landedInDeepWater', 'enteredWater', 'exitedWater', 'vaultStarted', 'slideStarted', 'slideEnded', 'slideEndedToCrouch', 'parachuteOpened', 'parachuteClosed', 'cancelHeal', 'vehicle.drowned', 'vehicle.flippedNow']);
   const texts = { state: 'ground', moveMode: 'idle', vaultMode: 'idle', equipped: 'fists' };
   const ausentes = new Set(['prevParachuteHeld', 'parachuteToggleCooldown', 'swimClimbT', 'downed', 'shield', 'diveStarted', 'diveLanded', 'climbedOutOfWater']);
   for (const grupo of ['estado', 'entrada', 'eventos']) {

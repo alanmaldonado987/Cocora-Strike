@@ -13,6 +13,30 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Segundo salto en el aire, con impulso (27 de diciembre de 2026)
+
+Pedido del usuario: que el segundo salto sea un impulso más fuerte y más alto que el normal, con su animación. No existía un segundo salto en el aire (solo el salto encadenado al aterrizar); el usuario confirmó que quería el del aire.
+
+- **Física** (`shared/physics/playerController.js`, `MOVEMENT_CONFIG.airJumpVelocity`): Espacio otra vez en el aire pone la velocidad vertical en 9,4 m/s (el salto normal, 7,6). Sube 2,0 m desde donde se pulsa frente a 1,3 m del normal; entre los dos, unos 3,3 m sobre el suelo, por debajo de los 4,5 m desde los que la caída quita vida. Además empuja 1,6 m/s hacia donde va la palanca, sin pasar de la velocidad de esprint.
+- **Una vez por vuelo** (`airJumpUsed`, en `PREDICTION_CARRY_FIELDS`): se recupera al tocar el suelo o el agua. No sale en plancha, cuerpo a tierra ni saltando un obstáculo.
+- **No pisa lo que ya había.** El paracaídas a mano (caída de 6 m con 5 m libres) se decide antes. Cayendo a menos de 0,45 m del suelo el pulso no lo gasta: ese es el salto encadenado, que sigue igual.
+- **Gesto en tercera persona** (`client/js/player/airBoost.js`): el cuerpo se recoge (rodillas al pecho, tronco adelante) y enseguida patea hacia abajo y se arquea, medio segundo, encima de la pose de salto. No viaja por la red: cada avatar lo arranca al ver subir de golpe su velocidad vertical en el aire (contra lo más bajo de los últimos 0,15 s, porque la de los demás llega suavizada). La patada deshace las rodillas dobladas de la pose de salto (`KICK`): medido en Práctica, el pie pasa de 18 cm bajo la cadera (recogido) a unos 70 cm (estirado; de pie son unos 80).
+- **Para quien salta:** el sonido de salto fuerte y un aro claro que se abre bajo los pies (`spawnAirJumpPuff` en `world/effects.js`, pedido desde `controller.js`). No es el polvo de la barrida: en el aire no se distinguía. Las partículas suben detrás del jugador; quietas quedaban fuera de la pantalla a la décima de segundo.
+- **Medido con el avatar en Node:** a los 0,1 s del segundo salto la cadera queda más de 18 cm más cerca de los pies que en una caída normal; a los 0,3 s las piernas ya están estiradas.
+- **Lo que no tiene.** Los bots no lo usan. Los demás no oyen el sonido ni ven el polvo, solo el gesto. En primera persona no hay gesto propio de manos ni de cámara: se nota por la subida. La zona de impacto en el aire es la de siempre (`air`): durante el cuarto de segundo de piernas recogidas no las sigue.
+- **Cambia el juego:** con 3,3 m se llega a techos bajos, muros y ventanas altas que antes pedían trepar. **Hay que reiniciar el servidor.**
+- Pruebas: `dobleSalto` (física) e `impulsoSalto` (gesto).
+- **Servidor de Rust** (28 de diciembre): `air_jump_used` y `air_jumped` en `cocora-sim`, la regla en `jugador.rs` y el puente (`puente.rs`, `wasmSim.js`). Los vectores del movimiento se regeneraron con Node.
+
+## Disparar corriendo en el servidor de Rust (28 de diciembre de 2026)
+
+Tras disparar un arma de fuego no se esprinta durante 0,4 s: el arma sube y se sigue al trote. El cliente lo marca en cada paso con el botón `FIRE_HOLD` (bit 8), así que la predicción y el servidor simulan lo mismo.
+
+- `shared/`: botón, `sprintFireHoldSec` y el corte del esprint en `stepPlayer`. Cliente: `controller.js`, `weapons.js`, `tpCarry.js` y `soldierAvatar.js`.
+- Rust: el mismo corte en `cocora-sim/src/jugador.rs` y la máscara de botones de `cocora-server/src/limpieza.rs`, de `0xff` a `0x1ff`, con su prueba.
+- El recorrido de prueba del movimiento (`tools/rust/recorridoSim.mjs` y `recorrido.rs`) ahora también mantiene `FIRE_HOLD`.
+- Prueba: `dispararCorriendo`.
+
 ## Manos a puños en primera persona (25 de diciembre de 2026)
 
 Archivos: `viewmodel.js`, `fpGripPoses.js`, `handGrip.js`, `hud.js`. Se probó también una música sintetizada para los bailes y se quitó a pedido: los bailes siguen sin sonido.

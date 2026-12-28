@@ -22,6 +22,7 @@ import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole, protractToReach } fr
 import { createTpSwim } from './tpSwim.js';
 import { createCoverPoseState, stepCoverPose, applyCoverPose, setCoverFromPacked, setCoverFromState } from './coverPose.js';
 import { createVaultPoseState, stepVaultPose, vaultBodyDrop, applyVaultBody, applyVaultHands } from './tpVault.js';
+import { createAirBoostState, stepAirBoost, applyAirBoost } from './airBoost.js';
 import { applyDownedPose } from './downedPose.js';
 import { reviveYawFor, reviveLeanAfterLook } from './reviveTarget.js';
 import { reviveShiftGoal, stepReviveShiftToward } from '../../../shared/revive.js';
@@ -200,7 +201,7 @@ const _gripT = new THREE.Vector3();
 const _stockT = new THREE.Vector3();
 const _stockV = new THREE.Vector3();
 const _sway = { x: 0, y: 0, pitch: 0, yaw: 0 };
-const _carryIn = { cls: 'rifle', state: '', moveMode: '', speed: 0, ads: false, firing: false, reloading: false, sliding: false, oneShot: false, deployed: false, dead: false, seated: false, driving: false, swimming: false, airborne: false, busy: false, crouching: false, coverLow: false };
+const _carryIn = { cls: 'rifle', state: '', moveMode: '', speed: 0, ads: false, firing: false, justFired: false, reloading: false, sliding: false, oneShot: false, deployed: false, dead: false, seated: false, driving: false, swimming: false, airborne: false, busy: false, crouching: false, coverLow: false };
 /** Con la animación a saltos (lejos, animLod.js) sin balanceo ni retraso del arma: no se notan y ahorran trabajo. */
 const CARRY_DETAIL_MAX_STRIDE = 2;
 /** Puertas: corriendo a más de esto (m/s) se abren de un empujón; peso del gesto frente a la marcha y lo que dura el empujón. */
@@ -1231,6 +1232,8 @@ export function createSoldierAvatar(
     cover: createCoverPoseState(),
     // Salto de obstáculos (tpVault.js): baranda, reja trepada o capó de un carro
     vault: createVaultPoseState(),
+    // Gesto del segundo salto (airBoost.js): arranca solo al ver subir de golpe la velocidad vertical en el aire
+    airBoost: createAirBoostState(),
     // Salto con clip de Meshy: cuál, cuánto lleva (s de clip; -1 sin salto) y la altura de los pies al empezar
     vaultClip: null,
     vaultClipT: -1,
@@ -1418,6 +1421,7 @@ export function createSoldierAvatar(
     ci.speed = st.horizSpeed;
     ci.ads = st.ads;
     ci.firing = st.fireHold > 0;
+    ci.justFired = st.fireHold > CARRY_FIRE_HOLD_S - MOVEMENT_CONFIG.sprintFireHoldSec;
     ci.reloading = st.reloadP >= 0;
     ci.sliding = st.choice.clip === SOLDIER_CLIPS.slide;
     ci.oneShot = Boolean(st.oneShot);
@@ -1567,6 +1571,8 @@ export function createSoldierAvatar(
     _upVec.set(0, 1, 0).applyQuaternion(root.getWorldQuaternion(_qb));
     applyCoverPose(bones, rotateBoneWorld, st.cover, coverByClip ? COVER_CLIP_LEAN : 1);
     applyVaultBody(bones, rotateBoneWorld, _vaultAxes, st.vault);
+    // Segundo salto: recogerse y patear hacia abajo, encima de la pose de salto
+    applyAirBoost(bones, rotateBoneWorld, _vaultAxes, st.airBoost);
 
     // 1) Sentado en el banco de la bodega: cadera sobre la lona, espalda al respaldo, botas en el piso
     applySeatedPose(seatRig, st.sitBlend, st.seatGeom || st.passengerGeom || TROOP_SEAT);
@@ -3115,6 +3121,7 @@ export function createSoldierAvatar(
       // baja con las rodillas (applyLandingDip) y, tras una caída fuerte casi quieto, el clip de amortiguar
       const inAir = state === PLAYER_STATE.GROUND && (moveMode === MOVE_MODE.FALL || moveMode === MOVE_MODE.JUMP);
       const vyNow = st.hasAirControl ? st.airVy : st.velVert;
+      stepAirBoost(st.airBoost, dt, vyNow, inAir);
       if (inAir) {
         st.airT += dt;
         st.airVyLast = vyNow;

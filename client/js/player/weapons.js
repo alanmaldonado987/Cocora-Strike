@@ -23,6 +23,7 @@ import {
   MOVE_MODE,
   DEPLOY_CONFIG,
   CAMERA_FEEL_CONFIG,
+  MOVEMENT_CONFIG,
   EXPLOSIVES
 } from '/shared/mapData.js';
 import { getSettings } from '../core/settings.js';
@@ -851,6 +852,8 @@ export const weaponMethods = {
     slot.sup = suppressed;
     slot.alt = this.fireAltShot === true;
     slot.ads = Boolean(this.aimingZoom); // la escopeta cierra su patrón apuntando (lo reparte el servidor)
+    // Arma de fuego: un momento sin esprintar, para que el arma suba y se dispare al trote (controller.js)
+    if (this.equipped !== 'fists' && !wSpec.throwable) this.sprintFireUntil = performance.now() + MOVEMENT_CONFIG.sprintFireHoldSec * 1000;
     this.onShootRequest?.(slot);
     this.emitLocalLaunch?.(slot, wSpec); // primera persona: el proyectil sale de la mano o del cohete (grenadeThrow.js)
     slot.target = undefined;

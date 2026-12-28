@@ -335,6 +335,8 @@ export class LocalPlayerController {
 
     this.onJumpRequest = null;
     this.onShootRequest = null;
+    /** Hasta cuándo (performance.now) no se esprinta por haber disparado (MOVEMENT_CONFIG.sprintFireHoldSec; weapons.js). */
+    this.sprintFireUntil = 0;
     this.onReloadRequest = null;
     this.onSwitchWeaponRequest = null;
     this.onHealRequest = null;
@@ -343,6 +345,7 @@ export class LocalPlayerController {
     this.onSpawnHealParticles = null;
     this.onSlideChange = null;
     this.onSpawnSlideDust = null;
+    this.onSpawnAirJumpPuff = null;
     this.onCameraModeChanged = null;
     this.onInteractRequest = null;
     this.onBreakWindowRequest = null;
@@ -563,7 +566,8 @@ export class LocalPlayerController {
       Boolean(this.keys['ShiftLeft'] || this.keys['ShiftRight']) &&
       !this.aimingZoom &&
       !this.reloading &&
-      !this.isSliding;
+      !this.isSliding &&
+      performance.now() >= this.sprintFireUntil; // disparando se trota con el arma arriba
 
     if (sprinting && this.isProne) sprinting = false; // la simulación decide si se levanta (playerController.js)
     if (sprinting && this.isCrouching) {
@@ -668,6 +672,7 @@ export class LocalPlayerController {
           if (this.keys['KeyZ']) buttons |= PLAYER_INPUT_BUTTONS.PRONE;
           if (this.keys['ControlLeft'] || this.keys['ControlRight']) buttons |= PLAYER_INPUT_BUTTONS.SLIDE | PLAYER_INPUT_BUTTONS.CROUCH;
           if (this.aimingZoom) buttons |= PLAYER_INPUT_BUTTONS.ADS;
+          if (performance.now() < this.sprintFireUntil) buttons |= PLAYER_INPUT_BUTTONS.FIRE_HOLD;
 
           // Valores redondeados al crear el paso: el cliente predice con exactamente lo que recibe el servidor
           // y el JSON de subida no arrastra 17 decimales por campo (presupuesto de red)
@@ -719,6 +724,12 @@ export class LocalPlayerController {
           }
           if (ev.jumped) {
             this.audio.playJump?.(sprinting);
+          }
+          // Segundo salto, en el aire: el golpe de aire bajo los pies y el sonido del impulso (el gesto del cuerpo lo
+          // arranca el avatar solo, airBoost.js)
+          if (ev.airJumped) {
+            this.audio.playJump?.(true);
+            this.onSpawnAirJumpPuff?.(this.x, this.y, this.z);
           }
           if (ev.parachuteOpened) {
             this.audio.playParachuteOpen();

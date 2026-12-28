@@ -3385,6 +3385,7 @@ localPlayer.onSuppressorChange = (on, picked) => {
 localPlayer.onSpawnHealParticles = (x, y, z) => world.spawnHealParticles(x, y, z);
 localPlayer.onSlideChange = (active) => net.sendSlideState(active);
 localPlayer.onSpawnSlideDust = (x, y, z, yaw) => world.spawnSlideDust(x, y, z, yaw);
+localPlayer.onSpawnAirJumpPuff = (x, y, z) => world.spawnAirJumpPuff(x, y, z);
 localPlayer.onSpawnWaterRipples = (x, z, moving, intensity) => world.spawnWaterRipples(x, z, moving, intensity);
 localPlayer.onFootprint = (x, z, yaw, left) => decals.addFootprint(x, z, yaw, left);
 localPlayer.onBreakWindowRequest = (windowId) => net.requestBreakWindow(windowId);

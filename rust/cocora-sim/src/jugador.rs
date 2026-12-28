@@ -824,8 +824,7 @@ fn paso_nucleo(
         }
         // Segundo salto: Espacio otra vez en el aire da un impulso más fuerte que el salto normal, una vez por vuelo.
         // No en plancha ni a ras del suelo cayendo (ahí el pulso es el salto encadenado: lo guarda jump_buffer_timer)
-        let near_landing =
-            e.vy < 0.0 && e.current_ground_clearance < mc::AIR_JUMP_MIN_CLEARANCE;
+        let near_landing = e.vy < 0.0 && e.current_ground_clearance < mc::AIR_JUMP_MIN_CLEARANCE;
         if jump_just_pressed && !e.air_jump_used && !e.is_diving && !e.is_prone && !near_landing {
             e.air_jump_used = true;
             e.vy = mc::AIR_JUMP_VELOCITY;

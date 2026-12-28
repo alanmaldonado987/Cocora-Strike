@@ -1,5 +1,13 @@
 [
   {
+    "id": 12,
+    "fecha": "2026-12-28",
+    "titulo": "Segundo salto en el aire",
+    "cambios": [
+      "Segundo salto: pulsa salto otra vez en el aire y sales impulsado más alto que con el salto normal (unos 2 metros más). Una vez por salto; se recupera al tocar el suelo. El cuerpo se recoge y patea hacia abajo al tomar el impulso, y bajo los pies se abre un aro claro."
+    ]
+  },
+  {
     "id": 11,
     "fecha": "2026-12-27",
     "titulo": "Tormenta más clara de lejos",

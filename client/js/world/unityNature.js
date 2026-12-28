@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadCocoraGltf } from './cocoraAssets.js';
 import { applyRealLeaves, setLeafAtlas } from './realLeaves.js';
+import { TREE_SWAY, bakeSwayWeights } from './treeSway.js';
 
 /**
  * Prototipo de foliage.js -> modelo de Unity y cómo ajustarlo: 'height' iguala la altura (árboles, palmas, matas),
@@ -164,7 +165,7 @@ function bakeChunkyLightGradient(geo) {
 }
 
 /**
- * Prototipos de Unity listos para los lotes de foliage.js: key -> { geo, mat, lod }. makeWindMat(map, 'tall'|'low') crea
+ * Prototipos de Unity listos para los lotes de foliage.js: key -> { geo, mat, lod }. makeWindMat(map, 'tall'|'low', hojas) crea
  * el material con viento; las rocas y troncos usan relieve PBR musgoso/rugoso.
  * @param {Record<string, THREE.BufferGeometry>} prototypes prototipos procedurales (para la medida)
  */
@@ -182,7 +183,16 @@ export function buildUnityNaturePrototypes(prototypes, makeWindMat, makeStaticMa
       bakeChunkyLightGradient(geo);
       if (lod) bakeChunkyLightGradient(lod);
     }
-    const mat = spec.wind ? makeWindMat(src.map, spec.wind) : makeStaticMat(src.map, key);
+    // Árboles: el tronco quieto (o cediendo desde la base) y las hojas temblando, por vértice (treeSway.js). El alto de
+    // referencia es el del árbol entero, también en su versión lejana
+    const sway = spec.wind ? TREE_SWAY[key] : null;
+    if (sway) {
+      const height = geo.boundingBox.max.y;
+      for (const g of [geo, lod]) {
+        if (g) g.setAttribute('aSway', new THREE.BufferAttribute(bakeSwayWeights(g.attributes.position, g.attributes.uv, sway, height), 2));
+      }
+    }
+    const mat = spec.wind ? makeWindMat(src.map, spec.wind, Boolean(sway)) : makeStaticMat(src.map, key);
     mat.color.setScalar(spec.tint ?? 1);
     if (spec.warm) mat.color.setRGB(mat.color.r * spec.warm[0], mat.color.g * spec.warm[1], mat.color.b * spec.warm[2]);
     // Hojas recortadas por transparencia (tools/build_jungle_leaves.mjs)

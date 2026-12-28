@@ -219,7 +219,8 @@ export const foliageMethods = {
     if (!this._unityFoliage) {
       this._unityFoliage = buildUnityNaturePrototypes(
         this.prototypes,
-        (map, wind) => createTexturedWindFoliageMaterial(this.windUniform, wind === 'tall' ? 0.032 : 0.065, map, true),
+        // (leaf: los árboles con viento por vértice, treeSway.js: cuánto tiembla una hoja, en metros)
+        (map, wind, leaf = false) => createTexturedWindFoliageMaterial(this.windUniform, wind === 'tall' ? 0.032 : 0.065, map, true, leaf ? (wind === 'tall' ? 0.11 : 0.07) : 0),
         (map, kind) => createTexturedStaticMaterial(map, kind)
       );
       for (const { geo, mat, lod } of Object.values(this._unityFoliage)) {

@@ -60,6 +60,7 @@ import { createFrameGovernor, gpuLeversFor, gpuLevelCount } from './core/frameGo
 import { createFramePacer, createCappedClock } from './core/framePacer.js';
 import { SceneUpscaler, readScaleOverride } from './core/upscaler.js';
 import { applyNearPlane, nearPlaneFor } from './core/nearPlane.js';
+import { pickRenderViewer } from './core/renderViewer.js';
 import { createPostFx, postFxConfig } from './core/postFx.js';
 import { yieldForPaint } from './core/yieldToMain.js';
 import { createFrameLoop, MAX_SIM_FRAME_DT } from './core/loop.js';
@@ -4102,6 +4103,8 @@ function updateNearPlane() {
   if (ground === undefined) return;
   const st = localPlayer.state;
   const third = localPlayer.viewMode === 'third';
+const _renderViewer = { x: 0, y: 0, z: 0 };
+
   let view = third ? 'third' : 'first';
   if (killcam.active || droneControl.viewOnDrone() || !localPlayer.alive) view = 'first';
   else if (st === PLAYER_STATE.PLANE) view = localPlayer.planeViewMode === 'plane_exterior' ? 'open' : 'cabin';
@@ -4242,7 +4245,12 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
   }
 
   updateNearPlane();
-  world.updateRenderBudget(localPlayer, camera, dt);
+  // (desde el jugador que se mira, no desde el propio parado en otro sitio: core/renderViewer.js)
+  world.updateRenderBudget(
+    pickRenderViewer(localPlayer, localPlayer.spectatedTarget?.()?.position, camera.position, killcam.active || droneControl.viewOnDrone(), _renderViewer),
+    camera,
+    dt
+  );
   // Mapa de sombras a ritmo del preset (ver QUALITY_PRESETS.shadowEvery)
   if (renderer.shadowMap.enabled && shadowEvery > 1) {
     shadowFrame = (shadowFrame + 1) % shadowEvery;

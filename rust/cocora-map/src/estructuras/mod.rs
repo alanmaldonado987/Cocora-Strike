@@ -6,6 +6,7 @@ pub mod epoca;
 
 mod accidente;
 pub mod casas;
+pub mod salento;
 mod cuevas;
 mod poblado;
 mod puentes;

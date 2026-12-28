@@ -20,6 +20,7 @@ pub mod formas;
 pub mod huella;
 pub mod malecon;
 pub mod mapa;
+pub mod parcelas;
 pub mod plano;
 pub mod props;
 pub mod rio;

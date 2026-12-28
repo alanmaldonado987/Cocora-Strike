@@ -148,7 +148,7 @@ export const CLAVES_MAPA = Object.freeze([
   'seed', 'mapId', 'heightGrid', 'surfaceGrid', 'surfaceHeights', 'landmarks', 'mountainPeaks', 'trailSegments',
   'riverCrossings', 'buildings', 'eraStructures', 'destructibleHouses', 'ruinedHouses', 'caves', 'bridges', 'ruins',
   'logPiles', 'doors', 'windows', 'interiorItems', 'cocoraMonument', 'helicopterWreck', 'christmasTree', 'blastCrater',
-  'props', 'lootSpawns', 'wildlifeSpawns', 'colliders', 'exclusion'
+  'salentoTown', 'props', 'lootSpawns', 'wildlifeSpawns', 'colliders', 'exclusion'
 ]);
 /** La del campo de pruebas (tools/rust/vectoresPlano.mjs). En el Valle falta, y una clave que falta no deja sección. */
 const CLAVE_PLANO = 'kind';

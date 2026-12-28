@@ -99,6 +99,13 @@ pub enum Meta {
     Puerta { door_id: String },
     /// `{ windowId }`
     Ventana { window_id: String },
+    /// Alféizar saltable: `{ windowId, house }`; un vano sin vidrio solo trae `{ house }`.
+    Alfeizar {
+        window_id: Option<String>,
+        house: f64,
+    },
+    /// Tronco del arbolito de una casa: `{ house }`.
+    Arbolito { house: f64 },
     /// Cualquier otro objeto, tal cual (los de los escenarios: `{ model }`, `{ noNav }`, `{ model, container, part }`…).
     Objeto(Valor),
 }
@@ -124,6 +131,14 @@ impl AHuella for Meta {
                 ("bridge", Valor::Num(*b)),
                 ("section", Valor::Num(*s)),
             ]),
+            Meta::Alfeizar { window_id, house } => {
+                let mut o = Valor::objeto([("house", Valor::Num(*house))]);
+                if let Some(w) = window_id {
+                    o.poner("windowId", Valor::Texto(w.clone()));
+                }
+                o
+            }
+            Meta::Arbolito { house } => Valor::objeto([("house", Valor::Num(*house))]),
             Meta::CasaBase { house } => {
                 Valor::objeto([("house", Valor::Num(*house)), ("base", Valor::Bool(true))])
             }
@@ -525,6 +540,21 @@ impl RejillaExclusion {
             }
         }
         true
+    }
+
+    /// `unregister`: quita una reserva hecha con los mismos valores.
+    pub fn quitar(&mut self, x: f64, z: f64, radio: f64) {
+        let cs = self.cell_size;
+        let lista = if radio > LARGE_RADIUS {
+            Some(&mut self.large)
+        } else {
+            self.buckets.get_mut(&clave(celda(x, cs), celda(z, cs)))
+        };
+        if let Some(l) = lista {
+            if let Some(i) = l.iter().position(|c| c.x == x && c.z == z && c.r == radio) {
+                l.remove(i);
+            }
+        }
     }
 
     /// `register`.

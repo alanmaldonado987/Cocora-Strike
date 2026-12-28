@@ -158,6 +158,13 @@ impl Mapa {
             .collect();
         out.extend([
             ("seed".to_string(), n(self.ctx.seed)),
+            (
+                "salentoTown".to_string(),
+                self.ctx
+                    .salento_town
+                    .as_ref()
+                    .map_or(Valor::Nulo, |p| p.valor()),
+            ),
             ("mapId".to_string(), t("cocora")),
             ("landmarks".to_string(), Valor::Arreglo(landmarks)),
             ("mountainPeaks".to_string(), Valor::Arreglo(peaks)),

@@ -101,8 +101,9 @@ pub(crate) fn senderos() -> [[f64; 4]; 21] {
             finca_palma.z + 12.0,
         ],
         [
-            salento.x + 34.0,
-            salento.z + 8.0,
+            // (arranca al final de la calle del pueblo de Salento)
+            crate::estructuras::salento::rectangulo(salento.x, salento.z).x1,
+            salento.z + crate::estructuras::salento::STREET_Z,
             caserio_este.x - 14.0,
             caserio_este.z,
         ],

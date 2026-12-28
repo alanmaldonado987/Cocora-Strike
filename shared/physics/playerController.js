@@ -94,6 +94,7 @@ function dampScalar(current, target, lambda, dt) {
 export function createStepEvents() {
   return {
     jumped: false,
+    airJumped: false, // segundo salto, en el aire (MOVEMENT_CONFIG.airJumpVelocity)
     landed: false,
     fromParachute: false,
     landingImpactSpeed: 0,
@@ -125,6 +126,7 @@ export function createStepEvents() {
  */
 export function resetStepEvents(ev) {
   ev.jumped = false;
+  ev.airJumped = false;
   ev.landed = false;
   ev.fromParachute = false;
   ev.landingImpactSpeed = 0;
@@ -203,6 +205,7 @@ export function createPlayerKinematicState(overrides = {}) {
     deployTimer: 0,
     coyoteTimer: 0,
     jumpBufferTimer: 0,
+    airJumpUsed: false, // ya gastó el segundo salto de este vuelo
     prevJumpHeld: false,
     prevCrouchHeld: false,
     prevSlideHeld: false,
@@ -943,6 +946,7 @@ function stepPlayerCore(state, input, dt, map, options = {}) {
   // Ventanas de Coyote Time (~100 ms tras dejar borde) y Jump Buffering (~120 ms antes de tocar suelo)
   if (wasOnGround) {
     state.coyoteTimer = MOVEMENT_CONFIG.coyoteTimeSec;
+    state.airJumpUsed = false; // en el suelo se recupera el segundo salto
   } else {
     state.coyoteTimer = Math.max(0, (state.coyoteTimer || 0) - dt);
   }
@@ -954,6 +958,7 @@ function stepPlayerCore(state, input, dt, map, options = {}) {
 
   const swimmingNow = !state.isVaulting && isSwimmingAt(map, state.x, state.y, state.z);
   if (swimmingNow) {
+    state.airJumpUsed = false; // en el agua también se recupera el segundo salto
     if (!state.isSwimming) {
       state.isSwimming = true;
       if (state.isSliding) {
@@ -1230,6 +1235,28 @@ function stepPlayerCore(state, input, dt, map, options = {}) {
       state.airPeakY = state.y;
       ev.parachuteOpened = true;
       return ev;
+    }
+    // Segundo salto: Espacio otra vez en el aire da un impulso más fuerte que el salto normal, una vez por vuelo. No en
+    // plancha ni a ras del suelo cayendo (ahí el pulso es el salto encadenado: lo guarda jumpBufferTimer)
+    const nearLanding = state.vy < 0 && state.currentGroundClearance < MOVEMENT_CONFIG.airJumpMinClearance;
+    if (jumpJustPressed && !state.airJumpUsed && !state.isDiving && !state.isProne && !nearLanding) {
+      state.airJumpUsed = true;
+      state.vy = MOVEMENT_CONFIG.airJumpVelocity;
+      state.jumpBufferTimer = 0;
+      if (state.isHealing) ev.cancelHeal = true;
+      // Empujón hacia donde se lleva la palanca, sin pasar de la velocidad de esprint (ni frenar a quien ya va más rápido)
+      const wish = Math.hypot(wishX, wishZ);
+      if (wish > 0.1) {
+        const before = Math.hypot(state.vx, state.vz);
+        const nvx = state.vx + (wishX / wish) * MOVEMENT_CONFIG.airJumpPush;
+        const nvz = state.vz + (wishZ / wish) * MOVEMENT_CONFIG.airJumpPush;
+        const after = Math.hypot(nvx, nvz);
+        const cap = Math.max(before, MOVEMENT_CONFIG.sprintSpeed);
+        const k = after > cap ? cap / after : 1;
+        state.vx = nvx * k;
+        state.vz = nvz * k;
+      }
+      ev.airJumped = true;
     }
   }
 

@@ -921,6 +921,12 @@ export const MOVEMENT_CONFIG = {
   proneTransitionSec: 0.45,   // tirarse al suelo o levantarse: sin avanzar mientras dura
   jumpVelocity: 7.6,
   gravity: 22.0,
+  // Segundo salto, en el aire (una vez por salto: se recupera al tocar el suelo o el agua). Es un impulso más fuerte que
+  // el salto normal: 9,4 m/s suben 2,0 m desde donde se pulsa (el normal, 7,6 m/s, sube 1,3 m). Entre los dos, hasta unos
+  // 3,3 m sobre el suelo: por debajo de los 4,5 m desde los que la caída quita vida
+  airJumpVelocity: 9.4,
+  airJumpPush: 1.6,           // m/s que suma hacia donde se empuja la palanca (sin pasar de la velocidad de esprint)
+  airJumpMinClearance: 0.45,  // cayendo a menos de esto del suelo no se gasta: ese pulso es el salto encadenado al aterrizar
 
   // Aceleración y fricción progresivas (suelo y aire)
   groundAccel: 76.0,          // m/s²: respuesta ágil alcanzando tope exacto sin tirón instantáneo

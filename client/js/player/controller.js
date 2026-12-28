@@ -338,6 +338,7 @@ export class LocalPlayerController {
     this.onSpawnHealParticles = null;
     this.onSlideChange = null;
     this.onSpawnSlideDust = null;
+    this.onSpawnAirJumpPuff = null;
     this.onCameraModeChanged = null;
     this.onInteractRequest = null;
     this.onBreakWindowRequest = null;
@@ -730,6 +731,12 @@ export class LocalPlayerController {
           }
           if (ev.jumped) {
             this.audio.playJump?.(sprinting);
+          }
+          // Segundo salto, en el aire: el golpe de aire bajo los pies y el sonido del impulso (el gesto del cuerpo lo
+          // arranca el avatar solo, airBoost.js)
+          if (ev.airJumped) {
+            this.audio.playJump?.(true);
+            this.onSpawnAirJumpPuff?.(this.x, this.y, this.z);
           }
           if (ev.parachuteOpened) {
             this.audio.playParachuteOpen();

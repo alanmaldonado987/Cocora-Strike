@@ -17,7 +17,7 @@ import { VEHICLE_CARRY_FIELDS } from './vehicleController.js';
 
 /** Estado interno de la simulación que no viaja en el snapshot y debe arrastrarse entre pasos. */
 export const PREDICTION_CARRY_FIELDS = Object.freeze([
-  'isVaulting', 'coyoteTimer', 'jumpBufferTimer', 'prevJumpHeld', 'prevCrouchHeld', 'prevSlideHeld', 'prevProneHeld',
+  'isVaulting', 'coyoteTimer', 'jumpBufferTimer', 'airJumpUsed', 'prevJumpHeld', 'prevCrouchHeld', 'prevSlideHeld', 'prevProneHeld',
   'slideTimer', 'slideCooldownTimer', 'slideSpeed', 'slideDirX', 'slideDirZ',
   'vaultTimer', 'vaultDuration', 'vaultStartX', 'vaultStartY', 'vaultStartZ', 'vaultEndX', 'vaultEndY',
   'vaultEndZ', 'vaultApexY', 'vaultMode', 'currentDescentSpeed', 'airMomentumX', 'airMomentumZ', 'airPeakY',

@@ -22,6 +22,7 @@ import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole, protractToReach } fr
 import { createTpSwim } from './tpSwim.js';
 import { createCoverPoseState, stepCoverPose, applyCoverPose, setCoverFromPacked, setCoverFromState } from './coverPose.js';
 import { createVaultPoseState, stepVaultPose, vaultBodyDrop, applyVaultBody, applyVaultHands, applyLedgeHands } from './tpVault.js';
+import { createAirBoostState, stepAirBoost, applyAirBoost } from './airBoost.js';
 import { applyDownedPose } from './downedPose.js';
 import { reviveYawFor, reviveLeanAfterLook } from './reviveTarget.js';
 import { reviveShiftGoal, stepReviveShiftToward } from '../../../shared/revive.js';
@@ -1243,6 +1244,8 @@ export function createSoldierAvatar(
     cover: createCoverPoseState(),
     // Salto de obstáculos (tpVault.js): baranda, reja trepada o capó de un carro
     vault: createVaultPoseState(),
+    // Gesto del segundo salto (airBoost.js): arranca solo al ver subir de golpe la velocidad vertical en el aire
+    airBoost: createAirBoostState(),
     // Manos en el borde de verdad (tpVault.js applyLedgeHands): el progreso del salto se cuenta siempre, también con
     // clip; el borde se busca al empezar, desde donde estaba el cuerpo justo antes
     vaultHands: createVaultPoseState(),
@@ -1609,6 +1612,8 @@ export function createSoldierAvatar(
     _upVec.set(0, 1, 0).applyQuaternion(root.getWorldQuaternion(_qb));
     applyCoverPose(bones, rotateBoneWorld, st.cover, coverByClip ? COVER_CLIP_LEAN : 1);
     applyVaultBody(bones, rotateBoneWorld, _vaultAxes, st.vault);
+    // Segundo salto: recogerse y patear hacia abajo, encima de la pose de salto
+    applyAirBoost(bones, rotateBoneWorld, _vaultAxes, st.airBoost);
 
     // 1) Sentado en el banco de la bodega: cadera sobre la lona, espalda al respaldo, botas en el piso
     applySeatedPose(seatRig, st.sitBlend, st.seatGeom || st.passengerGeom || TROOP_SEAT);
@@ -3188,6 +3193,7 @@ export function createSoldierAvatar(
       // baja con las rodillas (applyLandingDip) y, tras una caída fuerte casi quieto, el clip de amortiguar
       const inAir = state === PLAYER_STATE.GROUND && (moveMode === MOVE_MODE.FALL || moveMode === MOVE_MODE.JUMP);
       const vyNow = st.hasAirControl ? st.airVy : st.velVert;
+      stepAirBoost(st.airBoost, dt, vyNow, inAir);
       if (inAir) {
         st.airT += dt;
         st.airVyLast = vyNow;

@@ -25,6 +25,7 @@ import { COFFEE_PLOT_GLSL, coffeePlotAt } from './coffeePlots.js';
 import { trailBranchAt } from './trailBranches.js';
 import { _occSphere, _tmpVecA } from './common.js';
 import { ensureBoundsTree } from './raycastAccel.js';
+import { injectRealRiver, riverDepthAttribute } from './realWater.js';
 
 // ==================== PRESUPUESTO DE RENDER (sin pérdida de calidad) ====================
 // Terreno y vegetación se dividen en bloques para que la cámara y la sombra solar solo
@@ -323,6 +324,7 @@ export const terrainMethods = {
     const riverPositions = [];
     const riverUVs = [];
     const riverColors = [];
+    const riverRapids = [];
     const shallowCol = new THREE.Color('#8ff0e6');
     const midTurquoiseCol = new THREE.Color('#2fc4cf');
     const deepCol = new THREE.Color('#1391a8');
@@ -361,6 +363,7 @@ export const terrainMethods = {
         else waterCol.copy(midTurquoiseCol).lerp(deepCol, (depth - 0.52) / 0.48);
         const foam = Math.min(1, rapidBoost * (0.55 + 0.45 * Math.sin(u * Math.PI * 3 + wz * 0.35)) + Math.max(0, edge - 0.82) * 2.1);
         if (foam > 0.02) waterCol.lerp(rapidFoamCol, foam * 0.82);
+        riverRapids.push(rapidBoost);
         riverColors.push(waterCol.r, waterCol.g, waterCol.b, Math.min(0.96, 0.46 + depth * 0.44 + foam * 0.32));
       }
 
@@ -381,6 +384,7 @@ export const terrainMethods = {
     riverGeo.setAttribute('position', new THREE.Float32BufferAttribute(riverPositions, 3));
     riverGeo.setAttribute('uv', new THREE.Float32BufferAttribute(riverUVs, 2));
     riverGeo.setAttribute('color', new THREE.Float32BufferAttribute(riverColors, 4));
+    riverGeo.setAttribute('aRiver', riverDepthAttribute(riverPositions, riverRapids, (x, z) => map.getTerrainHeightAt(x, z)));
     riverGeo.setIndex(riverIndices);
     riverGeo.computeVertexNormals();
 
@@ -413,6 +417,7 @@ export const terrainMethods = {
     diffuseColor = mix(diffuseColor, vec4(0.93, 0.98, 1.0, 0.97), foam);
   #endif`
       );
+      injectRealRiver(shader, this.windUniform);
     };
     const riverMesh = new THREE.Mesh(riverGeo, riverMat);
     riverMesh.receiveShadow = true;

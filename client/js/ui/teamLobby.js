@@ -31,6 +31,7 @@ import {
   RESURGENCE_MAP_IDS,
   DEFAULT_RESURGENCE_CONFIG
 } from '/shared/resurgenceMode.js';
+import { GUN_GAME_PLAYER_COUNTS, GUN_GAME_DURATIONS, GUN_GAME_MAP_IDS, DEFAULT_GUN_GAME_CONFIG } from '/shared/gunGameMode.js';
 
 const DIFFICULTY_LABEL = { easy: 'Fácil', normal: 'Normal', hard: 'Difícil' };
 
@@ -69,14 +70,25 @@ const RESURGENCE_FIELDS = [
   { key: 'botDifficulty', group: 'bots', label: 'Dificultad de los bots', values: Object.keys(DIFFICULTY_LABEL), text: (v) => DIFFICULTY_LABEL[v], dependsOn: 'fillBots' }
 ];
 
+/** Opciones del modo Carrera de armas (todos contra todos: sin bandos). */
+const GUN_GAME_FIELDS = [
+  { key: 'players', group: 'match', label: 'Jugadores', values: GUN_GAME_PLAYER_COUNTS, text: (v) => `${v} en la partida` },
+  { key: 'durationSec', group: 'match', label: 'Tiempo límite', values: GUN_GAME_DURATIONS, text: fmtTime },
+  { key: 'fillBots', group: 'bots', label: 'Rellenar con bots', bool: true },
+  { key: 'botDifficulty', group: 'bots', label: 'Dificultad de los bots', values: Object.keys(DIFFICULTY_LABEL), text: (v) => DIFFICULTY_LABEL[v], dependsOn: 'fillBots' }
+];
+
 /**
- * @param {{ root: HTMLElement, net: object, audio: object, getSelfId: () => string|null, mode?: 'teams'|'resurgence' }} deps
+ * @param {{ root: HTMLElement, net: object, audio: object, getSelfId: () => string|null, mode?: 'teams'|'resurgence'|'gungame' }} deps
  */
 export function createTeamLobby({ root, net, audio, getSelfId, mode = 'teams' }) {
   const resurgence = mode === 'resurgence';
-  const fieldList = resurgence ? RESURGENCE_FIELDS : FIELDS;
-  const groups = resurgence ? { match: 'Partida', bots: 'Bots' } : GROUPS;
-  const defaults = resurgence ? DEFAULT_RESURGENCE_CONFIG : DEFAULT_TEAM_CONFIG;
+  // Carrera de armas: escenario, opciones y bots, sin columnas de bandos
+  const gunGame = mode === 'gungame';
+  const scenario = resurgence || gunGame;
+  const fieldList = gunGame ? GUN_GAME_FIELDS : resurgence ? RESURGENCE_FIELDS : FIELDS;
+  const groups = scenario ? { match: 'Partida', bots: 'Bots' } : GROUPS;
+  const defaults = gunGame ? DEFAULT_GUN_GAME_CONFIG : resurgence ? DEFAULT_RESURGENCE_CONFIG : DEFAULT_TEAM_CONFIG;
   const noun = resurgence ? 'Escuadra' : 'Equipo';
   let state = null; // último LOBBY_STATE
   let config = { ...defaults };
@@ -106,7 +118,8 @@ export function createTeamLobby({ root, net, audio, getSelfId, mode = 'teams' })
   function sendConfig(patch) {
     audio?.init?.();
     config = { ...config, ...patch };
-    if (resurgence) net.setResurgenceConfig(config);
+    if (gunGame) net.setGunGameConfig(config);
+    else if (resurgence) net.setResurgenceConfig(config);
     else net.setTeamConfig(config);
   }
 
@@ -175,9 +188,9 @@ export function createTeamLobby({ root, net, audio, getSelfId, mode = 'teams' })
 
   /** Selector de mapa (Resurgimiento): una tarjeta por escenario; el anfitrión elige, los demás ven cuál va. */
   function renderMaps(host) {
-    mapsWrap.classList.toggle('hidden', !resurgence);
-    if (!resurgence) return;
-    mapsEl.innerHTML = resurgenceMapCards(RESURGENCE_MAP_IDS, config.mapId, host)
+    mapsWrap.classList.toggle('hidden', !scenario);
+    if (!scenario) return;
+    mapsEl.innerHTML = resurgenceMapCards(gunGame ? GUN_GAME_MAP_IDS : RESURGENCE_MAP_IDS, config.mapId, host)
       .map((c) => `<button type="button" class="tm-map${c.selected ? ' selected' : ''}" data-act="map" data-map="${escapeHtml(c.id)}" role="radio" aria-checked="${c.selected}"${c.disabled ? ' disabled' : ''}>
         ${c.thumb ? `<img src="${escapeHtml(c.thumb)}" alt="" loading="lazy">` : '<span class="tm-map-noimg"></span>'}
         <span class="tm-map-name">${escapeHtml(c.label)}</span>
@@ -196,7 +209,7 @@ export function createTeamLobby({ root, net, audio, getSelfId, mode = 'teams' })
         <select data-key="${f.key}" aria-label="${f.label}"${f.bool ? ' data-bool="1"' : ''}${disabled ? ' disabled' : ''}>${options}</select></div>`;
       return { group: f.group, html };
     });
-    if (!resurgence && config.preset === 'custom') {
+    if (!scenario && config.preset === 'custom') {
       const sizes = Array.from({ length: TEAM_SIZE_MAX }, (_, i) => i + 1)
         .map((n) => `<option value="${n}"${config.teamSize === n ? ' selected' : ''}>${n} por equipo</option>`)
         .join('');
@@ -211,14 +224,15 @@ export function createTeamLobby({ root, net, audio, getSelfId, mode = 'teams' })
   /** Redibuja con el estado de la sala (lista de jugadores, bandos, anfitrión y opciones). */
   function render(data) {
     state = data;
-    const incoming = resurgence ? data.resurgenceConfig : data.teamConfig;
+    const incoming = gunGame ? data.gunGameConfig : resurgence ? data.resurgenceConfig : data.teamConfig;
     if (incoming) config = { ...defaults, ...incoming };
     const selfId = getSelfId();
     const host = isHost();
     const humans = (data.players || []).filter((p) => !p.isBot);
     const myTeam = humans.find((p) => p.id === selfId)?.team || null;
-    presetsEl.classList.toggle('hidden', resurgence);
-    presetsEl.innerHTML = resurgence ? '' : Object.entries(TEAM_PRESETS)
+    presetsEl.classList.toggle('hidden', scenario);
+    root.querySelector('.tm-columns').classList.toggle('hidden', gunGame);
+    presetsEl.innerHTML = scenario ? '' : Object.entries(TEAM_PRESETS)
       .map(([id, p]) => `<button type="button" class="tm-preset${config.preset === id ? ' selected' : ''}" data-act="preset" data-preset="${id}"${host ? '' : ' disabled'}>${p.label}</button>`)
       .join('');
     renderColumn('A', humans.filter((p) => p.team === 'A'), selfId, host, myTeam);
@@ -226,7 +240,11 @@ export function createTeamLobby({ root, net, audio, getSelfId, mode = 'teams' })
     renderColumn('B', humans.filter((p) => p.team === 'B'), selfId, host, myTeam);
     renderConfig(host);
     renderMaps(host);
-    noteEl.textContent = host
+    noteEl.textContent = gunGame
+      ? host
+        ? 'Tú configuras la partida. Todos contra todos: cada baja te da el arma siguiente de una lista al azar (todas menos el Javelin) y la última es el machete. Gana la primera baja con el machete o, si se acaba el tiempo, quien vaya más adelante. Al morir reapareces a los 5 s.'
+        : 'Solo el anfitrión cambia las opciones e inicia la partida. Todos contra todos: cada baja te da el arma siguiente y gana la primera baja con el machete.'
+      : host
       ? resurgence
         ? 'Tú configuras la partida. Al morir reapareces a los 5 s con el arma inicial; al acabar el tiempo gana la escuadra con más bajas (si empatan, la de menos muertes).'
         : 'Tú configuras la partida. Gana la ronda el equipo que elimine al otro; si se acaba el tiempo, el que tenga más gente en pie. Mantén E junto al cuerpo de un aliado para revivirlo.'

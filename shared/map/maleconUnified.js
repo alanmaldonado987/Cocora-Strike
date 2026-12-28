@@ -23,6 +23,7 @@ import { MALECON_DATA } from './maleconData.data.js';
 import { MALECON_EXTRA_COLLIDERS } from './maleconExtraColliders.data.js';
 import { SOUTH_PLAZA, corridorToWorldXZ, sampleRoadProfileCz, southCanalInland, southIndustrialBlocked, southIndustrialColliders, groveTreeRadius, southIndustrialLoot, waterCurrentSpeed } from './maleconSouthLayout.js';
 import { SKATEPARK_DECK_Y, skateparkHeightAt, skateparkRaisedCells } from './skatepark.js';
+import { datan2, dcos, dsin } from '../detMath.js';
 
 const SQRT1_2 = Math.SQRT1_2;
 export const UNIFIED_MALECON_ID = 'malecon_rio';
@@ -39,7 +40,11 @@ export const UNIFIED_SEGMENTS = Object.freeze([
   Object.freeze({ key: 'south', mapId: 'malecon_sur', shift: Object.freeze([504, -34.0]), window: Object.freeze([-334, 580]), mirror: true })
 ]);
 
-export const UNIFIED_WORLD_HALF = 700;
+/**
+ * Media anchura del cuadrado del mundo. El mapa va girado 45°: para que sus esquinas quepan (extremos del malecón contra
+ * el límite del lado ciudad) hacen falta ±872 m; con menos, el cuadrado las corta como una pared invisible.
+ */
+export const UNIFIED_WORLD_HALF = 880;
 /**
  * Límite del lado ciudad (cz del corredor unido): una pared invisible justo detrás de las bodegas del Norte, a lo largo de
  * todo el mapa y alta para los helicópteros. Más allá solo queda el fondo (campo y la ciudad a lo lejos), que no se alcanza.
@@ -176,12 +181,12 @@ export function urbanEdgeLayout(U) {
       const dz = z - g.cz;
       // (fuera de su caja, ni se calcula el borde deformado)
       if (Math.abs(dx) > g.r * 1.4 || Math.abs(dz) > g.r * 1.4) return false;
-      const a = Math.atan2(dz, dx);
-      const rr = g.r * (1 + 0.22 * Math.sin(3 * a + g.p1) + 0.12 * Math.sin(5 * a + g.p2));
+      const a = datan2(dz, dx);
+      const rr = g.r * (1 + 0.22 * dsin(3 * a + g.p1) + 0.12 * dsin(5 * a + g.p2));
       if (Math.hypot(dx, dz) > rr) return false;
       if (g.hole) {
-        const hx = g.cx + Math.cos(g.hole.a) * g.r * g.hole.d;
-        const hz = g.cz + Math.sin(g.hole.a) * g.r * g.hole.d;
+        const hx = g.cx + dcos(g.hole.a) * g.r * g.hole.d;
+        const hz = g.cz + dsin(g.hole.a) * g.r * g.hole.d;
         if (Math.hypot(x - hx, z - hz) < g.hole.r) return false;
       }
       return true;
@@ -209,8 +214,8 @@ export function urbanEdgeLayout(U) {
     for (let k = 0, tries = 0; k < want && tries < want * 12; tries++) {
       const a = rnd() * Math.PI * 2;
       const d = Math.sqrt(rnd()) * g.r * 1.35;
-      const jx = g.cx + Math.cos(a) * d;
-      const jz = g.cz + Math.sin(a) * d;
+      const jx = g.cx + dcos(a) * d;
+      const jz = g.cz + dsin(a) * d;
       if (jz < U.fenceCz + 4 || jz > top || jx < U.span[0] + 12 || jx > U.span[1]) continue;
       // pasos peatonales (o la vía de entrada, que va hasta el fondo)
       if (U.gates.some((gt) => Math.abs(jx - gt) < U.gateHalf + 2.5 && (U.roadGate || jz < 80))) continue;
@@ -265,6 +270,18 @@ export const UNIFIED_ROADBLOCKS = Object.freeze([
 const WRECK_CARS = Object.freeze(['taxi_co', 'spark_gt', 'suzuki_swift', 'tesla_m3', 'hummer', 'taxi_co', 'suzuki_swift']);
 
 /**
+ * Huella del avión estrellado a la altura del cuerpo, medida sobre el modelo dibujado (ac130_transport.glb): [dcz, dcx0,
+ * dcx1] en metros desde su centro. Si cambia su len, yaw, roll o pitch, hay que volver a medirla.
+ */
+const PLANE_FOOTPRINT = Object.freeze([
+  [-15, 2, 3], [-14, 2, 4], [-13, 2, 4], [-12, 1, 4], [-11, 1, 4], [-10, 1, 4],
+  [-9, 1, 3], [-8, 1, 3], [-7, 0, 3], [-6, 0, 3], [-5, 0, 3], [-4, 0, 2],
+  [-3, 1, 2], [-2, -9, -3], [-1, -9, 1], [0, -7, 5], [1, -2, 8], [2, 2, 8],
+  [3, -2, -2], [4, -2, 0], [5, -2, 1], [6, -3, 0], [7, -3, -2], [8, -3, 0],
+  [9, -2, 0]
+]);
+
+/**
  * Piezas de los choques (cliente y colisiones): { model, cx, cz, yaw, roll, len, wid, top } en el corredor unido; yaw 0 =
  * el frente del vehículo hacia +cx (a lo largo de la avenida), π/2 hacia +cz (atravesado).
  */
@@ -282,7 +299,7 @@ export function roadblockLayout() {
     const edge = rb.end === 0 ? B.cx0 : B.cx1;
     if (rb.kind === 'plane') {
       // Fuselaje atravesado (a lo largo de cz), la nariz enterrada hacia el río, un ala sobre la avenida
-      out.push({ model: 'ac130', cx: edge + dir * 22, cz: rb.cz, yaw: Math.PI / 2 + 0.22, roll: 0.16, pitch: -0.07, len: 30, wid: 4, top: 6, span: 38 });
+      out.push({ model: 'ac130', cx: edge + dir * 22, cz: rb.cz, yaw: Math.PI / 2 + 0.22, roll: 0.16, pitch: -0.07, len: 30, wid: 4, top: 6, footprint: PLANE_FOOTPRINT });
       // y dos carros que se estrellaron contra él
       for (const [dz, dx] of [[-6, 9], [5, 8]]) {
         out.push({ model: WRECK_CARS[k++ % WRECK_CARS.length], cx: edge + dir * (22 + dx), cz: rb.cz + 14 + dz, yaw: (rnd() - 0.5) * 1.2, roll: 0, len: 4.4, wid: 1.9, top: 1.6 });
@@ -512,30 +529,27 @@ export function generateUnifiedMaleconMap(seed = DEFAULT_MAP_SEED) {
   // Paredes invisibles en los dos extremos del malecón (del río hasta el límite del lado ciudad, también en el agua)
   const bounds = unifiedBounds();
   for (const [cx, dir] of [[bounds.cx0, -1], [bounds.cx1, 1]]) {
-    for (let cz = -460; cz <= bounds.czCity + 1; cz += 1) {
+    for (let cz = -560; cz <= bounds.czCity + 1; cz += 1) {
       const [x, z] = c2w(cx + dir * 1.2, cz);
       colliders.adopt({ type: 'box', minX: x - 0.75, maxX: x + 0.75, minY: -8, maxY: 420, minZ: z - 0.75, maxZ: z + 0.75, walkableTop: false, tag: 'map_limit', enabled: true, meta: null });
     }
   }
-  // Choques que tapan las vías en los extremos: postes a lo largo de cada vehículo (y del ala del avión)
+  // Choques que tapan las vías en los extremos: postes a lo largo de cada vehículo (el avión, sobre su huella dibujada)
   for (const p of roadblockLayout()) {
-    const ax = Math.cos(p.yaw);
-    const az = Math.sin(p.yaw);
+    const ax = dcos(p.yaw);
+    const az = dsin(p.yaw);
     const post = (cx, cz, half, top) => {
       const [x, z] = c2w(cx, cz);
       colliders.adopt({ type: 'box', minX: x - half, maxX: x + half, minY: 0, maxY: top, minZ: z - half, maxZ: z + half, walkableTop: false, tag: 'malecon_static', enabled: true, meta: null });
     };
+    if (p.footprint) {
+      for (const [dz, dx0, dx1] of p.footprint) for (let dx = dx0; dx <= dx1; dx++) post(p.cx + dx, p.cz + dz, 0.45, 2.2);
+      continue;
+    }
     const n = Math.max(2, Math.ceil(p.len / 0.8));
     for (let i = 0; i <= n; i++) {
       const t = (i / n - 0.5) * (p.len - p.wid * 0.6);
       post(p.cx + ax * t, p.cz + az * t, p.wid * 0.45, p.top);
-    }
-    if (p.span) {
-      const m = Math.ceil(p.span / 0.8);
-      for (let i = 0; i <= m; i++) {
-        const t = (i / m - 0.5) * p.span;
-        post(p.cx - az * t + ax * 2, p.cz + ax * t + az * 2, 0.6, 2.2);
-      }
     }
   }
 
@@ -632,8 +646,8 @@ export function generateUnifiedMaleconMap(seed = DEFAULT_MAP_SEED) {
     }
     const inGrove = (cx, cz) =>
       groves.some((g) => {
-        const a = Math.atan2(cz - g.cz, cx - g.cx);
-        return Math.hypot(cx - g.cx, cz - g.cz) < g.r * (1 + 0.24 * Math.sin(3 * a + g.p) + 0.1 * Math.sin(5 * a + g.p * 2));
+        const a = datan2(cz - g.cz, cx - g.cx);
+        return Math.hypot(cx - g.cx, cz - g.cz) < g.r * (1 + 0.24 * dsin(3 * a + g.p) + 0.1 * dsin(5 * a + g.p * 2));
       });
     const added = [];
     // Tresbolillo (columnas corridas media celda) con desorden: ni cuadrícula ni filas rectas
@@ -643,8 +657,8 @@ export function generateUnifiedMaleconMap(seed = DEFAULT_MAP_SEED) {
         const jx = cx + (rnd() - 0.5) * 4.8;
         const jz = cz + (rnd() - 0.5) * 4.8;
         // franja junto al límite (borde irregular hacia adentro, algunos claros) o un bosquecito del prado
-        const edge = depth * (0.55 + 0.3 * Math.sin(jx * 0.031) + 0.15 * Math.sin(jx * 0.11 + 1.7));
-        const band = bounds.czCity - jz <= edge && Math.sin(jx * 0.07) * Math.sin(jz * 0.09) <= 0.72;
+        const edge = depth * (0.55 + 0.3 * dsin(jx * 0.031) + 0.15 * dsin(jx * 0.11 + 1.7));
+        const band = bounds.czCity - jz <= edge && dsin(jx * 0.07) * dsin(jz * 0.09) <= 0.72;
         if (!band && !inGrove(jx, jz)) continue;
         if (jx > sb - 100 && jz < 135) continue; // vías y parqueadero del extremo Sur
         // ni dentro del parque de diversiones (su piso no tiene colisiones): llega hasta cx ~105 del corredor
@@ -752,7 +766,7 @@ export function generateUnifiedMaleconMap(seed = DEFAULT_MAP_SEED) {
     if (seg.mirror) {
       for (const v of vs) {
         if (typeof v.heading !== 'number') continue;
-        const along = (Math.sin(v.heading) + Math.cos(v.heading)) * SQRT1_2;
+        const along = (dsin(v.heading) + dcos(v.heading)) * SQRT1_2;
         if (Math.abs(along) > 0.9) v.heading = Number((v.heading + Math.PI).toFixed(4));
       }
     }

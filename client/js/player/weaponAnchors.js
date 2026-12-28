@@ -22,23 +22,23 @@ export const OPTIC_AXIS_ABOVE_RAIL = { tube_small: 0.026, reflex: 0.026, holo: 0
  * revólver a medio brazo (0.5): a 0.3 los hombros, más bajos que el ojo, subían los antebrazos casi en vertical y
  * el dorso de las manos tapaba el alza.
  */
-export const EYE_RELIEF = { pistol: 0.5, revolver: 0.5, smg: 0.15, shotgun: 0.17, assault_rifle: 0.17, rifle: 0.18, sniper: 0.1, lmg_m60: 0.18 };
+export const EYE_RELIEF = { pistol: 0.5, revolver: 0.5, smg: 0.15, shotgun: 0.17, assault_rifle: 0.17, rifle: 0.18, sniper: 0.1, lmg_m60: 0.18, sawed_off: 0.38, burst_pistol: 0.38, rapid_pistol: 0.38, burst_rifle: 0.2, battle_rifle: 0.18, drum_shotgun: 0.17, heavy_sniper: 0.1 };
 
 /**
  * Fracción (desde la empuñadura hasta la boca) donde la mano de soporte agarra, por arma. Medidas sobre la silueta
  * lateral del arsenal: la escopeta 870 a media bomba y el AK-47 a media madera del guardamanos (al 0.37 caía en la
  * punta curva del cargador y la mano quedaba colgando bajo el arma).
  */
-const SUPPORT_AT = { smg: 0.5, shotgun: 0.585, assault_rifle: 0.37, rifle: 0.56, sniper: 0.36, lmg_m60: 0.36, hmg_m2: 0.38, rocket_launcher: 0.45 };
+const SUPPORT_AT = { smg: 0.5, shotgun: 0.585, assault_rifle: 0.37, rifle: 0.56, sniper: 0.36, lmg_m60: 0.36, hmg_m2: 0.38, rocket_launcher: 0.45, sawed_off: 0.66, burst_pistol: 0.79, burst_rifle: 0.54, battle_rifle: 0.43, drum_shotgun: 0.59, heavy_sniper: 0.31 };
 /** Armas cuyo apoyo va justo en SUPPORT_AT (sin buscar el tramo plano de la panza: ahí está la bomba o el cargador). */
-const SUPPORT_EXACT = new Set(['shotgun', 'rifle']);
+const SUPPORT_EXACT = new Set(['shotgun', 'rifle', 'sawed_off', 'burst_pistol', 'burst_rifle']);
 /**
  * Hasta cuánto puede cambiar la panza (m) en el tramo por el que el apoyo retrocede (supportBackZ). La escopeta, menos:
  * la bomba (panza a 3.6 cm) y el tubo del cargador detrás (a 4-5 cm) casi enrasan, y con 3 cm la mano acababa en el
  * cajón en vez de en la bomba.
  */
 const SUPPORT_BACK_TOL = { shotgun: 0.006 };
-const SIGHT_WINDOW = { pistol: [0.02, 0.9], revolver: [0.02, 0.9] };
+const SIGHT_WINDOW = { pistol: [0.02, 0.9], revolver: [0.02, 0.9], burst_pistol: [0.02, 0.9], rapid_pistol: [0.02, 0.9], sawed_off: [0.02, 0.9] };
 
 const under = (o, root) => {
   for (let p = o; p; p = p.parent) if (p === root) return true;

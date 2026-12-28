@@ -108,10 +108,8 @@ export const lightMethods = {
     // El pasto cercano no se apaga en calidad baja (el suelo quedaba pelado al empezar la partida si el equipo iba
     // justo): solo se acorta su radio
     if (this.groundCover?.group) {
-      // El Gran Malecón trae su propio pasto: allí el de Cocora se apaga
-      const isMalecon = isMaleconMapId(this.mapData?.mapId);
-      this.groundCover.group.visible = !isMalecon;
-      if (isMalecon) this.groundCover.disable?.();
+      // (en el Gran Malecón lo enciende el propio pasto, según los materiales realistas: groundCover.js)
+      if (!isMaleconMapId(this.mapData?.mapId)) this.groundCover.group.visible = true;
       this.groundCover.radiusCap = preset.grass?.radius ?? (isLow ? LOW_DETAIL_GRASS_RADIUS : Infinity);
       this.groundCover.setDensity(preset.grass?.density ?? 1);
       this.groundCover.setVisibleRadius?.(72 * (0.4 + 0.6 * (this.detailScale ?? 1)));
@@ -203,7 +201,7 @@ export const lightMethods = {
     }
 
     // Pasto y flores: generar/mostrar los bloques cercanos al jugador (en calidad baja, con menos radio)
-    if (viewerPos && this.groundCover && !isMaleconMapId(this.mapData?.mapId)) this.groundCover.update(viewerPos);
+    if (viewerPos && this.groundCover) this.groundCover.update(viewerPos);
     // Vegetación y props instanciados: streaming por distancia y LOD de árboles (foliageStreaming.js)
     if (viewerPos) this.updateFoliageStreaming(viewerPos, dt);
     // Oclusión por relieve desde la cámara (visibility.js): lo que tapan las colinas no se dibuja

@@ -15,6 +15,7 @@
 import { isBulletSource } from './armor.js';
 import { PLAYER_STATE } from './config.js';
 import { ONE_HAND_WEAPON_IDS } from './weaponGroups.js';
+import { dcos, dsin } from './detMath.js';
 
 /** Aguante del escudo nuevo. */
 export const SHIELD_MAX = 150;
@@ -78,9 +79,9 @@ export function shieldCovers(p, fromX, fromZ, pose = shieldPoseOf({ equipped: p.
   const len = Math.hypot(dx, dz);
   if (len < 1e-3) return false;
   const yaw = p.yaw || 0;
-  const cosToFront = (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / len;
-  if (pose === 'front') return cosToFront >= Math.cos(SHIELD_FRONT_HALF_ANGLE);
-  return -cosToFront >= Math.cos(SHIELD_BACK_HALF_ANGLE);
+  const cosToFront = (dx * dsin(yaw) + dz * dcos(yaw)) / len;
+  if (pose === 'front') return cosToFront >= dcos(SHIELD_FRONT_HALF_ANGLE);
+  return -cosToFront >= dcos(SHIELD_BACK_HALF_ANGLE);
 }
 
 /**

@@ -21,7 +21,7 @@ import { reloadFoley, MELEE_FLESH_THUD } from './weaponFoley.js';
 
 /** Golpe del arma blanca según el material. */
 const MELEE_HIT = { flesh: 'melee_hit', wood: 'melee_hit_wood', metal: 'melee_hit_metal', stone: 'melee_hit_metal' };
-const LAUNCH = { rocket_launcher: ['launch_rocket', 1], javelin: ['launch_javelin', 1], mortar_60mm: ['launch_mortar', 1], tatuco: ['launch_mortar', 1.1] };
+const LAUNCH = { rocket_launcher: ['launch_rocket', 1], javelin: ['launch_javelin', 1] };
 /** Como mucho tantos impactos del mismo arma en el mismo instante (perdigones de la escopeta). */
 const MAX_IMPACTS_PER_TICK = 3;
 

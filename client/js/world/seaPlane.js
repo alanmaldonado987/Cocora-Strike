@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { shipHalfWidthAt } from '/shared/map/scenarios/ship.js';
+import { injectRealSea, injectRealWake } from './realWater.js';
 
 /** Radio del mar (m): dentro del plano lejano de la cámara, como el paisaje del valle. */
 const SEA_RADIUS = 1100;
@@ -148,6 +149,11 @@ export function buildSeaPlane(map, { waterTexture, waterNormalTexture }) {
     roughness: 0.12,
     metalness: 0.22
   });
+  // Con los materiales realistas (REAL) el oleaje sale del shader: reloj y metros que ha corrido el mar hacia la popa
+  const time = { value: 0 };
+  const run = { value: 0 };
+  mat.onBeforeCompile = (shader) => injectRealSea(shader, time, run);
+  mat.customProgramCacheKey = () => 'sea-real-v1';
   const sea = new THREE.Mesh(geo, mat);
   sea.name = 'mar';
   sea.receiveShadow = true;
@@ -158,17 +164,21 @@ export function buildSeaPlane(map, { waterTexture, waterNormalTexture }) {
   if (!map.ship) return sea;
 
   const wake = buildWake(map.seaLevel);
+  wake.material.onBeforeCompile = (shader) => injectRealWake(shader, time, run);
+  wake.material.customProgramCacheKey = () => 'wake-real-v1';
   sea.add(wake);
   const pivot = new THREE.Vector3(0, map.seaLevel, 0);
   const turn = new THREE.Euler();
   sea.userData.disposeTextures = () => [color, normal, wake.material.map].forEach((t) => t?.dispose());
   sea.userData.sail = (dt, t) => {
     // La imagen se corre hacia +Z (popa): se resta a v, siempre dentro de una vuelta
-    const run = (tex, tile, k = 1) => { tex.offset.y = (tex.offset.y - (CRUISE_SPEED * k * dt) / tile) % 1; };
-    run(color, SEA_TILE);
+    const roll = (tex, tile, k = 1) => { tex.offset.y = (tex.offset.y - (CRUISE_SPEED * k * dt) / tile) % 1; };
+    roll(color, SEA_TILE);
     // Las ondas van un poco más lentas que las vetas: el agua no se ve como una sola lámina
-    if (normal) run(normal, SEA_TILE, 0.82);
-    run(wake.material.map, FOAM_TILE);
+    if (normal) roll(normal, SEA_TILE, 0.82);
+    roll(wake.material.map, FOAM_TILE);
+    time.value = t;
+    run.value = (run.value + CRUISE_SPEED * dt) % 4096; // (sin vuelta, tras horas el ruido pierde precisión)
     // Se inclina el mar (no la cámara ni el barco): apuntar y los choques no cambian
     turn.set(ROLL * 0.5 * Math.sin((t * Math.PI * 2) / PITCH_S), 0, ROLL * Math.sin((t * Math.PI * 2) / ROLL_S));
     sea.matrix.makeRotationFromEuler(turn);

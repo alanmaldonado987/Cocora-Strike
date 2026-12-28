@@ -6,10 +6,10 @@
 //     userData.forendGripPos (dónde apoya la mano izquierda);
 //   - userData.isNormalizedModel = true (posición en primera persona calculada desde su geometría).
 // Los modelos GLB (cocoraAssets.js) comparten geometría y materiales entre copias. Si un GLB no cargó, el arma
-// procedural v1 de siempre ("Modelos 3D/armasV1.js") o el machete cafetero.
+// procedural v1 de siempre ("client/js/models/armasV1.js") o el machete cafetero.
 
 import * as THREE from 'three';
-import { createArmasV1WeaponMesh } from '/Modelos%203D/armasV1.js';
+import { createArmasV1WeaponMesh } from '../models/armasV1.js';
 import { getWeaponVariant, DEFAULT_WEAPON_SKINS, WEAPON_VARIANT_SLOTS } from '/shared/weaponVariants.js';
 import { createCocoraModel, markSharedCocoraResource, isSharedCocoraResource, toToonMaterial } from '../world/cocoraAssets.js';
 import { createClaymoreModel } from '../world/explosiveModels.js';
@@ -17,6 +17,8 @@ import { installMuzzleFlash } from './muzzleFlash.js';
 import { createOpticModel } from './opticModels.js';
 import { applyIronSights, GRENADE_PIN_NAME, AWM_SCOPE } from './ironSights.js';
 import { SIGHTS } from '/shared/sights.js';
+import { CLASSIC_FALLBACK } from './weaponTraits.js';
+import { MELEE_HANDS } from '/shared/melee.js';
 
 const HANDGUNS = new Set(['pistol', 'revolver']);
 const _box = new THREE.Box3();
@@ -49,11 +51,12 @@ function finishWeapon(model, slot) {
 
 /**
  * Crea el arma de una ranura con la apariencia elegida (o la de por defecto si no existe o no cargó).
- * @param {string} slot fists | pistol | … | sniper | lmg_m60 | hmg_m2 | rocket_launcher | mortar_60mm | tatuco | throwable
+ * @param {string} slot fists | pistol | … | sniper | lmg_m60 | hmg_m2 | rocket_launcher | javelin | throwable
  * @param {string} [variantId]
  * @returns {THREE.Object3D}
  */
 export function createWeaponVariantMesh(slot, variantId) {
+  if (slot === 'fists' && variantId === MELEE_HANDS) return createBareHands();
   const variant = getWeaponVariant(slot, variantId) || getWeaponVariant(slot, DEFAULT_WEAPON_SKINS[slot]);
   const model = variant ? buildVariant(slot, variant) : null;
   if (model) return model;
@@ -61,11 +64,28 @@ export function createWeaponVariantMesh(slot, variantId) {
   return slot === 'fists' ? createCafeteroMachete() : createClassicV1(slot);
 }
 
+/**
+ * A puños (shared/melee.js MELEE_HANDS): nada en la mano. Cumple el contrato de un arma blanca (origen en el puño, +Z
+ * hacia delante y la «punta» en los nudillos) para que la mano y los golpes se coloquen como con el machete.
+ */
+function createBareHands() {
+  const g = new THREE.Group();
+  const tip = new THREE.Object3D();
+  tip.position.set(0, 0, 0.1);
+  g.add(tip);
+  g.userData.muzzleTip = tip;
+  g.userData.isNormalizedModel = true;
+  g.userData.isEraModel = true;
+  g.userData.unarmed = true;
+  return g;
+}
+
 /** Arma clásica v1 con el fogonazo realista en vez de su cono amarillo. */
 function createClassicV1(slot) {
   // Francotirador clásico = el "rifle de cazador": su mira de fábrica se cambia por la telescópica de cazador 3-9x
   const hunter = slot === 'sniper';
-  const m = createArmasV1WeaponMesh(slot, 1.0, hunter ? { omitParts: ['mira'] } : undefined);
+  // Armas nuevas: la clásica de su clase (weaponTraits.CLASSIC_FALLBACK); la .50 sin la telescópica de cazador
+  const m = createArmasV1WeaponMesh(CLASSIC_FALLBACK[slot] || slot, 1.0, hunter ? { omitParts: ['mira'] } : undefined);
   installMuzzleFlash(m, slot);
   if (hunter) mountHunterScope(m);
   return m;

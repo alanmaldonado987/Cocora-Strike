@@ -7,7 +7,7 @@
 
 import { TEST_FIELD_ARG_RE, TEST_FIELD_GIVE, TEST_FIELD_CLEAR } from '../../../shared/testField.js';
 import { TEST_FIELD_ZONES, findTestFieldZone, floorLabel } from '../../../shared/map/flatMap.js';
-import { parseDevCommand, parseTeleport, wantsRide } from './devVehicleWords.js';
+import { parseDevCommand, parseDroneCommand, parseTeleport, wantsRide } from './devVehicleWords.js';
 import { VEHICLE_TYPES } from '../../../shared/vehicles.js';
 
 /** Dificultades de los bots: lo que se escribe -> id del servidor (BOT_DIFFICULTIES de shared/config.js). */
@@ -65,9 +65,7 @@ export const EXPLOSION_WORDS = Object.freeze({
   misil: 'uav_missile',
   gbu12: 'uav_gbu12',
   bt500: 'uav_bt500',
-  javelin: 'javelin',
-  mortero: 'mortar',
-  tatuco: 'tatuco'
+  javelin: 'javelin'
 });
 
 /** Efectos visuales locales (sin daño) de `fx`. */
@@ -76,7 +74,7 @@ export const FX_WORDS = Object.freeze(['explosion', 'humo', 'fuego', 'aturdidora
 /** Minúsculas y sin tildes (el servidor solo acepta [a-z0-9_:.-]). */
 export const plainWord = (w) => String(w ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ñ/g, 'n');
 
-/** Bots como mucho en Battle Royale (server/validation.js recorta igual). */
+/** Bots como mucho en Battle Royale (rust/cocora-server/src/limpieza.rs recorta igual). */
 export const MAX_CONSOLE_BOTS = 8;
 
 /**
@@ -195,7 +193,7 @@ export function findPlayerByName(query, players) {
  *   settings: { get: () => any, update: (patch: object) => void, fovMin: number, fovMax: number, fovBase: number },
  *   clear: () => void,
  *   getPosition: () => ({ x: number, y: number, z: number } | null),
- *   measurePing: (done: () => void) => boolean,
+ *   measurePing: (done: (ms?: number) => void) => boolean,
  *   listPlayers: () => ConsolePlayer[],
  *   toggleMute: () => boolean,
  *   qualityChoices: () => string[],
@@ -216,6 +214,7 @@ export function findPlayerByName(query, players) {
  *   dummiesHere: () => void,
  *   devSpawnVehicle?: (type: string, ride: boolean) => void,
  *   devTeleport?: (x: number, z: number) => void,
+ *   devGrantDrone?: (type: string) => void,
  *   startTestField?: () => void,
  *   inTestField?: () => boolean,
  *   testFieldCmd?: (cmd: string, args: string[]) => boolean,
@@ -325,7 +324,7 @@ export function createConsoleCommands(deps) {
       group: 'Información',
       run(_args, out) {
         const t0 = now();
-        const sent = deps.measurePing(() => out(`Respuesta del servidor en ${Math.round(now() - t0)} ms`, 'ok'));
+        const sent = deps.measurePing((ms = now() - t0) => out(`Respuesta del servidor en ${Math.round(ms)} ms`, 'ok'));
         if (!sent) fail('Sin conexión con el servidor.');
         out('Midiendo…');
       }
@@ -595,6 +594,21 @@ export function createConsoleCommands(deps) {
       }
     },
 
+    {
+      name: 'dron',
+      aliases: ['drone'],
+      usage: 'dron [halcon|atlas]',
+      help: 'Práctica y campo: el dron guardado (Halcón por defecto), listo para J / K.',
+      group: 'Sala',
+      run(args, out) {
+        const type = parseDroneCommand(['dron', ...args].join(' '));
+        if (!type) fail('Uso: dron [halcon|atlas]');
+        if (!deps.isPractice() || !deps.devGrantDrone) fail('Solo en una partida de Práctica o en el campo de pruebas.');
+        deps.devGrantDrone(type);
+        out('Dron guardado: J el Atlas, K el Halcón.', 'ok');
+      }
+    },
+
     // ---------- Campo de pruebas ----------
     {
       name: 'campo',
@@ -631,7 +645,7 @@ export function createConsoleCommands(deps) {
     {
       name: 'explosion',
       aliases: ['explosión', 'boom'],
-      usage: 'explosion [granada|humo|molotov|mina|cohete|misil|mortero|tatuco…]',
+      usage: 'explosion [granada|humo|molotov|mina|cohete|misil|javelin…]',
       help: 'Campo: detona un explosivo real (hace daño) donde apuntas.',
       group: 'Campo de pruebas',
       run(args, out) {

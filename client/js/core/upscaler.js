@@ -9,6 +9,7 @@
 // se dibuja directo al canvas (sin pase extra).
 
 import * as THREE from 'three';
+import { CINE_LUT_GLSL } from './cineLook.js';
 
 /** Límite de RCAS (FSR 1: 0.25 - 1/16): evita sobre-nitidez en bordes de mucho contraste. */
 const RCAS_LIMIT = 0.25 - 1 / 16;
@@ -26,6 +27,11 @@ const fragmentShader = /* glsl */ `
   uniform vec2 uTexel;     // 1 / tamaño de salida: los vecinos se toman a un píxel de PANTALLA
   uniform float uSharpness;
   varying vec2 vUv;
+  #ifndef UPSCALE_EDGE
+  uniform highp sampler3D uLut; // paleta de cine del mapa (setLut)
+  uniform bool uCine;
+  ${CINE_LUT_GLSL}
+  #endif
 
   // La textura de la escena se guarda en sRGB y se lee en lineal; RCAS trabaja en sRGB (perceptual),
   // como en FSR, y el resultado va tal cual al canvas (que ya es sRGB).
@@ -114,6 +120,7 @@ const fragmentShader = /* glsl */ `
     vec3 lobeRGB = max(-hitMin, hitMax);
     float lobe = max(-${RCAS_LIMIT.toFixed(4)}, min(max(lobeRGB.r, max(lobeRGB.g, lobeRGB.b)), 0.0)) * uSharpness;
     vec3 col = (lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0);
+    if (uCine) col = cineGrade(uLut, col);
     gl_FragColor = vec4(col, 1.0);
   }
 `;
@@ -152,14 +159,17 @@ export class SceneUpscaler {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       generateMipmaps: false,
-      depthBuffer: true
+      depthBuffer: true,
+      stencilBuffer: true // contorno de los soldados: solo fuera de su cuerpo (player/avatarOutline.js)
     });
     this.material = new THREE.ShaderMaterial({
       uniforms: {
         tScene: { value: this.target.texture },
         uTexel: { value: new THREE.Vector2(1, 1) },
         uSource: { value: new THREE.Vector2(1, 1) },
-        uSharpness: { value: filter === 'edge' ? 1 : sharpness }
+        uSharpness: { value: filter === 'edge' ? 1 : sharpness },
+        uLut: { value: null },
+        uCine: { value: false }
       },
       vertexShader,
       fragmentShader,
@@ -188,6 +198,16 @@ export class SceneUpscaler {
   }
 
   /**
+   * Paleta de cine (core/cineLook.js) para cuando no hay postproceso: el gobernador lo quita en su último escalón, y sin
+   * esto el color de la partida saltaba. null: sin paleta.
+   * @param {THREE.Data3DTexture | null} lut
+   */
+  setLut(lut) {
+    this.material.uniforms.uLut.value = lut;
+    this.material.uniforms.uCine.value = Boolean(lut);
+  }
+
+  /**
    * Muestras de antialiasing (MSAA) de la textura de la escena. Es lo que más cuesta en una gráfica integrada (4×
    * multiplica el ancho de banda): el detalle dinámico lo baja antes que el pasto. Recrea la textura al cambiar.
    * @param {number} samples 0, 2 o 4
@@ -213,7 +233,7 @@ export class SceneUpscaler {
   render(scene, camera, afterScene) {
     const r = this.renderer;
     // (a escala 1 también a la textura si lleva MSAA: el lienzo no tiene antialiasing en los teléfonos)
-    if (this.scale >= 0.999 && !this.postFx && !(this.filter === 'edge' && this.target.samples > 0)) {
+    if (this.scale >= 0.999 && !this.postFx && !this.material.uniforms.uCine.value && !(this.filter === 'edge' && this.target.samples > 0)) {
       r.render(scene, camera);
       afterScene?.();
       return;

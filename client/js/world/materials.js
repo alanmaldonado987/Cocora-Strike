@@ -3,9 +3,10 @@
 // y la caché de materiales/geometrías compartidas (sharedMaterials/sharedGeometries) que disposeObjectTree respeta.
 
 import * as THREE from 'three';
-import { MODEL_TEX } from '/Modelos%203D/cocoraModels.js';
+import { MODEL_TEX } from '../models/cocoraModels.js';
 import { getSharedToonGradient } from '../player/avatar.js';
 import { usesCheapMaterials } from '../core/textureBudget.js';
+import { applyRockRealism, injectGrassRoots, injectSoftFoliageLight } from './realMaterials.js';
 import {
   getCocoraMossyStoneWallPbr,
   getCocoraMossyWoodPbr
@@ -175,6 +176,7 @@ function createWindFoliageMaterial(
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWindTime = windUniform;
     shader.uniforms.uSwayAmp = { value: swayAmp };
+    injectSoftFoliageLight(shader);
     shader.vertexShader =
       `uniform float uWindTime;\nuniform float uSwayAmp;\n` +
       shader.vertexShader.replace(
@@ -197,7 +199,7 @@ function createWindFoliageMaterial(
       '#include <opaque_fragment>',
       `
       float celRim = 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition)));
-      outgoingLight *= mix(1.0, 0.48, smoothstep(0.78, 0.96, celRim));
+      outgoingLight *= mix(1.0, 0.48, smoothstep(0.78, 0.96, celRim) * (1.0 - uReal));
       #include <opaque_fragment>
       `
     );
@@ -219,7 +221,10 @@ export function createCardFoliageMaterial(windUniform, swayAmp, map, tintPetals)
   mat.customProgramCacheKey = () => (tintPetals ? 'wind-card-petals' : 'wind-card');
   mat.onBeforeCompile = (shader, renderer) => {
     windPatch(shader, renderer);
-    if (!tintPetals) return;
+    if (!tintPetals) {
+      injectGrassRoots(shader);
+      return;
+    }
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <color_fragment>',
       `#if defined( USE_COLOR ) || defined( USE_INSTANCING_COLOR )
@@ -247,7 +252,7 @@ export function createTexturedStaticMaterial(map, kind = '') {
   }
   if (!usesCheapMaterials() && (kind === 'boulders' || kind === 'fallenLogs')) {
     const br = kind === 'boulders' ? MODEL_TEX.rockBumpRoughness() : getCocoraMossyWoodPbr().bumpRough;
-    return new THREE.MeshStandardMaterial({
+    const mat = new THREE.MeshStandardMaterial({
       map: map || (kind === 'boulders' ? MODEL_TEX.rockDiffuse() : getCocoraMossyWoodPbr().map),
       bumpMap: br,
       bumpScale: kind === 'boulders' ? 0.16 : 0.13,
@@ -257,6 +262,7 @@ export function createTexturedStaticMaterial(map, kind = '') {
       emissive: kind === 'boulders' ? '#172017' : '#1b150f',
       emissiveIntensity: 0.16
     });
+    return kind === 'boulders' ? applyRockRealism(mat) : mat;
   }
   return createCelToonMaterial({ map }, 0.52);
 }
@@ -277,6 +283,9 @@ export const materialMethods = {
     // Materiales compartidos Cel-Shaded y materiales PBR 512x512 rugosos/musgosos para rocas, muros, cercas, barriles y troncos
     this.windMatTall = createWindFoliageMaterial(this.windUniform, 0.032);
     this.windMatLow = createWindFoliageMaterial(this.windUniform, 0.065);
+    // Hojas de una sola lámina (helechos): por ambas caras, sin contorno y algo aclaradas, como el pasto
+    this.windMatLeaf = createWindFoliageMaterial(this.windUniform, 0.065, THREE.DoubleSide, false);
+    this.windMatLeaf.color.setScalar(1.18);
     this.sharedInstancedMat = createCelToonMaterial({ vertexColors: true }, 0.52);
     const rockBumpRough = MODEL_TEX.rockBumpRoughness();
     this.rockInstancedMat = new THREE.MeshStandardMaterial({
@@ -290,6 +299,7 @@ export const materialMethods = {
       emissive: '#161e16',
       emissiveIntensity: 0.14
     });
+    applyRockRealism(this.rockInstancedMat, { moss: 0.7 });
     if (usesCheapMaterials()) {
       this.stoneWallInstancedMat = this.sharedInstancedMat;
       this.mossyWoodInstancedMat = this.sharedInstancedMat;
@@ -306,6 +316,7 @@ export const materialMethods = {
         emissive: '#161b15',
         emissiveIntensity: 0.12
       });
+      applyRockRealism(this.stoneWallInstancedMat, { tile: 1.5, moss: 0.5, joints: true });
       const mossyWoodPbr = getCocoraMossyWoodPbr();
       this.mossyWoodInstancedMat = new THREE.MeshStandardMaterial({
         vertexColors: true,
@@ -322,6 +333,7 @@ export const materialMethods = {
     this.foamInstancedMat = createFoamShaderMaterial(this.windUniform);
     this.sharedMaterials.add(this.windMatTall);
     this.sharedMaterials.add(this.windMatLow);
+    this.sharedMaterials.add(this.windMatLeaf);
     this.sharedMaterials.add(this.sharedInstancedMat);
     this.sharedMaterials.add(this.rockInstancedMat);
     this.sharedMaterials.add(this.stoneWallInstancedMat);

@@ -1,16 +1,17 @@
 // client/js/ui/pingMarkers.js
-// Marcas en pantalla (shared/pings.js): un rombo de color con su ícono, el nombre (de quién y qué) y la distancia,
-// sobre el punto marcado. Fuera de la vista se pega al borde con una flecha hacia donde está. La de enemigo sigue al
-// enemigo mientras se le vea. Cada jugador tiene como mucho PING_MAX_PER_PLAYER marcas; marcar encima de una tuya
-// del mismo tipo la quita. El minimapa las lee con list().
+// Marcas en pantalla (shared/pings.js): un ícono pequeño del color de la marca (azul «aquí», rojo «enemigo») fijo
+// sobre el punto marcado y, debajo, la distancia en metros y el nombre de quien la puso. Fuera de la vista se pega al
+// borde con una flecha hacia donde está. Una por jugador: la nueva reemplaza a la anterior y 'clear' la quita. Se van
+// solas a los PING_TTL_MS. El minimapa las lee con list().
 
 import { iconSvg } from './icons.js';
 import * as THREE from 'three';
-import { PING_KINDS, PING_MAX_PER_PLAYER, PING_TOGGLE_M } from '/shared/pings.js';
+import { PING_KINDS, PING_CLEAR } from '/shared/pings.js';
 
-const EDGE_PAD = 46;
+const EDGE_PAD = 34;
 const _v = new THREE.Vector3();
 const _camDir = new THREE.Vector3();
+const _to = new THREE.Vector3();
 
 function injectStyle() {
   if (document.getElementById('ping-style')) return;
@@ -19,41 +20,32 @@ function injectStyle() {
   style.textContent = `
     #ping-layer { position: fixed; inset: 0; pointer-events: none; z-index: 19; overflow: hidden; }
     .ping { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center;
-      transform: translate(-50%, -100%); will-change: transform; transition: opacity .25s; }
-    .ping-dia { width: 26px; height: 26px; transform: rotate(45deg); border: 2px solid #fff; border-radius: 4px;
-      display: grid; place-items: center; box-shadow: 0 0 12px var(--c), 0 2px 6px rgba(0,0,0,.6); background: var(--c); }
-    .ping-dia span { transform: rotate(-45deg); font: 900 14px/1 system-ui, sans-serif; color: #111; }
-    .ping-txt { margin-top: 6px; padding: 2px 7px; border-radius: 4px; background: rgba(10,10,14,.72);
-      font: 700 11px/1.25 system-ui, sans-serif; color: #fff; text-align: center; white-space: nowrap;
-      border-left: 3px solid var(--c); text-shadow: 0 1px 2px #000; }
-    .ping-txt b { color: var(--c); }
-    .ping-dist { font-weight: 600; color: #e5e7eb; }
-    .ping-arrow { position: absolute; top: 50%; left: 50%; width: 0; height: 0; display: none;
-      border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 11px solid var(--c); }
+      will-change: transform; transition: opacity .25s; }
+    .ping-ico { width: 18px; height: 18px; color: var(--c); filter: drop-shadow(0 0 1px #000) drop-shadow(0 1px 2px rgba(0,0,0,.8)); }
+    .ping-ico svg { width: 100%; height: 100%; display: block; stroke-width: 2.6; }
+    .ping-txt { margin-top: 1px; font: 700 10px/1.2 system-ui, sans-serif; color: #fff; text-align: center;
+      white-space: nowrap; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
+    .ping-dist { color: var(--c); filter: brightness(1.35); }
+    .ping-arrow { position: absolute; top: 9px; left: 50%; width: 0; height: 0; display: none;
+      border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 8px solid var(--c); }
     .ping.off .ping-arrow { display: block; }
-    .ping.off .ping-txt { display: none; }
-    .ping.pop .ping-dia { animation: pingPop .45s ease-out; }
-    @keyframes pingPop { 0% { transform: rotate(45deg) scale(2.2); opacity: 0 } 100% { transform: rotate(45deg) scale(1); opacity: 1 } }
-    .ping-ring { position: absolute; left: 50%; top: 13px; width: 26px; height: 26px; margin: -13px 0 0 -13px;
-      border: 2px solid var(--c); border-radius: 50%; animation: pingRing 1.4s ease-out infinite; }
-    @keyframes pingRing { 0% { transform: scale(.6); opacity: .9 } 100% { transform: scale(2.4); opacity: 0 } }
+    .ping.off .ping-who { display: none; }
+    .ping.pop .ping-ico { animation: pingPop .3s ease-out; }
+    @keyframes pingPop { 0% { transform: scale(1.8); opacity: 0 } 100% { transform: scale(1); opacity: 1 } }
   `;
   document.head.appendChild(style);
 }
 
-const PING_ICON = { enemy: 'triangle-alert', loot: 'package', vehicle: 'car', go: 'arrow-down' };
-
 /**
  * @param {{ camera: THREE.PerspectiveCamera, getSelfId: () => string | null, getSelfPos: () => {x:number,y:number,z:number},
- *   getTargetPos?: (id: string) => {x:number,y:number,z:number} | null, onAdd?: (ping: object, mine: boolean) => void }} deps
- *   getTargetPos: dónde se ve ahora el enemigo marcado (null si ya no se le ve)
+ *   onAdd?: (ping: object, mine: boolean) => void }} deps
  */
-export function createPingMarkers({ camera, getSelfId, getSelfPos, getTargetPos = null, onAdd = null }) {
+export function createPingMarkers({ camera, getSelfId, getSelfPos, onAdd = null }) {
   injectStyle();
   const layer = document.createElement('div');
   layer.id = 'ping-layer';
   document.body.appendChild(layer);
-  /** @type {Array<{ id: number, from: string, name: string, kind: string, x: number, y: number, z: number, label?: string, targetId?: string, born: number, ttl: number, el: HTMLElement, dist: HTMLElement }>} */
+  /** @type {Array<{ id: number, from: string, name: string, kind: string, x: number, y: number, z: number, born: number, ttl: number, el: HTMLElement, dist: HTMLElement, arrow: HTMLElement }>} */
   const pings = [];
 
   function remove(i) {
@@ -61,52 +53,53 @@ export function createPingMarkers({ camera, getSelfId, getSelfPos, getTargetPos 
     pings.splice(i, 1);
   }
 
+  function removeFrom(from) {
+    for (let i = pings.length - 1; i >= 0; i--) if (pings[i].from === from) remove(i);
+  }
+
   function build(p) {
     const spec = PING_KINDS[p.kind];
     const el = document.createElement('div');
     el.className = 'ping pop';
     el.style.setProperty('--c', spec.color);
-    const ring = document.createElement('div');
-    ring.className = 'ping-ring';
-    const dia = document.createElement('div');
-    dia.className = 'ping-dia';
-    const icon = document.createElement('span');
-    icon.innerHTML = iconSvg(PING_ICON[p.kind] || 'target');
-    dia.appendChild(icon);
+    const ico = document.createElement('div');
+    ico.className = 'ping-ico';
+    ico.innerHTML = iconSvg(spec.icon);
     const arrow = document.createElement('div');
     arrow.className = 'ping-arrow';
     const txt = document.createElement('div');
     txt.className = 'ping-txt';
-    const what = document.createElement('b');
-    what.textContent = p.label || spec.label;
-    const who = document.createTextNode(p.from === getSelfId() ? '' : ` · ${p.name || ''}`);
     const dist = document.createElement('div');
     dist.className = 'ping-dist';
-    txt.append(what, who, dist);
-    el.append(ring, dia, arrow, txt);
+    const who = document.createElement('div');
+    who.className = 'ping-who';
+    who.textContent = p.name || '';
+    txt.append(dist, who);
+    el.append(ico, arrow, txt);
     layer.appendChild(el);
-    return { el, dist };
+    return { el, dist, arrow };
   }
 
   return {
-    /** Marca que llegó del servidor (propia o de un compañero). */
+    /** Marca que llegó del servidor (propia o de un compañero); 'clear' quita la de ese jugador. */
     add(p) {
+      if (p.kind === PING_CLEAR) {
+        removeFrom(p.from);
+        return;
+      }
       if (!PING_KINDS[p.kind]) return;
       const mine = p.from === getSelfId();
-      // Marcar encima de una marca propia del mismo tipo la quita
-      for (let i = pings.length - 1; i >= 0; i--) {
-        const q = pings[i];
-        if (q.from === p.from && q.kind === p.kind && Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) < PING_TOGGLE_M) {
-          remove(i);
-          return;
-        }
-      }
-      // Como mucho unas pocas por jugador: la más vieja se va
-      const own = pings.filter((q) => q.from === p.from);
-      if (own.length >= PING_MAX_PER_PLAYER) remove(pings.indexOf(own[0]));
-      const { el, dist } = build(p);
-      pings.push({ ...p, born: performance.now(), ttl: PING_KINDS[p.kind].ttlMs, el, dist });
+      // Una por jugador: la nueva (o la roja que reemplaza a la azul recién puesta) quita la anterior
+      removeFrom(p.from);
+      const { el, dist, arrow } = build(p);
+      pings.push({ ...p, born: performance.now(), ttl: PING_KINDS[p.kind].ttlMs, el, dist, arrow });
       onAdd?.(p, mine);
+    },
+
+    /** Marca viva de un jugador (o null). */
+    ownedBy(from) {
+      const p = pings.find((q) => q.from === from);
+      return p ? { kind: p.kind, x: p.x, y: p.y, z: p.z } : null;
     },
 
     /** Marcas vivas (para el minimapa): { kind, x, z, color }. */
@@ -132,17 +125,8 @@ export function createPingMarkers({ camera, getSelfId, getSelfPos, getTargetPos 
           remove(i);
           continue;
         }
-        // La de enemigo sigue al enemigo mientras se le vea
-        if (p.targetId && getTargetPos) {
-          const t = getTargetPos(p.targetId);
-          if (t) {
-            p.x = t.x;
-            p.y = t.y + 1.9;
-            p.z = t.z;
-          }
-        }
         _v.set(p.x, p.y, p.z);
-        const behind = _v.clone().sub(camera.position).dot(_camDir) < 0;
+        const behind = _to.copy(_v).sub(camera.position).dot(_camDir) < 0;
         _v.project(camera);
         let sx = (_v.x * 0.5 + 0.5) * w;
         let sy = (-_v.y * 0.5 + 0.5) * h;
@@ -165,9 +149,9 @@ export function createPingMarkers({ camera, getSelfId, getSelfPos, getTargetPos 
           rot = Math.atan2(dy, dx) + Math.PI / 2;
         }
         p.el.classList.toggle('off', off);
-        p.el.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) translate(-50%, -50%)`;
-        const arrow = p.el.querySelector('.ping-arrow');
-        if (arrow) arrow.style.transform = `translate(-50%, -50%) rotate(${rot}rad) translateY(-26px)`;
+        // El ícono queda justo sobre el punto (su centro); el texto, debajo
+        p.el.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) translate(-50%, -9px)`;
+        if (off) p.arrow.style.transform = `translate(-50%, -50%) rotate(${rot}rad) translateY(-17px)`;
         p.dist.textContent = `${Math.round(Math.hypot(p.x - self.x, p.y - self.y, p.z - self.z))} m`;
         // Se apaga en el último segundo
         p.el.style.opacity = String(Math.min(1, (p.ttl - age) / 1000));

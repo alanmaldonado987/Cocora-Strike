@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { WINDOW_GLB_STYLES, DOOR_GLB_STYLES } from '/shared/map/openingStyles.js';
-import { MODEL_TEX, buildColonialWindowGroup } from '/Modelos%203D/cocoraModels.js';
+import { MODEL_TEX, buildColonialWindowGroup } from '../models/cocoraModels.js';
 import { markSharedCocoraResource } from './cocoraAssets.js';
 import { shrinkTexture, textureLimitFor } from '../core/textureBudget.js';
 import { mergeSceneToWorldGeometry } from './modelMerge.js';

@@ -30,6 +30,7 @@ import {
   isSwimmingAt,
   getSwimFloatY,
   resolveSlidingHorizontal,
+  slideStepsOver,
   stepCharacterPhysics
 } from './collision.js';
 import { findVaultableObstacle } from './vault.js';
@@ -72,6 +73,7 @@ function swimClimbObstacleTop(map, x0, z0, x1, z1, minY, maxY) {
 const _flowOut = { x: 0, z: 0 };
 import { stepVehicle, createVehicleEvents, resetVehicleEvents } from './vehicleController.js';
 import { VEHICLE_TYPES, seatWorldPos, SEATED_FEET_BELOW_SEAT } from '../vehicles.js';
+import { dcos, dexp, dsin } from '../detMath.js';
 
 /**
  * Amortiguación exponencial independiente de los FPS.
@@ -82,7 +84,7 @@ import { VEHICLE_TYPES, seatWorldPos, SEATED_FEET_BELOW_SEAT } from '../vehicles
  * @returns {number}
  */
 function dampScalar(current, target, lambda, dt) {
-  return current + (target - current) * (1 - Math.exp(-lambda * dt));
+  return current + (target - current) * (1 - dexp(-lambda * dt));
 }
 
 /**
@@ -352,6 +354,34 @@ export function hasCapsuleClearance(map, x, footY, z, radius = PLAYER_RADIUS, he
     }
   }
   return true;
+}
+
+/**
+ * Apoyo para aterrizar del paracaídas: la cima más alta que toca la huella de los pies entre lo que el choque
+ * horizontal deja pasar como escalón (slideStepsOver: barandas y poyos bajos, aleros y pisos transitables). Al bajar
+ * sin apoyarse en eso, quedaba dentro del cuerpo y el choque lo sacaba por la cara más cercana, a veces dentro de la
+ * pared de una casa (hasta 2 m en un paso).
+ * @returns {number} -Infinity si no hay nada
+ */
+function queryLandingStepY(map, wx, wy, wz, radius = PLAYER_RADIUS) {
+  let bestY = -Infinity;
+  if (!map?.colliders) return bestY;
+  const near = map.colliders.queryNear(wx, wz, radius + 0.35);
+  for (let i = 0; i < near.length; i++) {
+    const c = near[i];
+    if (c.enabled === false || c.maxY <= bestY || !slideStepsOver(c, wy)) continue;
+    if (c.type === 'box') {
+      const dx = wx - Math.max(c.minX, Math.min(c.maxX, wx));
+      const dz = wz - Math.max(c.minZ, Math.min(c.maxZ, wz));
+      if (dx * dx + dz * dz < radius * radius) bestY = c.maxY;
+    } else if (c.type === 'cylinder') {
+      const dx = wx - c.x;
+      const dz = wz - c.z;
+      const rSum = c.r + radius;
+      if (dx * dx + dz * dz < rSum * rSum) bestY = c.maxY;
+    }
+  }
+  return bestY;
 }
 
 // Obtiene la superficie de soporte bajo los pies incluyendo escalones/bordillos sólidos hasta maxReachAboveFeet
@@ -744,8 +774,8 @@ function stepPlayerCore(state, input, dt, map, options = {}) {
       ev.parachuteClosed = true;
     }
 
-    state.airMomentumX = (state.airMomentumX || 0) * Math.exp(-1.9 * dt);
-    state.airMomentumZ = (state.airMomentumZ || 0) * Math.exp(-1.9 * dt);
+    state.airMomentumX = (state.airMomentumX || 0) * dexp(-1.9 * dt);
+    state.airMomentumZ = (state.airMomentumZ || 0) * dexp(-1.9 * dt);
 
     const baseHSpeed =
       state.state === PLAYER_STATE.SKYDIVING
@@ -770,7 +800,7 @@ function stepPlayerCore(state, input, dt, map, options = {}) {
       PARACHUTE_CONFIG
     );
     if (state.state === PLAYER_STATE.SKYDIVING && wishLen > 0) {
-      const fwdAlign = wishX * Math.sin(state.yaw || 0) + wishZ * Math.cos(state.yaw || 0);
+      const fwdAlign = wishX * dsin(state.yaw || 0) + wishZ * dcos(state.yaw || 0);
       if (fwdAlign > 0.2 && state.pitch < 0.05) {
         // Impulsar con W hacia adelante/abajo refuerza la velocidad de picada
         const wBoost = 1.4 * fwdAlign * Math.min(1, (-state.pitch + 0.15) / 0.55);
@@ -804,11 +834,11 @@ function stepPlayerCore(state, input, dt, map, options = {}) {
       // Sin pulsar teclas: planea suavemente hacia la dirección donde mira la cámara (menos avance si cae en picada)
       const autoRatio =
         state.state === PLAYER_STATE.SKYDIVING
-          ? (PARACHUTE_CONFIG.freefallAutoGlideRatio ?? 0.38) * Math.max(0.16, Math.cos(state.pitch || 0))
+          ? (PARACHUTE_CONFIG.freefallAutoGlideRatio ?? 0.38) * Math.max(0.16, dcos(state.pitch || 0))
           : (PARACHUTE_CONFIG.canopyAutoGlideRatio ?? 0.25);
       const autoSpeed = baseHSpeed * autoRatio;
-      targetAirVx = Math.sin(state.yaw || 0) * autoSpeed + state.airMomentumX;
-      targetAirVz = Math.cos(state.yaw || 0) * autoSpeed + state.airMomentumZ;
+      targetAirVx = dsin(state.yaw || 0) * autoSpeed + state.airMomentumX;
+      targetAirVz = dcos(state.yaw || 0) * autoSpeed + state.airMomentumZ;
     }
     const airVx = dampScalar(state.vx || 0, targetAirVx, 10.0, dt);
     const airVz = dampScalar(state.vz || 0, targetAirVz, 10.0, dt);
@@ -833,7 +863,7 @@ function stepPlayerCore(state, input, dt, map, options = {}) {
       state.airPeakY = state.y;
     }
 
-    const updatedFloorY = map.getFloorBelowY(state.x, state.y + 0.7, state.z);
+    const updatedFloorY = Math.max(map.getFloorBelowY(state.x, state.y + 0.7, state.z), queryLandingStepY(map, state.x, state.y, state.z));
     const splashWaterDepth = getWaterDepthAt(map, state.x, state.z);
     // (nivel del agua de cada mapa: el Gran Malecón tiene el suyo, no el del Cocora)
     if (splashWaterDepth > SWIM_CONFIG.swimDepth && state.y <= (/** @type {any} */ (map).waterLevel ?? WATER_LEVEL) + 0.2) {
@@ -947,7 +977,7 @@ function stepPlayerCore(state, input, dt, map, options = {}) {
     stepCharacterPhysics(map, state, state.vx + flowVx, state.vz + flowVz, dt, 0, PLAYER_RADIUS, PLAYER_HEIGHT);
     const targetFloatY = getSwimFloatY(map, state.x, state.z);
     // Bucear (mantener agacharse): baja hasta el lecho o maxDiveDepth bajo la flotación; al soltar sube a la superficie.
-    // Con la cabeza bajo el agua se gasta el aliento (server/room/swimming.js)
+    // Con la cabeza bajo el agua se gasta el aliento (rust/cocora-sala/src/agua.rs)
     if (crouchHeld) {
       // (desde la superficie del agua de este mapa: el Malecón la tiene a -1.38 y no a 12.4 como el Cocora)
       const bed = map.getFloorBelowY(state.x, /** @type {any} */ (map).waterLevel ?? WATER_LEVEL, state.z) + 0.05;
@@ -1033,8 +1063,8 @@ function stepPlayerCore(state, input, dt, map, options = {}) {
   // Activación de slide en carrera o alternancia de postura agachada
   if (state.onGround && !state.isVaulting) {
     const curHorizSpeed = Math.hypot(state.vx, state.vz);
-    const fwdX = Math.sin(state.yaw);
-    const fwdZ = Math.cos(state.yaw);
+    const fwdX = dsin(state.yaw);
+    const fwdZ = dcos(state.yaw);
     const velDirX = curHorizSpeed > 0.1 ? state.vx / curHorizSpeed : fwdX;
     const velDirZ = curHorizSpeed > 0.1 ? state.vz / curHorizSpeed : fwdZ;
     const forwardAlign = velDirX * fwdX + velDirZ * fwdZ;
@@ -1112,8 +1142,8 @@ function stepPlayerCore(state, input, dt, map, options = {}) {
   // Activación de salto (suelo + coyote time + jump buffer) / vaulting / paracaídas en altura
   const canCoyoteOrGroundJump = state.onGround || state.coyoteTimer > 0;
   if (!state.isVaulting && state.jumpBufferTimer > 0 && canCoyoteOrGroundJump) {
-    const fwdX = Math.sin(state.yaw);
-    const fwdZ = Math.cos(state.yaw);
+    const fwdX = dsin(state.yaw);
+    const fwdZ = dcos(state.yaw);
     const pressingForward = wishX * fwdX + wishZ * fwdZ > 0.45;
     const vaultTarget =
       state.onGround && pressingForward
@@ -1193,7 +1223,7 @@ function stepPlayerCore(state, input, dt, map, options = {}) {
     state.x = state.vaultStartX + (state.vaultEndX - state.vaultStartX) * smoothT;
     state.z = state.vaultStartZ + (state.vaultEndZ - state.vaultStartZ) * smoothT;
     const baseLinearY = state.vaultStartY + (state.vaultEndY - state.vaultStartY) * smoothT;
-    const arcLift = Math.sin(vt * Math.PI) * Math.max(0.35, state.vaultApexY - baseLinearY);
+    const arcLift = dsin(vt * Math.PI) * Math.max(0.35, state.vaultApexY - baseLinearY);
     state.y = baseLinearY + arcLift;
     state.vy = 0;
     state.vx = (state.x - prevX) / dt;

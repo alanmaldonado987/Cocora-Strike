@@ -1,0 +1,17 @@
+[package]
+name = "cocora-wasm"
+version = "0.1.0"
+description = "Funciones del núcleo de CocoraStrike que el cliente y Node llaman desde JavaScript (WASM)"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+cocora-map = { path = "../cocora-map" }
+cocora-math = { path = "../cocora-math" }
+cocora-proto = { path = "../cocora-proto" }
+cocora-sim = { path = "../cocora-sim" }
+wasm-bindgen = "=0.2.130"

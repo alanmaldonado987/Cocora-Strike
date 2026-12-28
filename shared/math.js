@@ -10,6 +10,7 @@ import {
   ANIMATION_FEEL_CONFIG
 } from './config.js';
 import { pinchRiverHalfWidth } from './map/bridges.js';
+import { dcos, dexp, dsin } from './detMath.js';
 
 /**
  * Generador pseudoaleatorio determinista (mulberry32) a partir de una semilla entera.
@@ -56,7 +57,7 @@ export function smoothstep(t) {
  * (Antes duplicada en client/js/player.js y client/js/world.js.)
  */
 export function damp(current, target, lambda, dt) {
-  return current + (target - current) * (1 - Math.exp(-lambda * dt));
+  return current + (target - current) * (1 - dexp(-lambda * dt));
 }
 
 /**
@@ -71,7 +72,7 @@ export function stepCriticallyDampedSpring(state, target, omega, dt) {
     return target;
   }
   const delta = state.value - target;
-  const exp = Math.exp(-omega * dt);
+  const exp = dexp(-omega * dt);
   const c2 = state.vel + omega * delta;
   state.value = target + (delta + c2 * dt) * exp;
   state.vel = (state.vel - omega * c2 * dt) * exp;
@@ -92,7 +93,7 @@ export function stepCriticallyDampedSpring3D(pos, vel, target, omega, dt) {
     vel.z = 0;
     return pos;
   }
-  const exp = Math.exp(-omega * dt);
+  const exp = dexp(-omega * dt);
 
   const dx = pos.x - target.x;
   const cx = vel.x + omega * dx;
@@ -168,7 +169,7 @@ export function stepFireAccumulator(cadenceState, dt, triggerHeld, triggerPresse
  */
 export function stepRecoilSpring(recoilState, dt, cfg) {
   if (!(dt > 0)) return recoilState;
-  const returnDecay = Math.exp(-cfg.recoilReturnOmega * (recoilState.recover || 1) * dt);
+  const returnDecay = dexp(-cfg.recoilReturnOmega * (recoilState.recover || 1) * dt);
   recoilState.targetPitch *= returnDecay;
   recoilState.targetYaw *= returnDecay;
   if (Math.abs(recoilState.targetPitch) < 1e-5) recoilState.targetPitch = 0;
@@ -177,7 +178,7 @@ export function stepRecoilSpring(recoilState, dt, cfg) {
 
   // Resorte críticamente amortiguado en línea (idéntico a stepCriticallyDampedSpring, sin objetos temporales)
   const omega = cfg.recoilKickOmega;
-  const exp = Math.exp(-omega * dt);
+  const exp = dexp(-omega * dt);
 
   const dp = recoilState.pitch - recoilState.targetPitch;
   const cp = recoilState.pitchVel + omega * dp;
@@ -234,7 +235,7 @@ export function stepPoseWeights(weights, info, dt, cfg = ANIMATION_FEEL_CONFIG) 
     tIdle = 1;
   }
 
-  const alpha = dt > 0 ? 1 - Math.exp(-(cfg.poseBlendRate || 12) * dt) : 1;
+  const alpha = dt > 0 ? 1 - dexp(-(cfg.poseBlendRate || 12) * dt) : 1;
   weights.idle += (tIdle - weights.idle) * alpha;
   weights.walk += (tWalk - weights.walk) * alpha;
   weights.sprint += (tSprint - weights.sprint) * alpha;
@@ -356,7 +357,7 @@ export function worldToGridZ(wz) {
  * @returns {number}
  */
 export function getRiverCenterWorldX(wz) {
-  return -48 + Math.sin(wz * 0.012) * 38 + Math.cos(wz * 0.006) * 18 + wz * 0.07;
+  return -48 + dsin(wz * 0.012) * 38 + dcos(wz * 0.006) * 18 + wz * 0.07;
 }
 
 /**
@@ -364,7 +365,7 @@ export function getRiverCenterWorldX(wz) {
  */
 export function getWaterChannelAt(wz) {
   const centerX = getRiverCenterWorldX(wz);
-  const baseHalfW = 10.4 + Math.sin(wz * 0.024) * 0.65;
+  const baseHalfW = 10.4 + dsin(wz * 0.024) * 0.65;
 
   if (wz <= LAGOON_CONFIG.mouthStartZ) {
     // Donde un puente lo pide (shared/map/bridges.js, modo 'angosto'), el cauce se estrecha
@@ -384,7 +385,7 @@ export function getWaterChannelAt(wz) {
     openT = Math.sqrt(Math.max(0, 1 - u * u)) * smoothstep(1 - Math.max(0, (u - 0.82) / 0.18));
   }
 
-  const organicShore = 1 + 0.065 * Math.sin(wz * 0.085 + 0.7) + 0.045 * Math.cos(wz * 0.15 - 0.4);
+  const organicShore = 1 + 0.065 * dsin(wz * 0.085 + 0.7) + 0.045 * dcos(wz * 0.15 - 0.4);
   const lagoonHalfW = radiusX * organicShore;
 
   let halfWidth;
@@ -411,7 +412,7 @@ export function getWaterChannelAt(wz) {
  */
 export function getWaterProfileAt(wx, wz) {
   const ch = getWaterChannelAt(wz);
-  const asymOffset = ch.lagoonFactor * (4.2 * Math.sin((wz - 210) * 0.045));
+  const asymOffset = ch.lagoonFactor * (4.2 * dsin((wz - 210) * 0.045));
   const effCenterX = ch.centerX + asymOffset;
   const distCenter = Math.abs(wx - effCenterX);
   const distFromEdge = ch.active ? distCenter - ch.halfWidth : 999;

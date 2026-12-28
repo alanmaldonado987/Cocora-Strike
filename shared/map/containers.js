@@ -7,7 +7,7 @@
 
 import { quarterTurnRect } from '../physics/collisionProxy.js';
 
-/** Vida de un contenedor: un C4 pegado o dos cohetes (server/room/containers.js). */
+/** Vida de un contenedor: un C4 pegado o dos cohetes (rust/cocora-sala/src/contenedores.rs). */
 export const CONTAINER_HP = 240;
 
 /**

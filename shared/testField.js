@@ -1,7 +1,7 @@
 // shared/testField.js
 // Campo de pruebas: comandos que acepta el servidor (C2S.TEST_FIELD_CMD) y sus palabras, compartidos por la consola
-// del cliente (client/js/ui/consoleCommands.js), el saneado del servidor (server/validation.js) y quien los ejecuta
-// (server/room/testField.js). El mapa y sus zonas están en shared/map/flatMap.js.
+// del cliente (client/js/ui/consoleCommands.js), el saneado del servidor (rust/cocora-server/src/limpieza.rs) y quien los ejecuta
+// (rust/cocora-sala/src/campo.rs). El mapa y sus zonas están en shared/map/flatMap.js.
 // @ts-check
 
 /** Comandos del servidor (lo que viaja en `cmd`). */

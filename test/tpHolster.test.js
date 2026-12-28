@@ -11,7 +11,7 @@ const ownsOf = (...ids) => (id) => ids.includes(id);
 
 test('tpHolster: cada arma tiene su sitio (larga y pesada a la espalda, pistola al muslo, machete al cinto)', () => {
   for (const id of Object.keys(WEAPONS)) assert.ok(id in HOLSTER_SPOT_OF, `sin sitio: ${id}`);
-  for (const id of ['smg', 'assault_rifle', 'rifle', 'shotgun', 'sniper', 'lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco']) assert.equal(holsterSpotOf(id), 'back', id);
+  for (const id of ['smg', 'assault_rifle', 'rifle', 'shotgun', 'sniper', 'lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin']) assert.equal(holsterSpotOf(id), 'back', id);
   assert.equal(holsterSpotOf('pistol'), 'thigh');
   assert.equal(holsterSpotOf('revolver'), 'thigh');
   assert.equal(holsterSpotOf('fists'), 'belt');

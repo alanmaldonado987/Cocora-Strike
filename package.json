@@ -5,15 +5,13 @@
   "type": "module",
   "main": "desktop/client/main.js",
   "scripts": {
-    "start": "node server/index.js",
-    "dev": "node --watch server/index.js",
+    "start": "node tools/rust/arrancar.mjs",
+    "dev": "node tools/rust/arrancar.mjs --vigilar",
     "cliente": "electron desktop/client/main.js",
-    "servidor": "electron desktop/server/main.js",
     "dist:cliente": "electron-builder --config electron-builder.cliente.json",
-    "dist:servidor": "electron-builder --config electron-builder.servidor.json",
-    "dist:win": "npm run dist:servidor && npm run dist:cliente",
-    "dist:portable": "npm run dist:portable:servidor && npm run dist:portable:cliente",
-    "dist:portable:servidor": "electron-builder --config electron-builder.servidor.json --win portable -c.electronDist=node_modules/electron/dist -c.portable.artifactName=CocoraStrike-Servidor-${version}-portable.${ext}",
+    "compilar:servidor": "cargo build --release --locked -p cocora-server --manifest-path rust/Cargo.toml",
+    "dist:win": "npm run dist:cliente",
+    "dist:portable": "npm run dist:portable:cliente",
     "dist:portable:cliente": "electron-builder --config electron-builder.cliente.json --win portable -c.electronDist=node_modules/electron/dist -c.portable.artifactName=CocoraStrike-${version}-portable.${ext}",
     "lint": "eslint .",
     "test": "node --test \"test/*.test.js\"",
@@ -26,6 +24,7 @@
     "import:elementos": "node tools/import_elementos_3d.mjs",
     "casas": "node tools/bake_casas_3d.mjs",
     "casas:ver": "node tools/bake_casas_3d.mjs --dump",
+    "visor:casas": "node tools/visor_casas.mjs",
     "puentes": "node tools/bake_casas_3d.mjs --puentes",
     "puentes:ver": "node tools/bake_casas_3d.mjs --puentes --dump",
     "eventos": "node tools/bake_casas_3d.mjs --eventos",
@@ -36,17 +35,17 @@
     "escenarios": "node tools/bake_scenarios.mjs",
     "contenedores": "node tools/bake_contenedores.mjs",
     "barco": "node tools/bake_barco.mjs",
-    "ambiente": "node tools/bake_ambiente.mjs"
+    "ambiente": "node tools/bake_ambiente.mjs",
+    "repetir": "cargo run --release --locked --quiet -p cocora-sala --bin repetir --manifest-path rust/Cargo.toml --",
+    "informes": "node tools/replay/readReports.mjs",
+    "wasm": "node tools/rust/compilarWasm.mjs"
   },
   "engines": {
     "node": ">=18.14"
   },
   "dependencies": {
     "@dimforge/rapier3d-deterministic-compat": "0.21.0",
-    "@recast-navigation/core": "^0.44.0",
-    "@recast-navigation/generators": "^0.44.0",
     "animouse": "^0.10.0",
-    "express": "^4.21.2",
     "postprocessing": "^6.39.6",
     "socket.io": "^4.8.1",
     "three": "^0.187.0",
@@ -62,14 +61,12 @@
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
     "eslint": "^9.39.5",
+    "express": "^4.21.2",
     "globals": "^17.14.0",
     "meshoptimizer": "^1.3.0",
     "sharp": "^0.33.5",
     "typescript": "^5.9.3"
   },
   "productName": "Cocora Strike",
-  "author": "Cocora Strike",
-  "optionalDependencies": {
-    "bufferutil": "^4.2.0"
-  }
+  "author": "Cocora Strike"
 }

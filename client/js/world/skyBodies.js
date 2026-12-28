@@ -13,6 +13,7 @@ import {
   resolveCloudiness,
   sanitizeCloudiness
 } from '/shared/mapData.js';
+import { applySoftClouds } from './realMaterials.js';
 import { loadCocoraGltf, markSharedCocoraResource } from './cocoraAssets.js';
 import { _tmpEuler, _tmpMat4, _tmpQuatA, _tmpScale, _tmpVecA } from './common.js';
 
@@ -206,6 +207,7 @@ export const skyBodiesMethods = {
       mat.side = THREE.DoubleSide;
       mat.forceSinglePass = true;
       mat.opacity = layer.baseOpacity;
+      applySoftClouds(mat);
       this.sharedMaterials.add(mat);
 
       const inst = new THREE.InstancedMesh(layer.geometry, mat, MAX_3D_CLOUDS);
@@ -317,8 +319,9 @@ export const skyBodiesMethods = {
     }
   },
 
-  /** ¿Se dibuja esa capa de nube en la calidad de ahora? */
+  /** ¿Se dibuja esa capa de nube en la calidad de ahora? (`skyCloudsOff`: apagadas en el campo de pruebas) */
   skyCloudLayerShown(i) {
+    if (this.skyCloudsOff) return false;
     return !this.qualityPreset?.lowDetail || i < LOW_DETAIL_CLOUD_LAYERS;
   },
 

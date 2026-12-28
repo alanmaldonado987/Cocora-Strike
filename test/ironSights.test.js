@@ -35,9 +35,9 @@ test('miras de hierro: las 8 armas de fuego del arsenal tienen su línea medida'
 });
 
 test('riel: cada arma que acepta ópticas tiene riel medido', () => {
-  // El AWM (sniper) lleva su telescópica de fábrica y solo admite visión nocturna: queda fuera
+  // El AWM (sniper) y la .50 (heavy_sniper) llevan su telescópica de fábrica y solo admiten visión nocturna: quedan fuera
   for (const slot of [...FIREARM_SLOTS, 'lmg_m60']) {
-    if (slot === 'sniper' || compatibleSights(slot).length === 0) continue;
+    if (slot === 'sniper' || slot === 'heavy_sniper' || compatibleSights(slot).length === 0) continue;
     const id = WEAPON_VARIANTS[slot][0].id;
     const m = new THREE.Group();
     applyIronSights(m, id);

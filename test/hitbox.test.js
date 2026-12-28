@@ -3,7 +3,6 @@
 // (shared/spread.js) y los bots, que siguen acertando lo de antes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GameRoom } from '../server/gameRoom.js';
 import { PLAYER_STATE, MOVE_MODE, WEAPONS } from '../shared/config.js';
 import { HITBOX_POSES, hitboxPoseOf, rayCapsule, rayHitsBody, zoneDamageMult, bodyPoint } from '../shared/hitbox.js';
 import { shotSpread } from '../shared/spread.js';
@@ -81,59 +80,6 @@ test('daño por zona: brazos y piernas menos, el abdomen algo menos que el pecho
   assert.ok(WEAPONS.sniper.damage * zoneDamageMult('head', WEAPONS.sniper) >= 100);
 });
 
-function duel() {
-  const sent = [];
-  const io = { emit: (ev, data) => sent.push({ ev, data }), to: () => ({ emit() {} }) };
-  const room = new GameRoom(io);
-  for (const id of ['a', 'b']) room.addHumanPlayer({ id, emit() {} }, id);
-  room.startGame({ autoFillBots: false, botCount: 0 });
-  clearInterval(room.tickInterval);
-  const [a, b] = ['a', 'b'].map((id) => room.players.get(id));
-  // Muy por encima del mapa: nada en medio
-  for (const [p, z, yaw] of [[a, 0, 0], [b, 20, Math.PI]]) Object.assign(p, { state: PLAYER_STATE.GROUND, alive: true, hp: 100, armor: 0, shield: 0, x: 0, y: 150, z, yaw, pitch: 0, moveMode: MOVE_MODE.IDLE, onGround: true });
-  a.equipped = 'assault_rifle';
-  a.weapons.assault_rifle = { unlocked: true, mag: 30 };
-  const fire = (dx, y) => {
-    a.lastShotAt = 0;
-    b.hp = 100;
-    const o = { x: a.x, y: a.y + 1.64, z: a.z };
-    const d = { x: b.x + dx - o.x, y: b.y + y - o.y, z: b.z - o.z };
-    const l = Math.hypot(d.x, d.y, d.z);
-    room.executeAuthoritativeShot(a, o, { x: d.x / l, y: d.y / l, z: d.z / l }, a.equipped);
-    return 100 - b.hp;
-  };
-  return { room, a, b, fire, sent };
-}
-
-test('en la partida: cada zona quita lo suyo y un tiro al lado no quita nada', () => {
-  const { b, fire, sent } = duel();
-  const m4 = WEAPONS.assault_rifle;
-  assert.equal(fire(0, 1.65), Math.round(m4.damage * m4.headshotMult), 'cabeza');
-  assert.equal(sent.findLast((m) => m.ev === 'player_damaged').data.zone, 'head');
-  assert.equal(fire(0, 1.2), m4.damage, 'pecho');
-  assert.equal(fire(-0.06, 0.35), Math.round(m4.damage * 0.72), 'pierna');
-  for (const side of [-0.5, 0.5]) assert.equal(fire(side, 1.2), 0, 'antes un tiro a medio metro del centro daba');
-  b.isProne = true;
-  assert.equal(fire(0, 1.2), 0, 'tumbado, por encima');
-});
-
-test('rebobinado: cuenta la postura y el giro que tenía cuando se le disparó', () => {
-  const { room, a, b } = duel();
-  const t = Date.now();
-  room.recordPositionHistory(t - 100);
-  b.isProne = true;
-  room.recordPositionHistory(t);
-  const o = { x: 0, y: b.y + 1.65, z: 0 };
-  const shot = (viewTime) => {
-    a.lastShotAt = 0;
-    b.hp = 100;
-    room.executeAuthoritativeShot(a, o, { x: 0, y: 0, z: 1 }, 'assault_rifle', 1, viewTime);
-    return b.hp < 100;
-  };
-  assert.equal(shot(t - 100), true, 'lo vio de pie');
-  assert.equal(shot(t), false, 'ya estaba en el suelo');
-});
-
 test('puntería: quieto < andando < corriendo < saltando; agachado y apuntando mejor; el subfusil se mueve mejor', () => {
   const at = (w, s) => shotSpread(w, WEAPONS[w], s);
   for (const w of ['pistol', 'smg', 'assault_rifle', 'rifle', 'sniper', 'lmg_m60']) {
@@ -147,4 +93,62 @@ test('puntería: quieto < andando < corriendo < saltando; agachado y apuntando m
   assert.ok(at('sniper', {}) > 2 * at('assault_rifle', {}), 'el francotirador de cadera no acierta de lejos');
   assert.equal(at('javelin', { airborne: true }), 0);
   assert.equal(at('sniper', { ads: true, scoped: true }), WEAPONS.sniper.spread * 0.08, 'quieto y con la óptica, clavado');
+});
+
+// ---- Posturas por dirección de avance (locomoción en 8 direcciones: shared/hitboxLoco8.data.js) ----
+const { moveDirKey } = await import('../shared/hitbox.js');
+
+test('dirección de avance: la más cercana de las 8 respecto de la vista; quieto o sin velocidad, ninguna', () => {
+  const at = (yaw, fwd, side) => {
+    // (el frente del avatar es (sen yaw, cos yaw) y su izquierda (cos yaw, -sen yaw))
+    const s = Math.sin(yaw), c = Math.cos(yaw);
+    return moveDirKey({ yaw, vx: fwd * s + side * c, vz: fwd * c - side * s });
+  };
+  for (const yaw of [0, 1.1, -2.4]) {
+    assert.equal(at(yaw, 5, 0), 'f');
+    assert.equal(at(yaw, 4, 4), 'fl');
+    assert.equal(at(yaw, 0, 5), 'l');
+    assert.equal(at(yaw, -4, 4), 'bl');
+    assert.equal(at(yaw, -5, 0), 'b');
+    assert.equal(at(yaw, -4, -4), 'br');
+    assert.equal(at(yaw, 0, -5), 'r');
+    assert.equal(at(yaw, 4, -4), 'fr');
+    assert.equal(at(yaw, 5, 1), 'f', 'a 11° del frente sigue siendo de frente');
+  }
+  assert.equal(moveDirKey({ yaw: 0, vx: 0.3, vz: 0.5 }), '', 'a menos de 1 m/s');
+  assert.equal(moveDirKey({}), '');
+});
+
+test('postura al caminar: cambia con la dirección; corriendo de frente la cabeza va más baja y más adelante', () => {
+  const G = PLAYER_STATE.GROUND;
+  assert.equal(hitboxPoseOf({ state: G, moveMode: MOVE_MODE.WALK, yaw: 0, vx: 0, vz: 5.5 }), 'walk_f');
+  assert.equal(hitboxPoseOf({ state: G, moveMode: MOVE_MODE.SPRINT, yaw: 0, vx: 0, vz: 8.2 }), 'walk_f');
+  assert.equal(hitboxPoseOf({ state: G, moveMode: MOVE_MODE.WALK, yaw: 0, vx: 5.5, vz: 0 }), 'walk_l');
+  assert.equal(hitboxPoseOf({ state: G, moveMode: MOVE_MODE.WALK, yaw: 0, vx: 0, vz: -5.5 }), 'walk_b');
+  assert.equal(hitboxPoseOf({ state: G, moveMode: MOVE_MODE.CROUCH_WALK, isCrouching: true, yaw: 0, vx: -3.4, vz: 0 }), 'crouchWalk_r');
+  assert.equal(hitboxPoseOf({ state: G, moveMode: MOVE_MODE.WALK }), 'walk', 'sin velocidad conocida, la de siempre');
+  assert.equal(hitboxPoseOf({ state: G, moveMode: MOVE_MODE.CROUCH_IDLE, isCrouching: true, vx: 0, vz: 3 }), 'crouch');
+  const head = (pose) => HITBOX_POSES[pose].find((c) => c[0] === 'head');
+  const fwd = head('walk_f');
+  const side = head('walk_l');
+  assert.ok(fwd[5] < side[5] - 0.05, 'de frente, más baja');
+  assert.ok(fwd[6] > side[6] + 0.1, 'de frente, más adelante');
+  // Todas las variantes existen, con el tronco y las piernas de su postura
+  for (const k of ['f', 'fl', 'l', 'bl', 'b', 'br', 'r', 'fr']) {
+    assert.equal(HITBOX_POSES[`walk_${k}`].length, HITBOX_POSES.walk.length, `walk_${k}`);
+    assert.equal(HITBOX_POSES[`crouchWalk_${k}`].length, HITBOX_POSES.crouchWalk.length, `crouchWalk_${k}`);
+    assert.deepEqual(HITBOX_POSES[`walk_${k}`].slice(8), HITBOX_POSES.walk.slice(8), 'las piernas no cambian');
+  }
+});
+
+test('tiro a la cabeza de quien corre de frente: entra donde se ve la cabeza, no donde estaría de pie', () => {
+  const body = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, pose: 'walk_f' };
+  const h = HITBOX_POSES.walk_f.find((c) => c[0] === 'head');
+  // Desde el costado, a la altura y adelanto de la cabeza inclinada
+  const hit = rayHitsBody({ x: 5, y: (h[2] + h[5]) / 2, z: (h[3] + h[6]) / 2 }, { x: -1, y: 0, z: 0 }, body, 20);
+  assert.equal(hit?.zone, 'head');
+  // El mismo tiro a donde quedaba la cabeza de pie (13 cm más arriba y más atrás) ya no es de cabeza
+  const old = HITBOX_POSES.stand.find((c) => c[0] === 'head');
+  const miss = rayHitsBody({ x: 5, y: old[5] + 0.1, z: old[6] - 0.02 }, { x: -1, y: 0, z: 0 }, body, 20);
+  assert.notEqual(miss?.zone, 'head');
 });

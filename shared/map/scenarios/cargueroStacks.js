@@ -6,6 +6,8 @@
 // Cada pila de 3 tiene pegada una de 2, y esa una de 1 que da a un pasillo: se sube de piso en piso (test/contenedores.test.js).
 // @ts-check
 
+import { dsin } from '../../detMath.js';
+
 /** Separación (m) entre contenedores pegados. */
 const GAP = 0.05;
 const W = 2.44;
@@ -70,7 +72,7 @@ export function cargoStacks() {
 }
 
 /** Media huella de una pila (m) en X y en Z. @param {{ yaw: number }} s */
-export const stackHalf = (s) => (Math.abs(Math.sin(s.yaw)) > 0.5 ? [L / 2, W / 2] : [W / 2, L / 2]);
+export const stackHalf = (s) => (Math.abs(dsin(s.yaw)) > 0.5 ? [L / 2, W / 2] : [W / 2, L / 2]);
 
 /** ¿Están pegadas, con al menos 1 m de cara en común? @param {StackSpot} a @param {StackSpot} b */
 export function stacksTouch(a, b) {

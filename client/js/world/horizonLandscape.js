@@ -14,6 +14,9 @@
 import * as THREE from 'three';
 import { WATER_LEVEL, WORLD_HALF, createRNG, fbm2D, isScenarioMapId } from '/shared/mapData.js';
 import { usesCheapMaterials } from '../core/textureBudget.js';
+import { injectRealHillside, injectRealPanorama } from './realMaterials.js';
+import { terrainPbrTextures } from './terrainPbr.js';
+import { injectRealDesert } from './realScenarios.js';
 import {
   IMPOSTOR_CELLS,
   getCocoraForestImpostorTexture,
@@ -241,6 +244,8 @@ export const horizonLandscapeMethods = {
     const sectors = Array.from({ length: SECTORS }, () => ({ fp: new Float32Array(perSector * 9), fc: new Float32Array(perSector * 9), fn: new Float32Array(perSector * 9), n: 0 }));
     // Valle: laderas suaves (normal y color por vértice) con textura; el desierto sigue con caras planas
     const soft = profile.textured ? smoothHillside(pos, heights, cols, index, profile) : null;
+    // El desierto lleva además la normal suave, que solo leen los materiales realistas (realScenarios.js)
+    const hills = map.biome === 'desert' && terrainPbrTextures() ? smoothHillside(pos, heights, cols, index, profile).normals : null;
     const col = new THREE.Color();
     const va = new THREE.Vector3();
     const vb = new THREE.Vector3();
@@ -265,6 +270,7 @@ export const horizonLandscapeMethods = {
       const hMax = Math.max(va.y, vb.y, vc.y);
       const run = Math.max(1, Math.hypot(vb.x - va.x, vb.z - va.z), Math.hypot(vc.x - va.x, vc.z - va.z));
       const slope = (hMax - Math.min(va.y, vb.y, vc.y)) / run;
+      if (hills) [ia, ib, ic].forEach((v, k) => s.fn.set(hills.subarray(v * 3, v * 3 + 3), at + k * 3));
       profile.color((heights[ia] + heights[ib] + heights[ic]) / 3, slope, col);
       // Un poco de variación por cara (manchas de bosque y potrero)
       const v = 0.97 + ((t * 2654435761) % 1000) / 1000 * 0.06;
@@ -275,7 +281,10 @@ export const horizonLandscapeMethods = {
     const hillside = soft ? getCocoraHillsideTexture() : null;
     // Niebla más suave que la del mapa (misma densidad y color de la escena, multiplicada por FAR_FOG)
     mat.onBeforeCompile = (shader) => {
-      if (hillside) injectHillside(shader, hillside);
+      if (hillside) {
+        injectHillside(shader, hillside);
+        injectRealHillside(shader);
+      } else if (hills) injectRealDesert(shader);
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <fog_fragment>',
         `#ifdef USE_FOG
@@ -289,7 +298,7 @@ export const horizonLandscapeMethods = {
 #endif`
       );
     };
-    mat.customProgramCacheKey = () => (hillside ? 'horizon-hillside' : 'horizon-flat');
+    mat.customProgramCacheKey = () => (hillside ? 'horizon-hillside' : hills ? 'horizon-desert' : 'horizon-flat');
     const ring = new THREE.Group();
     ring.name = 'horizonLandscape';
     for (const { fp, fc, fn } of sectors) {
@@ -298,6 +307,7 @@ export const horizonLandscapeMethods = {
       geo.setAttribute('color', new THREE.BufferAttribute(fc, 3));
       if (soft) geo.setAttribute('normal', new THREE.BufferAttribute(fn, 3));
       else geo.computeVertexNormals();
+      if (hills) geo.setAttribute('aHillNormal', new THREE.BufferAttribute(fn, 3));
       geo.computeBoundingSphere();
       const mesh = new THREE.Mesh(geo, mat);
       mesh.name = 'horizonLandscape';
@@ -352,6 +362,12 @@ export const horizonLandscapeMethods = {
         fog: true
       });
       applySoftFarFog(panoMat, 0.56);
+      const panoFog = panoMat.onBeforeCompile;
+      panoMat.onBeforeCompile = (shader, r) => {
+        panoFog.call(panoMat, shader, r);
+        injectRealPanorama(shader);
+      };
+      panoMat.customProgramCacheKey = () => 'cocora-panorama';
       const panoMesh = new THREE.Mesh(panoGeo, panoMat);
       panoMesh.name = 'cocoraPanoramaRing';
       panoMesh.castShadow = false;

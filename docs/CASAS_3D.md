@@ -3,6 +3,8 @@
 Las casas del mapa salen de la carpeta `Modelos 3D/Elementos 3D/Casas 3D`. Todas son destructibles: los disparos y
 las explosiones las rompen por partes y lo que queda sin apoyo se cae.
 
+> Para ver la guía completa de **cómo crear casas nuevas desde cero** y usar el **Visor de Casas 3D** (`npm run visor:casas`), consulta [CREAR_CASAS_3D.md](CREAR_CASAS_3D.md).
+
 ## Pasos
 
 1. Copia la casa en su propia carpeta dentro de `Modelos 3D/Elementos 3D/Casas 3D`.
@@ -38,7 +40,7 @@ El nombre de la función o del componente tiene que decir qué es: `casa`, `finc
   (`shutter`/`postigo`/`contraventana`) se quitan del modelo. En cada vano, el juego pone un vidrio que se rompe solo y,
   si la ventana tenía contraventanas, dos hojas que se abren con E y se rompen a tiros.
 - **Tamaño:** se agranda sola hasta que su puerta mida al menos 2,5 m (el personaje mide 1,8 m).
-- **Cuartos más anchos:** `casa.json` con `{ "ancho": 1.3 }` agranda la casa solo en horizontal (x y z) y deja la altura como está: cuartos 30 % más anchos con el mismo techo, puertas y ventanas a su altura. Va después de ajustar la puerta a 2,5 m. Las puertas dobles (dos hojas juntas) pueden pasar de 2 m: `server/room/interactables.js` las derriba con la jamba de su lado.
+- **Cuartos más anchos:** `casa.json` con `{ "ancho": 1.3 }` agranda la casa solo en horizontal (x y z) y deja la altura como está: cuartos 30 % más anchos con el mismo techo, puertas y ventanas a su altura. Va después de ajustar la puerta a 2,5 m. Las puertas dobles (dos hojas juntas) pueden pasar de 2 m: `rust/cocora-sala/src/puertas.rs` las derriba con la jamba de su lado.
 - **Tamaño de modelos sin escala:** en metros (una puerta mide unos 2,4 m). Si el modelo viene a tamaño 1, como los de Meshy, se lleva solo a
   12 m de largo; para otra medida pon en la carpeta un `casa.json` con `{ "largo": 10 }`.
 - **Sin efectos:** las luces, el fuego, el humo y los trozos pre-rotos se quitan solos.
@@ -83,9 +85,12 @@ paso (algo que cruce el camino entre la rodilla y la cabeza). Los puentes se rep
 En los dos modos, la tierra donde empieza el tablero queda a su misma altura. Opciones en `puente.json`, igual que
 `casa.json`.
 
+Cada puente se ensancha solo hasta dejar 4 m libres entre barandas, para que pase un carro. Para otro ancho, pon
+`{ "paso": 5 }` en su `puente.json` (`0` lo deja como venga). Los peldaños de la entrada quedan bajo tierra.
+
 Los puentes se destruyen con explosivos: cada uno se divide en 4 tramos a lo largo (`BRIDGE_SECTIONS`) con 320 de vida
 (`BRIDGE_SECTION_HP`), unos 3 cohetes o granadas; la BT-500 del Halcón tumba el puente entero. Un tramo caído pierde su
-colisión, su piso y su malla de las balas, y quien esté encima cae al río (`server/room/bridges.js`).
+colisión, su piso y su malla de las balas, y quien esté encima cae al río (`rust/cocora-sala/src/puentes.rs`).
 
 ## Decorado de eventos (árbol de Navidad)
 

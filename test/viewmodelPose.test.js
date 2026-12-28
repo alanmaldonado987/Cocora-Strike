@@ -41,7 +41,8 @@ test('el cañón queda casi horizontal y girado hacia la mira (se ve el arma de 
 test('a lo largo del cañón (hasta 1.2 m del pivote) el arma no cruza la mira: queda abajo y a la derecha', () => {
   for (const slot of SLOTS) {
     const pose = hipPose(slot);
-    const len = slot === 'pistol' || slot === 'revolver' ? 0.25 : 1.2;
+    // Armas cortas: su largo desde el pivote (la recortada y la pistola rápida, algo más largas)
+    const len = slot === 'sawed_off' ? 0.42 : slot === 'rapid_pistol' ? 0.3 : ['pistol', 'revolver', 'burst_pistol'].includes(slot) ? 0.25 : 1.2;
     for (let d = 0; d <= len; d += 0.05) {
       const s = ndc(alongBarrel(pose, d));
       assert.ok(s.y < -0.2, `${slot} a ${d.toFixed(2)} m: por debajo de la mira (y ${s.y.toFixed(3)})`);
@@ -56,7 +57,7 @@ test('pistola y revólver a medio brazo (las manos lejos del ojo) y con la misma
 });
 
 test('armas emplazadas con la postura anterior; arma blanca y explosivo sin posición propia y con su giro', () => {
-  for (const id of ['hmg_m2', 'mortar_60mm', 'tatuco']) assert.equal(hipPose(id), FP_HIP_POSE.legacy, id);
+  for (const id of ['hmg_m2']) assert.equal(hipPose(id), FP_HIP_POSE.legacy, id);
   assert.deepEqual(FP_HIP_POSE.legacy, { pos: [0.15, -0.19, -0.34], rot: [0, -0.035, 0] });
   assert.equal(hipPose('un_arma_nueva'), FP_HIP_POSE.long);
   for (const id of ['fists', 'throwable']) {

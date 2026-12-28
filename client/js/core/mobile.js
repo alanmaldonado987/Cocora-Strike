@@ -132,7 +132,8 @@ export function installMobileShell() {
 
   const editable = (t) => {
     const el = /** @type {HTMLElement | null} */ (t instanceof Element ? t : null);
-    return Boolean(el && (el.closest('input, textarea, select, [contenteditable="true"]')));
+    // (.lb-account-code: el código de recuperación de la cuenta se puede seleccionar para copiarlo)
+    return Boolean(el && (el.closest('input, textarea, select, [contenteditable="true"], .lb-account-code')));
   };
   // Sin menú de pulsación larga ni selección de texto (salvo en los campos de texto, p. ej. el chat)
   document.addEventListener('contextmenu', (e) => { if (!editable(e.target)) e.preventDefault(); });

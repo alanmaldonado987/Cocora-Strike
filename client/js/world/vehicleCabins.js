@@ -79,7 +79,7 @@ function seat(b, s) {
   b.box(0.4, 0.06, 0.38, s.x, s.y - 0.16, s.z - 0.04, TRIM);
 }
 
-/** Tablero del AH-6: la consola central con sus relojes y la brújula arriba (la caja la trae Modelos 3D/ah6LittleBird.js). */
+/** Tablero del AH-6: la consola central con sus relojes y la brújula arriba (la caja la trae client/js/models/ah6LittleBird.js). */
 export function heliPanelGeometry() {
   const b = new PartsBuilder();
   b.box(0.86, 0.25, 0.03, 0, 1.09, 1.08, TRIM);

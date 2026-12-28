@@ -50,14 +50,25 @@ import { grenadeThrowMethods } from './grenadeThrow.js';
 import { vehicleDrivingMethods, vehicleInputFromKeys, seatFacing } from './vehicleDriving.js';
 import { createMountState, stepMount, mountWanted, clampMountPitch, M2_MOUNT } from './m2Mount.js';
 import { emoteMethods } from './emotes.js';
-import { HIT_STOP_TIME_SCALE, createShake } from './gameFeel.js';
+import { HIT_STOP_TIME_SCALE, createShake, BODY_FADE, tpAimsThroughSight } from './gameFeel.js';
 import { suspendAvatar } from '../net/remoteAvatarState.js';
 
 /** Armas que en tercera persona pasan a la vista por la mira al apuntar (las de mano con mira o alza). */
-const TP_ADS_FIRST_WEAPONS = new Set(['pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'lmg_m60']);
 
 /** Velocidad de la cámara que gira sobre el mapa en la sala (antes 0.00012: una vuelta cada 52 s). */
 export const LOBBY_ORBIT_RAD_PER_MS = 0.00003;
+
+/** Eventos que stepPlayer crea a medio camino y que resetStepEvents no borra (con eventsOut quedan en true). */
+const STICKY_STEP_EVENTS = Object.freeze(['climbedOutOfWater', 'diveStarted', 'diveLanded']);
+
+/**
+ * Pone en false los eventos pegados antes de un paso, para que digan lo que pasó en ese paso y no en uno viejo. Se
+ * hace aquí y no en resetStepEvents: el puerto de Rust (rust/cocora-sim) copia ese reinicio bit a bit.
+ * @param {Record<string, unknown>} ev
+ */
+export function clearStickyStepEvents(ev) {
+  for (const k of STICKY_STEP_EVENTS) ev[k] = false;
+}
 
 // ==================== CONTROLADOR PRINCIPAL EN ESCALA MÉTRICA REAL (1.80M) ====================
 export class LocalPlayerController {
@@ -86,26 +97,25 @@ export class LocalPlayerController {
   }
 
   /**
-   * Vista con la que se dibuja este fotograma: la elegida (1ra/3ra) salvo con el mortero o el tatuco emplazado, que se
-   * ven desde detrás del hombro del artillero con su parábola. La M2 emplazada se juega en primera persona por su alza
-   * (tarea 18, m2Mount.js).
+   * Vista con la que se dibuja este fotograma: la elegida (1ra/3ra). La M2 emplazada se juega en primera persona por su
+   * alza (tarea 18, m2Mount.js).
    * @returns {'first' | 'third'}
    */
   get viewMode() {
     if (this.emoteId) return 'third'; // bailando se ve el cuerpo (la cámara orbita alrededor)
-    if (this.cameraMode === 'first' && this.moveMode === MOVE_MODE.DEPLOYED && WEAPONS[this.equipped]?.deploy === 'mortar') return 'third';
     if (this.cameraMode === 'third' && this.isTpAimThroughSight()) return 'first';
     return this.cameraMode;
   }
 
   /**
    * Tercera persona + clic derecho con un arma de fuego de mano: se apunta POR LA MIRA (como en los battle royale
-   * modernos) y al soltar se vuelve detrás del hombro. Sin esto el punto rojo, la holográfica y la mira de hierro solo
+   * modernos) y al soltar se vuelve detrás del hombro. Con el modo «zoom» (Ajustes tpAimMode, clic de la rueda) no:
+   * la cámara se acerca al hombro. Sin esto el punto rojo, la holográfica y la mira de hierro solo
    * acercaban la cámara del hombro y la mira montada ni se veía.
    */
   isTpAimThroughSight() {
     if (!this.aimingZoom || !this.alive || this.state !== PLAYER_STATE.GROUND || this.isSwimming) return false;
-    if (!TP_ADS_FIRST_WEAPONS.has(this.equipped)) return false;
+    if (!tpAimsThroughSight(this.equipped, getSettings().tpAimMode)) return false; // modo «zoom»: detrás del hombro
     return !(this.moveMode === MOVE_MODE.DEPLOYED && WEAPONS[this.equipped]?.deploy);
   }
 
@@ -214,7 +224,11 @@ export class LocalPlayerController {
     this._stepEvents = createStepEvents();
     this._reconcileEvents = createStepEvents();
     this._reconcileProbe = {};
-    // Vehículo (server/room/vehicles.js): cuál, asiento (0 = conductor) y, conduciendo, su copia predicha
+    // Predicción con el WASM (?simwasm, net/wasmSim.js; lo crea y lo suelta main.js con el mapa) y correcciones de la
+    // reconciliación (net/prediction.js), para medir con ?debug
+    this.wasmSim = null;
+    this.predStats = { corrections: 0 };
+    // Vehículo (rust/cocora-sala/src/vehiculos.rs): cuál, asiento (0 = conductor) y, conduciendo, su copia predicha
     this.vehicleId = null;
     this.seat = -1;
     this.vehiclePred = null;
@@ -229,6 +243,7 @@ export class LocalPlayerController {
 
     this.isCrouching = false;
     this.isProne = false;
+    this.proneLockTimer = 0; // undefined <= 0 es falso: sin esto no se podía echar hasta la primera corrección del servidor
     this.isSliding = false;
     this.isSwimming = false;
     this.swimStrokeAccum = 0;
@@ -629,6 +644,12 @@ export class LocalPlayerController {
         // En un vehículo W/S/A/D son acelerador y dirección (vehicleDriving.js), no una dirección del mundo
         const inVehicle = this.state === PLAYER_STATE.VEHICLE;
         if (inVehicle) this.updateVehicleCameraAlign(dt);
+        // Con ?simwasm: el paso del WASM y, una vez por cuadro, los cambios del mapa (net/wasmSim.js)
+        let step = stepPlayer;
+        if (this.wasmSim) {
+          this.wasmSim.syncMap(mapData, this.x, this.z);
+          step = this.wasmStep() ?? stepPlayer;
+        }
 
         while (this.simAccum >= SIM_DT) {
           this.simAccum -= SIM_DT;
@@ -666,8 +687,9 @@ export class LocalPlayerController {
             equipped: this.equipped
           };
 
+          clearStickyStepEvents(this._stepEvents);
           if (inVehicle && this.vehiclePred) this._vehPrevHeading = this.vehiclePred.heading;
-          const ev = stepPlayer(
+          const ev = step(
             this,
             cmd,
             SIM_DT,
@@ -814,10 +836,9 @@ export class LocalPlayerController {
       // cámara sale de los ojos y el cuerpo aparece según se aleja, sin verse por dentro de la cabeza
       const camCloseFade =
         this.viewMode === 'third'
-          ? Math.max(0, Math.min(1, (Math.min(this.smoothCamDist, this.camBodyDist ?? Infinity) - 0.72) / 1.05))
+          ? Math.max(0, Math.min(1, (Math.min(this.smoothCamDist, this.camBodyDist ?? Infinity) - BODY_FADE.nearM) / BODY_FADE.spanM))
           : 0;
-      // Con el mortero emplazado el clic derecho no es mira: el artillero se ve entero
-      const adsAlpha = this.aimingZoom && !(this.moveMode === MOVE_MODE.DEPLOYED && WEAPONS[this.equipped]?.deploy === 'mortar') ? Math.min(camCloseFade, 0.85) : camCloseFade;
+      const adsAlpha = this.aimingZoom ? Math.min(camCloseFade, 0.85) : camCloseFade;
       const showLocalBody = this.alive && this.viewMode === 'third' && !sniperAds && adsAlpha > 0.08;
       // M2 emplazada en primera persona: se ve el arma en su trípode, no el cuerpo
       const mountShown = !showLocalBody && this.isMountFp();
@@ -866,8 +887,6 @@ export class LocalPlayerController {
         this.avatar.setVehicleSeat?.(seatVeh?.root ?? null, seatVeh?.type, this.seat);
         this.avatar.setWeapon(this.equipped);
         this.avatar.setDeployLoaded?.((this.weapons[this.equipped]?.mag || 0) > 0);
-        // Tubo del mortero a la elevación del punto apuntado (la tabla de tiro con la que sale la granada)
-        this.avatar.setDeployElevation?.(this.deployAim?.valid || this.deployAim?.noClearance ? this.deployAim.elevationDeg : null);
         this.avatar.setReloadPlan?.(this.reloading ? this.reloadPlan : null);
         this._airControl.vy =
           this.state === PLAYER_STATE.SKYDIVING || this.state === PLAYER_STATE.PARACHUTING
@@ -942,6 +961,7 @@ export class LocalPlayerController {
     // Primero orientar y posicionar la cámara del fotograma actual, y DESPUÉS resolver el disparo
     this.updateCamera(dt, mapData, planeState, worldInstance, movingHoriz, sprinting, sniperAds);
     this.processWeaponFireAfterCamera(dt, mapData);
+    this.probeAimBlocked(dt, mapData); // tercera persona: ¿la bala choca antes de la cruz? (tpAim.js, aviso en hud.js)
 
     // Hit-stop: un golpe cuerpo a cuerpo que acierta congela el arma un instante (solo lo que se ve, no la simulación)
     const fpDt = performance.now() < (this.hitStopUntil || 0) ? dt * HIT_STOP_TIME_SCALE : dt;

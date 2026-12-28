@@ -34,6 +34,7 @@ import { EYE_RELIEF } from './weaponAnchors.js';
 import { ironSightLine } from './fpPackSight.js';
 import { createPackState, packEquip, packFire, packReload, packReloadEnd, packStep, packAttack, packAim } from './fpPackState.js';
 import { nextAttack, attackTiming, meleeAttachMatrix } from './fpMelee.js';
+import { MELEE_PROFILES } from '/shared/melee.js';
 import { OPTIC_SEATS, opticSeat, createOpticMount, foldedIndex, scaleOpticForWeapon } from './opticMount.js';
 import { armsOutfitMaterial, outfitMaskOf, preloadArmsOutfitMasks } from './fpArmsOutfit.js';
 import { sharpenTexture } from '../core/textureSharpness.js';
@@ -597,12 +598,23 @@ export class FpPackRig {
    */
   /** ¿Va un golpe del arma blanca (su clip de ataque está sonando)? */
   meleeAttacking() {
-    return Boolean(this.melee && this.state.clip && this.meleeEntry?.attacks?.includes(this.state.clip));
+    const clip = this.state.clip;
+    return Boolean(this.melee && clip && (this.meleeEntry?.attacks?.includes(clip) || this.meleeEntry?.combo?.includes(clip)));
   }
 
-  attack(rnd = Math.random()) {
+  /** @param {number} [rnd] 0..1 @param {number} [step] paso de la cadena (0..2, shared/melee.js): su golpe y su espera */
+  attack(rnd = Math.random(), step) {
     const list = this.meleeEntry?.attacks;
     if (!list?.length) return false;
+    const chain = Number.isInteger(step) ? this.meleeEntry.combo?.[/** @type {number} */ (step)] : null;
+    if (chain && this.clips[chain]) {
+      const wait = MELEE_PROFILES.blade.steps[/** @type {number} */ (step)].recoverMs / 1000;
+      const tc = attackTiming(this.melee.impacts?.[chain], this.clips[chain] || 0, wait);
+      if (packAttack(this.state, this.clips, chain, tc.speed, tc.from, tc.speed2)) {
+        this.meleeIndex = Math.max(0, list.indexOf(chain));
+        return true;
+      }
+    }
     const i = nextAttack(list.length, this.meleeIndex, rnd);
     const clip = list[i];
     // El tajo a su velocidad y la vuelta a la guardia lo justo para acabar antes del siguiente golpe (cadencia del juego)

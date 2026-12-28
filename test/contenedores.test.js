@@ -1,11 +1,9 @@
-// Contenedores del Carguero (shared/map/containers.js, server/room/containers.js): pilas de 1, 2 y 3 por las que se sube de
+// Contenedores del Carguero (shared/map/containers.js, rust/cocora-sala/src/contenedores.rs): pilas de 1, 2 y 3 por las que se sube de
 // piso en piso, algunos abiertos en los que se entra, y destructibles: los de arriba caen.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { GameRoom } from '../server/gameRoom.js';
-import { S2C } from '../shared/protocol.js';
-import { EXPLOSIVES, PLAYER_INPUT_BUTTONS, PLAYER_STATE, MOVE_MODE, generateMap, attachPhysicsWorld, initPhysicsEngine, stepPlayer, createPlayerKinematicState } from '../shared/mapData.js';
+import { PLAYER_INPUT_BUTTONS, PLAYER_STATE, MOVE_MODE, generateMap, attachPhysicsWorld, initPhysicsEngine, stepPlayer, createPlayerKinematicState } from '../shared/mapData.js';
 import { CARGUERO_DECK_Y as DECK } from '../shared/map/scenarios/carguero.js';
 import { CARGUERO_MODELS, CONTAINER_FLOOR_Y } from '../shared/map/scenarios/carguero.data.js';
 import { cargoStacks, stacksTouch } from '../shared/map/scenarios/cargueroStacks.js';
@@ -21,18 +19,6 @@ const stacksOf = (map) => {
   for (const c of map.containers) (out[c.stack] ??= []).push(c);
   return out;
 };
-
-function room() {
-  const events = [];
-  const io = { emit: (name, data) => events.push({ name, data }), to: () => io };
-  const r = new GameRoom(io);
-  clearInterval(r.tickInterval);
-  r.addHumanPlayer({ id: 'h1', emit() {} }, 'Uno');
-  r.addHumanPlayer({ id: 'h2', emit() {} }, 'Dos');
-  r.startGame({ botCount: 0, mapId: 'carguero' });
-  return { r, events, p: r.players.get('h1'), q: r.players.get('h2') };
-}
-const stand = (p, x, y, z) => Object.assign(p, { x, y, z, vx: 0, vy: 0, vz: 0, state: PLAYER_STATE.GROUND, onGround: true, alive: true, hp: 100, armor: 0 });
 
 test('hay pilas de 1, 2 y 3 y los tres pisos quedan uno sobre otro', () => {
   const heights = stacksOf(fresh()).map((s) => s.length);
@@ -155,66 +141,6 @@ test('al destruir uno, los de arriba bajan un piso, también para las balas', ()
   resetContainers(map);
   assert.deepEqual(destroyedContainerIds(map), []);
   assert.ok(Math.abs(topHit() - (DECK + 3 * H)) < 0.01, 'enteros otra vez');
-});
-
-test('un C4 pegado lo destruye; un cohete no, dos sí; lejos no le pasa nada', () => {
-  for (const [type, shots] of [['v2:bomba-mochila', 1], ['rocket', 2]]) {
-    const { r, events } = room();
-    const c = r.map.containers.find((k) => k.tier === 0 && !k.open && Math.abs(Math.cos(k.yaw)) > 0.9);
-    const x = c.x;
-    const z = c.z + Math.cos(c.yaw) * 3.1;
-    for (let i = 1; i <= shots; i++) {
-      assert.equal(c.destroyed, false, `${type}: cayó antes de tiempo`);
-      r.applyBlast(x, DECK + 1, z, EXPLOSIVES[type], null, Date.now());
-    }
-    assert.equal(c.destroyed, true, type);
-    const ev = events.find((e) => e.name === S2C.CONTAINERS_DESTROYED);
-    assert.ok(ev.data.ids.includes(c.id));
-    assert.ok(ev.data.ids.length <= 3, `${type} destruyó ${ev.data.ids.length} de una vez`);
-    assert.deepEqual(r.serializeWorldState().containers, destroyedContainerIds(r.map));
-  }
-  const { r } = room();
-  r.applyBlast(0, DECK + 1, -62, EXPLOSIVES.rocket, null, Date.now());
-  assert.deepEqual(r.serializeContainers(), []);
-});
-
-test('quien está encima cae con ellos y quien está adentro, debajo, muere aplastado', () => {
-  const { r, p, q } = room();
-  const s = stacksOf(r.map).find((k) => k.length >= 2 && k[0].open);
-  const top = r.map.containerBaseY + s.length * H;
-  stand(p, s[0].x, top, s[0].z);
-  stand(q, s[0].x, DECK + CONTAINER_FLOOR_Y, s[0].z);
-  s[0].hp = 1;
-  // (una carga chica fuera, del lado cerrado: la pared protege a quien está adentro de la onda)
-  r.applyBlast(s[0].x, DECK + 1, s[0].z - Math.cos(s[0].yaw) * 3.4, { radius: 3, damage: 20 }, p, Date.now());
-  assert.equal(s[0].destroyed, true);
-  assert.equal(q.alive, false, 'sobrevivió debajo');
-  assert.equal(p.alive, true);
-  for (let i = 0; i < 60; i++) stepPlayer(p, { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0 }, 1 / 60, r.map, {});
-  assert.ok(Math.abs(p.y - (top - H)) < 0.1, `quedó a ${(p.y - DECK).toFixed(2)} m`);
-});
-
-test('el botín no queda flotando ni encerrado cuando la pila cambia', () => {
-  const { r, events } = room();
-  const s = stacksOf(r.map).find((k) => k.length >= 2 && k[0].open);
-  const inside = r.createLootItem('medkit', s[0].x, DECK + CONTAINER_FLOOR_Y, s[0].z);
-  const above = r.createLootItem('ammo', s[0].x + 0.4, DECK + s.length * H, s[0].z);
-  s[0].hp = 1;
-  r.applyBlast(s[0].x, DECK + 1, s[0].z - Math.cos(s[0].yaw) * 3.4, { radius: 3, damage: 20 }, null, Date.now());
-  assert.ok(Math.abs(above.y - (DECK + (s.length - 1) * H)) < 0.05, `el de arriba quedó a ${above.y - DECK}`);
-  assert.ok(Math.abs(inside.y - DECK) < 0.05);
-  for (const c of r.map.containers) if (!c.destroyed && c.tier < 2) {
-    const f = c.foot;
-    assert.ok(!(inside.x > f.minX && inside.x < f.maxX && inside.z > f.minZ && inside.z < f.maxZ && c.y < DECK + 1 && !c.open), 'quedó dentro de un contenedor');
-  }
-  assert.ok(events.find((e) => e.name === S2C.CONTAINERS_DESTROYED).data.loot.length >= 2);
-});
-
-test('cada partida empieza con todos enteros', () => {
-  const { r } = room();
-  destroyContainers(r.map, [0, 5, 9]);
-  r.resetMatchInteractState();
-  assert.deepEqual(r.serializeContainers(), []);
 });
 
 test('cada pila de 3 tiene pegada una de 2, y esa una de 1 que da a un pasillo; una explosión abajo tumba toda la columna', () => {

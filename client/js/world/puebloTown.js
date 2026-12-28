@@ -7,8 +7,10 @@ import * as THREE from 'three';
 import { PUEBLO_GROUND_Y } from '/shared/map/scenarios/puebloAtomico.js';
 import { usesCheapMaterials } from '../core/textureBudget.js';
 import { thinGeometry } from '../player/avatarLod.js';
+import { farTree } from './treeCrown.js';
 import { puebloTextures } from './puebloTextures.js';
-import { groundGeometries, groundMarks, drawCurbs, drawRocks } from './puebloGround.js';
+import { groundGeometries, groundMarks, drawCurbs, drawRocks, zoneAt } from './puebloGround.js';
+import { PUEBLO_KINDS, applyRealScenario, puebloLawnField } from './realScenarios.js';
 import { Builder, drawProp, newSoups, repaintKitPiece } from './puebloModels.js';
 
 /** Relieve de cada textura (bumpScale). */
@@ -20,7 +22,7 @@ const TREE_H = Object.freeze({ 'tree-large': 7.7, 'tree-small': 5.7 });
  * Material de una textura. En media y alta, estándar con relieve y rugosidad; en baja, luz sencilla (Lambert) y relieve solo
  * en casas y objetos (en el suelo costaba 0,7 ms en una gráfica integrada); en el teléfono, solo color.
  */
-function material(world, name, { ao = false } = {}) { // ao: lo que se levanta del suelo
+function material(world, name, { ao = false, real = PUEBLO_KINDS[name] } = {}) { // ao: lo que se levanta del suelo; real: su parche realista
   const { map, data } = puebloTextures()[name];
   const phone = usesCheapMaterials();
   const low = world.qualityPreset?.lowDetail || phone;
@@ -43,7 +45,7 @@ function material(world, name, { ao = false } = {}) { // ao: lo que se levanta d
     };
     mat.customProgramCacheKey = () => 'pueblo-ao';
   }
-  return mat;
+  return low ? mat : applyRealScenario(mat, real);
 }
 
 function still(mesh, { cast = false, receive = true, noCamera = false } = {}) {
@@ -77,6 +79,8 @@ export function buildPuebloGround(world, map) {
   marks.name = 'suelo_marcas';
   marks.renderOrder = -3; // antes que la sangre, las huellas y los demás efectos
   group.add(marks);
+  // Pasto con volumen en los jardines: solo se siembra con los materiales realistas
+  world.groundCover?.useLawn(map, map.seed, puebloLawnField(map, zoneAt));
   return group;
 }
 
@@ -128,7 +132,7 @@ function addPlants(group, world, map, leaves) {
   if (tree) {
     const k = TREE_H['tree-large'] / size(tree.geo).y;
     const list = trees('tree-large').map((p) => ({ x: p.x, y: PUEBLO_GROUND_Y, z: p.z, yaw: rnd() * 6, sx: k * 0.58, sy: k }));
-    group.add(instanced('arbolesGrandes', thinGeometry(tree.geo, 0.6, 'uv', 0.06) ?? tree.geo, tree.mat, list, true));
+    group.add(instanced('arbolesGrandes', farTree(tree.geo, { wood: 0.6, every: 2, error: 0.06 }) ?? tree.geo, tree.mat, list, true));
   }
   if (bush) {
     const s = size(bush.geo);
@@ -216,10 +220,11 @@ export function* buildPuebloTownSteps(world, group, map, meshes) {
   quarters.set('todo', around);
   yield;
   const mats = Object.fromEntries(Object.keys(around).map((k) => [k, material(world, k, { ao: true })]));
+  const rocks = material(world, 'paint', { ao: true, real: PUEBLO_KINDS.rock });
   for (const [q, soups] of quarters) {
     for (const [name, soup] of Object.entries(soups)) {
       if (!soup.pos.length) continue;
-      const mesh = still(new THREE.Mesh(soup.build(), mats[name]), { cast: q !== 'todo', noCamera: q === 'todo' });
+      const mesh = still(new THREE.Mesh(soup.build(), q === 'todo' && name === 'paint' ? rocks : mats[name]), { cast: q !== 'todo', noCamera: q === 'todo' });
       mesh.name = `pueblo_${name}_${q}`;
       group.add(mesh);
     }

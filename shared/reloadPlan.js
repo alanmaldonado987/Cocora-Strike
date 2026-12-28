@@ -26,7 +26,15 @@ export const RELOAD_SPECS = Object.freeze({
   assault_rifle: { style: 'mag', emptyMs: 2000 },
   rifle: { style: 'mag', emptyMs: 2200 },
   sniper: { style: 'mag', emptyMs: 2850 },
-  lmg_m60: { style: 'mag', emptyMs: 5100 }
+  lmg_m60: { style: 'mag', emptyMs: 5100 },
+  // Recortada: se abre, salen las vainas y entran dos cartuchos a la vez (como el cargador rápido del revólver)
+  sawed_off: { style: 'revolver' },
+  burst_pistol: { style: 'mag', emptyMs: 1450 },
+  rapid_pistol: { style: 'mag', emptyMs: 1400 },
+  burst_rifle: { style: 'mag', emptyMs: 2100 },
+  battle_rifle: { style: 'mag', emptyMs: 2400 },
+  drum_shotgun: { style: 'mag', emptyMs: 3200 },
+  heavy_sniper: { style: 'mag', emptyMs: 3900 }
 });
 
 /**

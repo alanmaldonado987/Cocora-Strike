@@ -14,7 +14,7 @@
 // mismo mixer (no pertenecen al grafo) que se superponen con más peso mientras duran.
 
 import * as THREE from 'three';
-import { AnimationMachine, ClipState, LinearBlendTree } from 'animouse';
+import { AnimationMachine, ClipState, LinearBlendTree, PolarBlendTree } from 'animouse';
 import {
   SOLDIER_CLIPS,
   SOLDIER_NODES,
@@ -24,7 +24,22 @@ import {
   CROUCH_HOLD_AT_S,
   PRONE_HOLD_CLIP,
   PRONE_ANCHORS,
-  IDLE_CALM_CLIP
+  IDLE_CALM_CLIP,
+  LOCO_GAITS,
+  hasUalLoco,
+  gaitRate,
+  hasLoco8,
+  loco8ClipName,
+  loco8Radius,
+  LOCO8_DIRS,
+  LOCO8_GAIT_KEYS,
+  LOCO8_GAIT,
+  hasCrouch8,
+  crouch8Rate,
+  LOCO8_CROUCH_SKIP,
+  DEATH_NODE_CLIP,
+  crouch8Radius,
+  loco8SnapAzimuth
 } from './soldierClips.js';
 import { JUMP_AIR_POSES, JUMP_AIR_CLIPS, AIR_ANCHORS } from './jumpPhases.js';
 
@@ -84,6 +99,8 @@ export function createReversedClip(clip, name = `${clip.name}_reverse`) {
 const VAULT_NODES = new Set([SOLDIER_NODES.vault, SOLDIER_NODES.vaultHood, SOLDIER_NODES.vaultWindow]);
 /** Fundido de entrada a un salto de obstáculo (s). */
 export const VAULT_FADE_S = 0.08;
+/** Lo más rápido que gira la dirección de avance de la locomoción en 8 direcciones (rad/s): media vuelta en ~0,22 s. */
+export const LOCO8_TURN_RATE = 14;
 
 export function createSoldierAnimGraph(mixer, clips) {
   const action = (name, loop, clip = clips.get(name)) => {
@@ -107,24 +124,47 @@ export function createSoldierAnimGraph(mixer, clips) {
   const idleLookAction = action(SOLDIER_CLIPS.idle, false);
 
   const has = (name) => clips.has(name);
+  // Juego de clips de locomoción (soldierClips.js LOCO_GAITS): los de la Universal Animation Library si cargaron los tres
+  // (sus zancadas calzan con las velocidades del juego); si no, los de siempre
+  // Con el paquete en 8 direcciones (hasLoco8) el árbol es polar, por dirección y velocidad, y manda sobre los demás
+  const loco8 = hasLoco8(clips);
+  const crouch8 = hasCrouch8(clips);
+  const ualLoco = hasUalLoco(clips);
+  const gait = loco8 ? LOCO8_GAIT : ualLoco ? LOCO_GAITS.ual : LOCO_GAITS.legacy;
+  const walkClip = ualLoco ? SOLDIER_CLIPS.locoWalk : SOLDIER_CLIPS.walk;
+  const runClip = ualLoco ? SOLDIER_CLIPS.locoJog : SOLDIER_CLIPS.run;
+  const sprintClip = ualLoco ? SOLDIER_CLIPS.locoSprint : SOLDIER_CLIPS.sprint;
   const locoAnchors = [
-    { action: reversed(SOLDIER_CLIPS.run), value: -LOCO_ANCHORS.run },
-    { action: reversed(SOLDIER_CLIPS.walk), value: -LOCO_ANCHORS.walk },
+    { action: reversed(runClip), value: -gait.run.speed },
+    { action: reversed(walkClip), value: -gait.walk.speed },
     { action: idleCalm, value: LOCO_ANCHORS.idle, isSynchronized: false },
-    { action: action(SOLDIER_CLIPS.walk, true), value: LOCO_ANCHORS.walk },
-    { action: action(SOLDIER_CLIPS.run, true), value: LOCO_ANCHORS.run }
+    { action: action(walkClip, true), value: gait.walk.speed },
+    { action: action(runClip, true), value: gait.run.speed }
   ];
-  // Sprint de Meshy: torso adelantado y zancada atlética por encima de correr (en fase con los demás)
-  if (has(SOLDIER_CLIPS.sprint)) locoAnchors.push({ action: action(SOLDIER_CLIPS.sprint, true), value: LOCO_ANCHORS.sprint });
+  // Sprint: torso adelantado y zancada atlética por encima de correr (en fase con los demás)
+  if (has(sprintClip)) locoAnchors.push({ action: action(sprintClip, true), value: gait.sprint.speed });
   // Salto: el de Meshy si cargó (con el aire de abajo, solo su despegue; jumpPhases.js)
   const jumpAction = action(has(SOLDIER_CLIPS.jumpAir) ? SOLDIER_CLIPS.jumpAir : SOLDIER_CLIPS.jump, false);
   const states = {
-    [SOLDIER_NODES.loco]: new LinearBlendTree(locoAnchors),
-    [SOLDIER_NODES.crouch]: new LinearBlendTree([
-      { action: reversed(SOLDIER_CLIPS.crouch), value: -CROUCH_ANCHORS.walk },
-      { action: crouchHold, value: CROUCH_ANCHORS.hold, isSynchronized: false },
-      { action: action(SOLDIER_CLIPS.crouch, true), value: CROUCH_ANCHORS.walk }
-    ]),
+    [SOLDIER_NODES.loco]: loco8
+      ? new PolarBlendTree(
+          LOCO8_GAIT_KEYS.flatMap((g, ring) =>
+            LOCO8_DIRS.map(([d, deg]) => ({ action: action(loco8ClipName(g, d), true), radius: ring + 1, azimuth: (deg * Math.PI) / 180 }))
+          ),
+          { action: idleCalm, isSynchronized: false }
+        )
+      : new LinearBlendTree(locoAnchors),
+    // Agachado: en 8 direcciones si cargó el paquete (un anillo y el reposo agachado en el centro); si no, de frente
+    [SOLDIER_NODES.crouch]: crouch8
+      ? new PolarBlendTree(
+          LOCO8_DIRS.filter(([d]) => !LOCO8_CROUCH_SKIP.has(d)).map(([d, deg]) => ({ action: action(loco8ClipName('crouch', d), true), radius: 1, azimuth: (deg * Math.PI) / 180 })),
+          { action: crouchHold, isSynchronized: false }
+        )
+      : new LinearBlendTree([
+          { action: reversed(SOLDIER_CLIPS.crouch), value: -CROUCH_ANCHORS.walk },
+          { action: crouchHold, value: CROUCH_ANCHORS.hold, isSynchronized: false },
+          { action: action(SOLDIER_CLIPS.crouch, true), value: CROUCH_ANCHORS.walk }
+        ]),
     // Salto: el de Meshy (despegue, aire y primer apoyo) si cargó
     [SOLDIER_NODES.jump]: new ClipState(jumpAction),
     // Flotar quieto: pataleo y manos remando de Meshy si cargó
@@ -144,6 +184,15 @@ export function createSoldierAnimGraph(mixer, clips) {
   if (has(SOLDIER_CLIPS.coverLow)) states[SOLDIER_NODES.coverLow] = new ClipState(action(SOLDIER_CLIPS.coverLow, true));
   if (has(SOLDIER_CLIPS.coverWall)) states[SOLDIER_NODES.coverWall] = new ClipState(action(SOLDIER_CLIPS.coverWall, true));
   if (has(SOLDIER_CLIPS.coverWallMirror)) states[SOLDIER_NODES.coverWallMirror] = new ClipState(action(SOLDIER_CLIPS.coverWallMirror, true));
+  // Muertes según de dónde viene el tiro (paquete de Mixamo, opcionales): una pasada, quedan tendidas
+  const deathActions = new Map();
+  deathActions.set(states[SOLDIER_NODES.dead], mixer.existingAction(clips.get(SOLDIER_CLIPS.dead)));
+  for (const [node, clipName] of Object.entries(DEATH_NODE_CLIP)) {
+    if (!has(clipName)) continue;
+    const a = action(clipName, false);
+    states[node] = new ClipState(a);
+    deathActions.set(states[node], a);
+  }
   const landAction = has(SOLDIER_CLIPS.land) ? action(SOLDIER_CLIPS.land, false) : null;
   if (landAction) states[SOLDIER_NODES.land] = new ClipState(landAction);
   // Aire (jumpPhases.js): tres instantes del salto de Meshy (cayendo, arriba, subiendo) mezclados por la velocidad
@@ -169,10 +218,19 @@ export function createSoldierAnimGraph(mixer, clips) {
   const crouch = states[SOLDIER_NODES.crouch];
   const prone = states[SOLDIER_NODES.prone] || null;
   const air = states[SOLDIER_NODES.air] || null;
-  loco.setBlend(0);
-  crouch.setBlend(0);
+  if (loco8) loco.setBlend(0, 0);
+  else loco.setBlend(0);
+  if (crouch8) crouch.setBlend(0, 0);
+  else crouch.setBlend(0);
   prone?.setBlend(0);
   air?.setBlend(AIR_ANCHORS.rise);
+
+  // Dirección de avance de la mezcla polar (rad hacia la izquierda desde el frente): la que se dibuja y la pedida
+  let locoAz = 0;
+  let locoAzTarget = 0;
+  let locoRadius = 0;
+  let crouchRadius = 0;
+  let locoResidual = 0;
 
   const machine = new AnimationMachine(loco, mixer);
   const fadeOf = (name) =>
@@ -192,11 +250,24 @@ export function createSoldierAnimGraph(mixer, clips) {
   return {
     machine,
     states,
+    /** Zancada de los clips de locomoción en uso (LOCO_GAITS): para el balanceo del arma al ritmo de los pies. */
+    gait,
+    /** ¿Locomoción en 8 direcciones? (el avatar no gira entonces las piernas hacia el avance). */
+    loco8,
+    /** Lo mismo agachado. */
+    crouch8,
+    /**
+     * Ángulo (rad, hacia la izquierda) entre la dirección de avance real y la del clip en uso: distinto de 0 solo en las
+     * costuras del paquete (soldierClips.js LOCO8_SEAMS). El avatar gira las piernas ese ángulo y el tronco al revés.
+     */
+    get residual() {
+      return locoResidual;
+    },
     /**
      * Aplica la elección de pickSoldierClip: { node, blend, rate }. dir = -1 al retroceder: la mezcla pasa a las
      * anclas negativas (clips invertidos) con el mismo ritmo.
      */
-    apply(choice, dir = 1) {
+    apply(choice, dir = 1, move = null) {
       const state =
         states[choice.node] ??
         (choice.node === SOLDIER_NODES.swimFwd
@@ -208,25 +279,67 @@ export function createSoldierAnimGraph(mixer, clips) {
             : VAULT_NODES.has(choice.node) || choice.node === SOLDIER_NODES.air
               ? states[SOLDIER_NODES.jump]
               : loco);
-      if (state === loco || state === crouch || state === prone || state === air) {
+      let polarRate = -1;
+      locoResidual = 0;
+      if ((state === loco && loco8) || (state === crouch && crouch8)) {
+        // Mezcla polar: hacia dónde se avanza respecto de la vista (move: velocidad al frente y a la izquierda, m/s) y
+        // a qué velocidad. Sin move, al frente (o atrás con dir < 0)
+        const own = choice.node === (state === loco ? SOLDIER_NODES.loco : SOLDIER_NODES.crouch);
+        const speed = own ? Math.abs(Number.isFinite(choice.blend) ? choice.blend : 0) : 0;
+        // (casi quieto la dirección no se sabe: se conserva la última; el giro hacia la nueva lo da update, poco a poco)
+        // (fuera de las costuras del paquete: loco8SnapAzimuth)
+        if (move && Math.hypot(move.fwd, move.side) > 0.2) {
+          const raw = Math.atan2(move.side, move.fwd);
+          locoAzTarget = loco8SnapAzimuth(raw, locoAzTarget);
+          // Lo que falta hasta la dirección real (solo dentro de una costura): el avatar gira las piernas ese ángulo
+          locoResidual = Math.atan2(Math.sin(raw - locoAzTarget), Math.cos(raw - locoAzTarget));
+        }
+        else if (!move) locoAzTarget = dir < 0 ? Math.PI : 0;
+        // Arrancando desde quieto no hay giro que hacer: la dirección entra de una vez
+        if (state.blendValue.radius < 0.05) locoAz = locoAzTarget;
+        if (state === loco) {
+          locoRadius = loco8Radius(speed, gait);
+          if (own) polarRate = gaitRate(gait, speed);
+        } else {
+          crouchRadius = crouch8Radius(speed);
+          if (own) polarRate = crouch8Rate(speed);
+        }
+        state.setBlend(locoAz, state === loco ? locoRadius : crouchRadius);
+      } else if (state === loco || state === crouch || state === prone || state === air) {
         // (la mezcla del aire es la velocidad vertical: retroceder no la invierte)
         const blend = (Number.isFinite(choice.blend) ? choice.blend : 0) * (dir < 0 && state !== air ? -1 : 1);
         if (state.blendValue !== blend) state.setBlend(blend);
       }
-      // (un salto sin su clip usa el de saltar a su ritmo de siempre)
-      const rate = !states[choice.node] && VAULT_NODES.has(choice.node) ? 1 : Number.isFinite(choice.rate) && choice.rate >= 0 ? choice.rate : 1;
+      // (un salto sin su clip usa el de saltar a su ritmo de siempre; la locomoción, el de la zancada de sus clips)
+      const rate =
+        polarRate >= 0
+          ? polarRate
+          : state === loco && choice.node === SOLDIER_NODES.loco
+          ? gaitRate(gait, Math.abs(Number.isFinite(choice.blend) ? choice.blend : 0))
+          : !states[choice.node] && VAULT_NODES.has(choice.node) ? 1 : Number.isFinite(choice.rate) && choice.rate >= 0 ? choice.rate : 1;
       if (state.timeScale !== rate) state.timeScale = rate;
       if (machine.currentState !== state) {
         // (cada vez desde el principio)
         if (state === states[SOLDIER_NODES.idleLook]) idleLookAction.reset();
         else if (landAction && state === states[SOLDIER_NODES.land]) landAction.reset();
         else if (state === states[SOLDIER_NODES.jump]) jumpAction.reset();
+        else if (deathActions.has(state)) deathActions.get(state)?.reset();
         machine.handleEvent(state.name);
       }
     },
     /** Avanza el grafo y el mixer (sustituye a mixer.update). */
     update(dt) {
-      machine.update(Number.isFinite(dt) && dt > 0 ? dt : 0);
+      const step = Number.isFinite(dt) && dt > 0 ? dt : 0;
+      // Cambio de dirección en la mezcla polar: gira por el camino corto a LOCO8_TURN_RATE (de izquierda a derecha pasa por
+      // el frente o por atrás en vez de saltar de un clip a su contrario)
+      if ((loco8 || crouch8) && locoAz !== locoAzTarget) {
+        const d = Math.atan2(Math.sin(locoAzTarget - locoAz), Math.cos(locoAzTarget - locoAz));
+        const max = LOCO8_TURN_RATE * step;
+        locoAz = Math.abs(d) <= max ? locoAzTarget : locoAz + Math.sign(d) * max;
+        if (machine.currentState === loco && loco8) loco.setBlend(locoAz, locoRadius);
+        else if (machine.currentState === crouch && crouch8) crouch.setBlend(locoAz, crouchRadius);
+      }
+      machine.update(step);
     },
     get node() {
       return machine.currentState.name;

@@ -1,5 +1,5 @@
 // test/elementosInteriores.test.js
-// Regresión de integración de "Elementos 3D/" (13 modelos locales con pivote Y=0 y colisiones) y presupuesto de
+// Regresión de integración de "Elementos 3D/" (7 modelos locales con pivote Y=0 y colisiones) y presupuesto de
 // draw calls (< 300 en Baja, < 600 en Alta) sin fugas en dispose(). Los interiores de los edificios del pueblo se
 // quitaron con el pueblo: las únicas casas del mapa son las fincas destructibles.
 
@@ -21,26 +21,14 @@ const map = generateCocoraMap(DEFAULT_MAP_SEED);
 const OPTIMIZED_GLBS = [
   'props/bench_rustic.glb',
   'props/bench_park.glb',
-  'paths/equestrian_trail.glb',
-  'paths/mossy_path.glb',
   'paths/stone_steps.glb',
-  'structures/colonial_villa.glb',
-  'structures/stone_cottage.glb',
-  'structures/hacienda_courtyard.glb',
-  'structures/terracotta_cottages.glb',
   'props/streetlight_mountain.glb',
   'props/streetlight_twin.glb',
   'props/streetlight_lantern.glb',
-  'structures/colonial_park.glb',
-  'furniture/school_desk.glb',
-  'furniture/school_chalkboard.glb',
-  'furniture/restaurant_table.glb',
-  'furniture/cafe_bar.glb',
-  'furniture/shop_shelf.glb',
-  'furniture/colonial_sofa.glb'
+  'structures/colonial_park.glb'
 ];
 
-test('Elementos 3D: los 13 GLB locales existen, decodifican en LAN y apoyan su base en Y = 0', async () => {
+test('Elementos 3D: los 7 GLB locales existen, decodifican en LAN y apoyan su base en Y = 0', async () => {
   await ensureGlbDecoder();
   for (const rel of OPTIMIZED_GLBS) {
     const full = path.join(ROOT, 'client', 'assets', 'models', rel);

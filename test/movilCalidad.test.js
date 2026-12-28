@@ -78,7 +78,7 @@ test('iluminación barata: todo lo que no es el arma en mano se calcula como Lam
 test('los presets de escritorio no cambian', () => {
   assert.deepEqual(
     Object.fromEntries(['minima', 'baja', 'media', 'alta'].map((id) => [id, [QUALITY_PRESETS[id].shadowMapSize, QUALITY_PRESETS[id].maxPixelRatio, QUALITY_PRESETS[id].renderScaleMax, QUALITY_PRESETS[id].foliageScale, QUALITY_PRESETS[id].maxTextureSize, QUALITY_PRESETS[id].upscaleFilter, QUALITY_PRESETS[id].farTreeRadius]])),
-    { minima: [0, 0.85, 0.55, 0.3, undefined, undefined, undefined], baja: [1024, 1, 0.6, 0.5, undefined, undefined, undefined], media: [2048, 1.25, 0.75, 0.85, undefined, undefined, undefined], alta: [2048, 1.5, 0.85, 1, undefined, undefined, undefined] }
+    { minima: [0, 0.85, 0.55, 0.3, undefined, undefined, undefined], baja: [1024, 1, 0.6, 0.5, undefined, undefined, undefined], media: [2048, 1.25, 0.85, 0.85, undefined, undefined, undefined], alta: [2048, 1.5, 1, 1, undefined, undefined, undefined] }
   );
   assert.deepEqual(PIXEL_BUDGET_MP, { minima: 0.75, baja: 1.1, media: 1.9, alta: 2.9, movil_bajo: 0.35, movil: 0.6, movil_alto: 0.9 });
 });
@@ -216,7 +216,7 @@ test('postproceso: nunca en «movil», «baja» ni «minima»; el gobernador lo 
   const { postFxConfig } = await import('../client/js/core/postFx.js').catch(() => ({ postFxConfig: null }));
   if (postFxConfig) {
     for (const id of ['movil', 'baja', 'minima']) assert.equal(postFxConfig(id, {}), null, id);
-    assert.deepEqual(postFxConfig('alta', {}), { bloom: true, grade: true });
+    assert.deepEqual(postFxConfig('alta', {}), { bloom: true, look: 'cine' });
   }
   const fs = await import('node:fs');
   const src = fs.readFileSync(new URL('../client/js/main.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');

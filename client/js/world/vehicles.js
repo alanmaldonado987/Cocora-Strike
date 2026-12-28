@@ -377,6 +377,21 @@ export function createVehicleView(scene, fx = {}) {
       obj.position.addScaledVector(_seatUp, -SEATED_FEET_BELOW_SEAT);
       obj.quaternion.copy(e.root.quaternion).multiply(_seatQ.setFromAxisAngle(_Y, facing));
     },
+    /**
+     * Cajas de los vehículos tal como se dibujan, para el rayo de las marcas (ui/pingAim.js): centro del piso, rumbo
+     * y medidas. Sin las carcasas quemadas.
+     */
+    pingBoxes() {
+      const out = [];
+      for (const e of entries.values()) {
+        if (e.destroyedFor > 0 || e.burnt) continue; // (las lejanas se dibujan con su sustituto: root oculto, pero están)
+        const vt = VEHICLE_TYPES[e.type];
+        if (!vt) continue;
+        const p = e.root.position;
+        out.push({ x: p.x, y: p.y, z: p.z, heading: e.drawnHeading ?? e.root.rotation.y, length: vt.length, width: vt.width, height: vt.height });
+      }
+      return out;
+    },
     /** Rumbo con que se dibujó el vehículo `id` en el último update (null si no está). */
     drawnHeading(id) {
       return entries.get(id)?.drawnHeading ?? null;

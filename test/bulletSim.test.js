@@ -1,4 +1,4 @@
-// Balas con tiempo de vuelo (shared/bulletSim.js y server/room/bullets.js): pool sin basura, barrido entre ticks,
+// Balas con tiempo de vuelo (shared/bulletSim.js y rust/cocora-sala/src/balas.rs): pool sin basura, barrido entre ticks,
 // perforación de un salto y compensación de latencia mientras la bala vuela.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,8 +8,7 @@ import {
   BULLET_EXPIRED, PIERCE_GLASS, PIERCE_SHUTTER, PIERCE_WOOD
 } from '../shared/bulletSim.js';
 import { bulletDropAt } from '../shared/ballistics.js';
-import { WEAPONS, PLAYER_STATE, MOVE_MODE } from '../shared/config.js';
-import { GameRoom } from '../server/gameRoom.js';
+import { WEAPONS } from '../shared/config.js';
 
 /** Trazador de prueba: paredes planas a lo largo de z ({ z, tag, col }) y nada más. */
 function wallsTracer(pool, walls, penPower = 0) {
@@ -137,80 +136,4 @@ test('contenedor: ninguna bala lo atraviesa, ni la M2', () => {
   assert.equal(sweepBullet(pool, i, BULLET_STEP_S, tracer), BULLET_STOPPED);
   assert.deepEqual(tracer.log.hits.map((h) => h.tag), ['scenario_house']);
   assert.equal(pool.pierces[i], 0);
-});
-
-/** Dos jugadores muy por encima del mapa (nada en medio), a `dist` m en z. */
-function longDuel(dist) {
-  const room = new GameRoom({ emit() {}, to: () => ({ emit() {} }) });
-  for (const id of ['a', 'b']) room.addHumanPlayer({ id, emit() {} }, id);
-  room.startGame({ autoFillBots: false, botCount: 0 });
-  clearInterval(room.tickInterval);
-  const [a, b] = ['a', 'b'].map((id) => room.players.get(id));
-  for (const [p, z, yaw] of [[a, 0, 0], [b, dist, Math.PI]]) {
-    Object.assign(p, { state: PLAYER_STATE.GROUND, alive: true, hp: 100, armor: 0, shield: 0, x: 0, y: 150, z, yaw, pitch: 0, moveMode: MOVE_MODE.IDLE, onGround: true });
-  }
-  a.equipped = 'sniper';
-  a.weapons.sniper = { unlocked: true, mag: 5 };
-  a.lastShotAt = 0;
-  a.weaponReadyAt = 0;
-  room.wildlife.clear();
-  return { room, a, b };
-}
-
-/** b quieto en el centro hasta `until` (ms) y después a 5 m de lado; el historial cubre [now - 300, now + 400]. */
-function recordDodge(room, b, now, until) {
-  b.posHistory = [];
-  for (let t = now - 300; t <= now + 400; t += 25) {
-    b.x = t <= until ? 0 : 5;
-    room.recordPositionHistory(t);
-  }
-  b.x = 5; // donde está "ahora" para el servidor
-}
-
-function shootAt(room, a, b, viewTime) {
-  const o = { x: a.x, y: a.y + 1.64, z: a.z };
-  const d = { x: 0, y: b.y + 1.25 - o.y, z: b.z - o.z };
-  const l = Math.hypot(d.x, d.y, d.z);
-  room.executeAuthoritativeShot(a, o, { x: d.x / l, y: d.y / l, z: d.z / l }, 'sniper', 1, viewTime);
-}
-
-test('en vuelo: a 200 m la bala tarda unos ticks y el daño llega al caer, no al disparar', () => {
-  const { room, a, b } = longDuel(200);
-  const now = Date.now();
-  b.posHistory = [];
-  shootAt(room, a, b, now);
-  assert.equal(b.hp, 100, 'al disparar aún no llegó');
-  assert.equal(room.bulletPool.count, 1, 'vuela en el pool');
-  let ticks = 0;
-  while (room.bulletPool.count > 0 && ticks < 20) room.updateBullets(now + 50 * ++ticks);
-  assert.ok(b.hp < 100, 'le dio');
-  assert.ok(ticks >= 4 && ticks <= 5, `200 m a 860 m/s ≈ 0,23 s: ${ticks} ticks`);
-});
-
-test('compensación de latencia en vuelo: el blanco se prueba donde lo veía el tirador, más el vuelo', () => {
-  // b estaba en la línea de tiro hasta now + 100 y luego se apartó. Con 200 ms de ping el tirador lo vio quieto: le da.
-  {
-    const { room, a, b } = longDuel(200);
-    const now = Date.now();
-    recordDodge(room, b, now, now + 100);
-    shootAt(room, a, b, now - 200);
-    for (let k = 1; k <= 8 && room.bulletPool.count > 0; k++) room.updateBullets(now + 50 * k);
-    assert.ok(b.hp < 100, 'con ping: le da donde lo vio');
-  }
-  // Sin ping: la bala llega cuando b ya se fue (la mira solo se adelanta por el vuelo, como con ping)
-  {
-    const { room, a, b } = longDuel(200);
-    const now = Date.now();
-    recordDodge(room, b, now, now + 100);
-    shootAt(room, a, b, null);
-    for (let k = 1; k <= 8 && room.bulletPool.count > 0; k++) room.updateBullets(now + 50 * k);
-    assert.equal(b.hp, 100, 'sin ping: se apartó antes de que llegara');
-  }
-});
-
-test('a quemarropa no hay retraso: el primer tick se resuelve al disparar', () => {
-  const { room, a, b } = longDuel(20);
-  shootAt(room, a, b, Date.now());
-  assert.ok(b.hp < 100, 'a 20 m le da en el acto');
-  assert.equal(room.bulletPool.count, 0, 'nada queda volando');
 });

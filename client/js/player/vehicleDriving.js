@@ -62,7 +62,7 @@ export function vehicleInputFromKeys(keys, out = { moveX: 0, moveZ: 0, buttons: 
  */
 export function vehicleKeyAction(code) {
   if (code === 'KeyE') return 'exit';
-  if (code === 'KeyB') return 'seat';
+  if (code === 'KeyO') return 'seat';
   return null;
 }
 

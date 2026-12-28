@@ -17,7 +17,8 @@ import { MALECON_DATA } from './maleconData.data.js';
 import { MALECON_RAILINGS } from './maleconRailings.data.js';
 import { RIVER_WALL, riverWallCz, riverWallPosts } from './maleconRiverWall.js';
 import { FRUIT_TREE } from '../fruitTrees.js';
-import { FERRIS_LIFT, FERRIS_PLATFORM, ferrisPlatformStrips, getFerrisCabinPose } from './ferrisRide.js';
+import { FERRIS_LIFT, FERRIS_PLATFORM, ferrisPlatformStrips, getFerrisCabinPose, rotatedSlabStrips } from './ferrisRide.js';
+import { PAVILION_SLAB } from './maleconOpenings.js';
 import { MALECON_EXTRA_COLLIDERS } from './maleconExtraColliders.data.js';
 import {
   addBasculeLeafMovers,
@@ -73,6 +74,7 @@ import {
   southLawnCurbPoints,
   worldToCorridorXZ
 } from './maleconSouthLayout.js';
+import { dcos, dsin } from '../detMath.js';
 
 const SQRT1_2 = Math.SQRT1_2;
 
@@ -176,18 +178,90 @@ export function maleconTreeHidden(sectorData, kind, x, z, c72) {
 }
 
 /**
- * Paredes de estructuras destructibles del GLB que no traen cajas: segmentos [x0, z0, x1, z1, alto] (marco del sector),
- * cortados del modelo a 1.2 m. Pabellón de Cristal (Norte): el arco de vidrio facetado y el muro de servicio.
+ * Paredes de estructuras destructibles del GLB que no traen cajas: segmentos [x0, z0, x1, z1, alto, base] (marco del
+ * sector; sin base, desde el piso), cortados del modelo a 1.2 m. Pabellón de Cristal (Norte): el arco de vidrio facetado,
+ * con su puerta y el dintel (PAVILION_DOOR en maleconOpenings.js), y el muro de servicio, relleno por el medio.
  */
 const EXTRA_DESTRUCTIBLE_WALLS = Object.freeze({
   destructible_pabellon_cristal: Object.freeze([
     [29.77, 17.18, 36.79, 10.17, 5.6], [36.79, 10.17, 37.96, 8.99, 5.6], [37.96, 8.99, 38.97, 9.65, 5.6], [38.97, 9.65, 44.68, 13.44, 5.6],
-    [44.68, 13.44, 45.43, 14.21, 5.6], [45.43, 14.21, 50.19, 18.96, 5.6], [50.19, 18.96, 50.99, 20.17, 5.6], [50.99, 20.17, 54.65, 25.68, 5.6],
+    [44.68, 13.44, 45.43, 14.21, 5.6], [45.43, 14.21, 46.45, 15.22, 5.6], [46.45, 15.22, 48.42, 17.19, 5.6, 2.5], [48.42, 17.19, 50.19, 18.96, 5.6], [50.19, 18.96, 50.99, 20.17, 5.6], [50.99, 20.17, 54.65, 25.68, 5.6],
     [54.65, 25.68, 53.47, 26.85, 5.6], [53.47, 26.85, 46.46, 33.87, 5.6],
     [29.2, 17.47, 46.17, 34.44, 4.9], [30.05, 16.62, 47.02, 33.59, 4.9], [29.2, 17.47, 30.05, 16.62, 4.9], [46.17, 34.44, 47.02, 33.59, 4.9],
+    [29.63, 17.05, 46.6, 34.02, 4.9],
     [29.77, 17.18, 29.2, 17.47, 5.6], [46.46, 33.87, 46.17, 34.44, 5.6]
   ])
 });
+/** Losa de una estructura del GLB que se pisa (marco del corredor de su sector): se va con ella si la derriban. */
+const DESTRUCTIBLE_SLABS = Object.freeze({ destructible_pabellon_cristal: PAVILION_SLAB });
+/** Giro (rad) del corredor en el mundo. */
+const CORRIDOR_ROT_Y = -Math.PI / 4;
+/**
+ * Huella real de las estructuras giradas 45° en el marco del sector: [cx0, cx1, cz0, cz1, alto, desde?] con
+ * cx = (x + z)/√2 y cz = (z − x)/√2. Las cajas que trae el modelo (dos cuadrados sin girar) sobresalían hasta 9 m y
+ * tapaban el paso: estas las reemplazan. Si cambia el edificio en el modelo, hay que volver a medirla.
+ */
+const DESTRUCTIBLE_FOOTPRINTS = Object.freeze({
+  'central:destructible_commercial_03': [[-55, -37, 60.96, 70.96, 4.4]],
+  'central:destructible_commercial_04': [[-33, -19, 60.96, 70.96, 4.4]],
+  'central:destructible_commercial_05': [[9, 31, 60.46, 71.46, 4.4]],
+  'central:destructible_warehouse_01': [[67, 93, 70.96, 86.96, 6.49]],
+  'central:destructible_warehouse_02': [[98, 122, 72.46, 87.46, 6.49]],
+  'central:destructible_warehouse_03': [[147, 169, 74.46, 89.46, 6.49]],
+  'central:destructible_warehouse_04': [[174, 194, 74.96, 88.96, 6.49]],
+  'north:destructible_restaurant_01': [[59.8, 72.2, -7.33, 0.27, 4.05]],
+  'north:destructible_restaurant_02': [[77.8, 90.2, -7.33, 0.27, 4.05]],
+  'north:destructible_restaurant_03': [[95.8, 108.2, -7.33, 0.27, 4.05]],
+  'north:destructible_restaurant_04': [[113.8, 126.2, -7.33, 0.27, 4.05]],
+  'north:destructible_restaurant_05': [[131.8, 144.2, -7.33, 0.27, 4.05]],
+  'north:destructible_kiosk_01': [[-45.1, -38.9, -11.73, -8.03, 3.1]],
+  'north:destructible_kiosk_02': [[-57.2, -50.8, -16.83, -12.83, 3.1]],
+  'north:destructible_kiosk_03': [[-69.2, -62.8, -8.83, -4.83, 3.1]],
+  'north:destructible_kiosk_04': [[-81.2, -74.8, -13.43, -9.63, 3.1]],
+  'north:destructible_kiosk_05': [[-141.2, -134.8, -13.93, -9.73, 3.1]],
+  'north:destructible_kiosk_06': [[-151.2, -144.8, -21.33, -17.43, 3.1]],
+  'north:destructible_caiman_sculpture_01': [[-88, -85.2, -22.43, -20.13, 4.5], [-99.4, -82.4, -22.63, -18.03, 8.3, 3.6]],
+  'north:destructible_caiman_sculpture_02': [[-132, -129.2, -22.23, -19.73, 4.5], [-134.6, -117.4, -21.83, -18.53, 8.3, 3.6]]
+});
+
+/**
+ * Cajas de una huella (la séptima cifra: se pisa). En tierra, el contorno (una pared) y un techo pisable: sin él, quien
+ * cae en paracaídas entra al edificio y queda encerrado. Si va en alto (desde), rellena, para que un disparo desde
+ * abajo pegue.
+ */
+function footprintPosts([cx0, cx1, cz0, cz1, top, from]) {
+  const half = 0.3;
+  const inset = 0.3;
+  const step = from === undefined ? 0.6 : 0.75;
+  const nx = Math.max(1, Math.ceil((cx1 - cx0 - 2 * inset) / step));
+  const nz = Math.max(1, Math.ceil((cz1 - cz0 - 2 * inset) / step));
+  const out = [];
+  for (let i = 0; i <= nx; i++) {
+    for (let j = 0; j <= nz; j++) {
+      if (from === undefined && i > 0 && i < nx && j > 0 && j < nz) continue;
+      const cx = cx0 + inset + ((cx1 - cx0 - 2 * inset) * i) / nx;
+      const cz = cz0 + inset + ((cz1 - cz0 - 2 * inset) * j) / nz;
+      const x = (cx - cz) * Math.SQRT1_2;
+      const z = (cx + cz) * Math.SQRT1_2;
+      out.push([x - half, x + half, from ?? 0.08, top, z - half, z + half]);
+    }
+  }
+  if (from === undefined) {
+    const rx = Math.max(1, Math.ceil((cx1 - cx0 - 1.2) / 0.75));
+    const rz = Math.max(1, Math.ceil((cz1 - cz0 - 1.2) / 0.75));
+    for (let i = 0; i <= rx; i++) {
+      for (let j = 0; j <= rz; j++) {
+        const cx = cx0 + 0.6 + ((cx1 - cx0 - 1.2) * i) / rx;
+        const cz = cz0 + 0.6 + ((cz1 - cz0 - 1.2) * j) / rz;
+        const x = (cx - cz) * Math.SQRT1_2;
+        const z = (cx + cz) * Math.SQRT1_2;
+        out.push([x - 0.6, x + 0.6, top - 0.3, top, z - 0.6, z + 0.6, true]);
+      }
+    }
+  }
+  return out;
+}
+
 /** Cajas fijas [minX, maxX, minY, maxY, minZ, maxZ] por sector: casetas de control de la rueda de la fortuna (Norte). */
 const EXTRA_STATIC_BOXES = Object.freeze({
   north: Object.freeze([
@@ -228,8 +302,8 @@ export function stepCarouselRider(carousel, px, pz, dt) {
   const dx = px - cx;
   const dz = pz - cz;
   const dAngle = carousel.angularSpeed * dt;
-  const cosA = Math.cos(dAngle);
-  const sinA = Math.sin(dAngle);
+  const cosA = dcos(dAngle);
+  const sinA = dsin(dAngle);
   return {
     x: cx + dx * cosA + dz * sinA,
     z: cz - dx * sinA + dz * cosA,
@@ -408,20 +482,30 @@ export function generateMaleconMap(seed = DEFAULT_MAP_SEED, mapId = 'malecon_cen
     // El skatepark, la estatua de Shakira, las canchas y los juegos del Central se mudaron a la plaza de la Zona Sur
     if (sectorKey === 'central' && /skatepark|shakira|soccer|volleyball|playground/i.test(item.name)) continue;
     const itemCols = [];
-    for (const b of item.boxes) {
-      const col = colliders.addBox(b[0], b[1], b[2], b[3], b[4], b[5], false, 'malecon_destructible', {
+    const footprint = DESTRUCTIBLE_FOOTPRINTS[`${sectorKey}:${item.name}`];
+    for (const b of footprint ? footprint.flatMap(footprintPosts) : item.boxes) {
+      const col = colliders.addBox(b[0], b[1], b[2], b[3], b[4], b[5], Boolean(b[6]), 'malecon_destructible', {
         destructibleId: item.id
       });
       itemCols.push(col);
     }
     // Estructuras del GLB sin cajas de colisión: sus paredes (cortes del modelo a la altura del cuerpo), encadenadas en
     // postes; se apagan con la estructura si la derriban
-    for (const [x0, z0, x1, z1, top] of EXTRA_DESTRUCTIBLE_WALLS[item.name] || []) {
+    for (const [x0, z0, x1, z1, top, base = 0.08] of EXTRA_DESTRUCTIBLE_WALLS[item.name] || []) {
       const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.5));
       for (let i = 0; i <= n; i++) {
         const x = x0 + ((x1 - x0) * i) / n;
         const z = z0 + ((z1 - z0) * i) / n;
-        itemCols.push(colliders.addBox(x - 0.3, x + 0.3, 0.08, top, z - 0.3, z + 0.3, false, 'malecon_destructible', { destructibleId: item.id }));
+        itemCols.push(colliders.addBox(x - 0.3, x + 0.3, base, top, z - 0.3, z + 0.3, false, 'malecon_destructible', { destructibleId: item.id }));
+      }
+    }
+    const slab = DESTRUCTIBLE_SLABS[item.name];
+    if (slab) {
+      const midCx = (slab.cx0 + slab.cx1) / 2;
+      const midCz = (slab.cz0 + slab.cz1) / 2;
+      const strips = rotatedSlabStrips((midCx - midCz) * SQRT1_2, (midCx + midCz) * SQRT1_2, (slab.cx1 - slab.cx0) / 2, (slab.cz1 - slab.cz0) / 2, CORRIDOR_ROT_Y);
+      for (const [x0, x1, z0, z1] of strips) {
+        itemCols.push(colliders.addBox(x0, x1, slab.bottom, slab.top, z0, z1, true, 'malecon_destructible', { destructibleId: item.id }));
       }
     }
     maleconDestructibles.push({
@@ -491,7 +575,10 @@ export function generateMaleconMap(seed = DEFAULT_MAP_SEED, mapId = 'malecon_cen
     const hint = lootHints[Math.floor(rng() * lootHints.length)];
     // Zona Sur: nada de botín en el agua de los caños, en el tablero del batiente ni en la plaza de la Aleta
     const [lx, lz] = isSouth ? relocateOffSouthFeatures(southProfile, wx, wz) : [wx, wz];
-    lootSpawns.push({ x: Number(lx.toFixed(2)), y: sectorData.walkableY + 0.04, z: Number(lz.toFixed(2)), hint, isHighTier: i % 5 === 0 });
+    // Norte: el que cae en el pabellón va sobre su losa, no debajo
+    const o = PAVILION_SLAB;
+    const onSlab = sectorKey === 'north' && cx > o.cx0 && cx < o.cx1 && cz > o.cz0 && cz < o.cz1;
+    lootSpawns.push({ x: Number(lx.toFixed(2)), y: (onSlab ? o.top : sectorData.walkableY) + 0.04, z: Number(lz.toFixed(2)), hint, isHighTier: i % 5 === 0 });
   }
   // Zona Sur: botín dentro de las bodegas de la zona industrial
   if (isSouth) {
@@ -890,17 +977,25 @@ function addSouthPromenadeColliders(colliders, profile, c72, basculeColliders) {
       colliders.addBox(x - 1.25, x + 1.25, 0.08, cab.h, z - 1.25, z + 1.25, true, 'malecon_static');
     }
   }
-  // Bases de las pilas del puente levadizo (bloques de concreto bajo los extremos del tablero que asoman sobre el agua):
-  // quien nada bajo el puente choca con ellas
+  // Estribos del puente levadizo (los muros de concreto bajo los extremos del tablero que asoman sobre el agua): quien
+  // nada bajo el puente choca con ellos. Huella medida sobre el modelo (puente-levadizo.glb): van rectos, girados como el
+  // puente (la tangente de la avenida en el centro del caño, ver maleconBasculeGlb.js), no siguiendo la curva
   {
     const bc = SOUTH_CANALS.find((k) => k.bascule);
     if (bc) {
+      const at = (cx) => corridorToWorldXZ(cx, sampleRoadProfileCz(profile, cx));
+      const [wx, wz] = at(bc.cx);
+      const [x0, z0] = at(bc.cx - 1);
+      const [x1, z1] = at(bc.cx + 1);
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      const tx = (x1 - x0) / len;
+      const tz = (z1 - z0) / len;
       const leafHalf = bc.deckHalf - bc.frame;
       for (const end of [-1, 1]) {
-        for (let d = leafHalf - 4.6; d <= leafHalf; d += 0.7) {
-          const cx = bc.cx + end * d;
-          for (let off = -13.6; off <= 13.6; off += 0.7) {
-            const [x, z] = corridorToWorldXZ(cx, sampleRoadProfileCz(profile, cx) + off);
+        for (const d of [leafHalf - 1, leafHalf - 0.45, leafHalf - 0.15]) {
+          for (let w = -10; w <= 10; w += 0.625) {
+            const x = wx + tx * end * d - tz * w;
+            const z = wz + tz * end * d + tx * w;
             colliders.addBox(x - 0.4, x + 0.4, -5.9, -0.82, z - 0.4, z + 0.4, false, 'malecon_static');
           }
         }

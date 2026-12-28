@@ -29,7 +29,7 @@ test('teclas de conducción: W/S acelerador, A/D dirección, Espacio freno de ma
 
 test('dentro de un vehículo E pide bajar y B cambia de asiento; el resto sigue igual', () => {
   assert.equal(vehicleKeyAction('KeyE'), 'exit');
-  assert.equal(vehicleKeyAction('KeyB'), 'seat');
+  assert.equal(vehicleKeyAction('KeyO'), 'seat');
   assert.equal(vehicleKeyAction('KeyR'), null);
   assert.equal(vehicleKeyAction('KeyW'), null);
 });

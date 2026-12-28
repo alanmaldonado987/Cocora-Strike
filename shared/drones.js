@@ -4,12 +4,16 @@
 //   y se ve por su cámara; marca en el minimapa a los enemigos que ve. Se usa hasta que lo derriben. Si choca rápido
 //   contra una casa o un personaje, explota (daña la casa o al personaje) y se pierde.
 // - Halcón MQ-X: avión no tripulado que da vueltas sobre donde se activó. Quien lo activa entra y sale de su cámara
-//   cuando quiera, apunta con el láser y lanza sus misiles y bombas (las que trae el modelo: 4 + 2 + 2). Se va cuando
-//   las gasta todas o cuando lo derriban.
-// Se consiguen en los regalos del árbol de Navidad (la copa y la mitad de la escalera) y, el Halcón, como bono por
-// cada baja (modo TEST). Uno de cada tipo a la vez por persona; para otro hay que volver a encontrarlo.
+//   cuando quiera, apunta con el láser y lanza sus misiles y bombas (las que trae el modelo: 4 + 2 + 2) o dispara su
+//   torreta .50 (500 balas). Se va cuando lo gasta todo o cuando lo derriban.
+// Se consiguen en los regalos del árbol de Navidad (la copa y la mitad de la escalera); en los mapas sin árbol (Gran
+// Malecón, Pueblo atómico, Carguero) los mismos tres regalos van en puntos de botín (rust/cocora-sala/src/botin.rs
+// spawnDroneGifts). El Halcón también llega como bono por cada baja (modo TEST). Se usan en todos los modos. Uno de
+// cada tipo a la vez por persona; para otro hay que volver a encontrarlo.
 // Cliente y servidor usan estas reglas (la física del Atlas corre en el servidor; el cliente solo interpola).
 // @ts-check
+
+import { datan2, dcos, dsin } from './detMath.js';
 
 /** Modo TEST: cada baja da el Halcón (si no se tiene ya uno guardado ni en el aire). */
 export const DRONE_KILL_BONUS_TEST = true;
@@ -63,13 +67,36 @@ export const DRONE_TYPES = Object.freeze({
 export const HALCON_WEAPONS = Object.freeze({
   missile: Object.freeze({ label: 'Misil guiado', count: 4, projectile: 'uav_missile', cooldownMs: 1100, parts: ['misil_1', 'misil_4', 'misil_2', 'misil_3'] }),
   gbu: Object.freeze({ label: 'Bomba GBU-12', count: 2, projectile: 'uav_gbu12', cooldownMs: 2500, parts: ['bomba_gbu12_izq', 'bomba_gbu12_der'] }),
-  bt500: Object.freeze({ label: 'BT-500 «Trueno»', count: 2, projectile: 'uav_bt500', cooldownMs: 6000, parts: ['bomba_bt500_1', 'bomba_bt500_2'] })
+  bt500: Object.freeze({ label: 'BT-500 «Trueno»', count: 2, projectile: 'uav_bt500', cooldownMs: 6000, parts: ['bomba_bt500_1', 'bomba_bt500_2'] }),
+  // La torreta no suelta proyectiles: dispara balas mientras se tiene el clic (HALCON_GUN)
+  gun: Object.freeze({ label: 'Torreta .50', count: 500, gun: true })
 });
-export const HALCON_WEAPON_IDS = Object.freeze(['missile', 'gbu', 'bt500']);
+export const HALCON_WEAPON_IDS = Object.freeze(['missile', 'gbu', 'bt500', 'gun']);
+
+/**
+ * Torreta .50 del Halcón, como arma de las balas con vuelo (rust/cocora-sala/src/balas.rs). `id` es la M2: con ella cuentan el
+ * blindaje, el escudo, el sonido y el aviso de la baja. Sin caída (bulletGravity 0): la bala va a donde marca la mira.
+ * throughBounds: atraviesa el techo y las paredes invisibles de los escenarios, como el resto de armas del Halcón.
+ */
+export const HALCON_GUN = Object.freeze({
+  id: 'hmg_m2',
+  fireRateMs: 100,
+  damage: 40,
+  headshotMult: 1.5,
+  /** Dispersión (rad): a 130 m, unos 50 cm alrededor de la mira. */
+  spread: 0.004,
+  range: 500,
+  muzzleVelocity: 900,
+  bulletGravity: 0,
+  zeroRange: 0,
+  penPower: 5,
+  houseChunkDamage: 14,
+  throughBounds: true
+});
 
 /** Munición inicial del Halcón. */
 export function halconAmmo() {
-  return { missile: HALCON_WEAPONS.missile.count, gbu: HALCON_WEAPONS.gbu.count, bt500: HALCON_WEAPONS.bt500.count };
+  return { missile: HALCON_WEAPONS.missile.count, gbu: HALCON_WEAPONS.gbu.count, bt500: HALCON_WEAPONS.bt500.count, gun: HALCON_WEAPONS.gun.count };
 }
 
 /** Tipo de botín de cada dron (lo que sale del regalo y se recoge). */
@@ -92,10 +119,10 @@ export function stepAtlasFlight(d, input, dt) {
     d.pitch = Math.max(-1.4, Math.min(0.6, input.pitch));
   }
   // Adelante = (sin yaw, cos yaw); derecha = (-cos yaw, sin yaw) (misma convención que el jugador)
-  const fx = Math.sin(d.yaw);
-  const fz = Math.cos(d.yaw);
-  let wx = fx * mz - Math.cos(d.yaw) * mx;
-  let wz = fz * mz + Math.sin(d.yaw) * mx;
+  const fx = dsin(d.yaw);
+  const fz = dcos(d.yaw);
+  let wx = fx * mz - dcos(d.yaw) * mx;
+  let wz = fz * mz + dsin(d.yaw) * mx;
   const wl = Math.hypot(wx, wz);
   if (wl > 1) {
     wx /= wl;
@@ -114,6 +141,16 @@ export function stepAtlasFlight(d, input, dt) {
 }
 
 /**
+ * Las armas del Halcón vienen de arriba: atraviesan el techo y las paredes invisibles de los escenarios pequeños
+ * (Pueblo atómico y Carguero, tag 'bounds' en shared/map/scenarios/scenarioBase.js), que solo deben frenar lo que se
+ * lanza desde dentro. Filtro para raycastVoxels(..., skip): el láser y el vuelo del misil o la bomba.
+ * @param {any} c colisionador del mapa
+ */
+export function skipScenarioBounds(c) {
+  return c.tag === 'bounds';
+}
+
+/**
  * ¿La esfera (x, y, z, r) toca algo sólido del mapa? Devuelve el colisionador (o 'terrain') o null.
  * @param {any} map
  */
@@ -126,7 +163,7 @@ export function droneSphereHit(map, x, y, z, r) {
       const cx = Math.max(c.minX, Math.min(x, c.maxX));
       const cy = Math.max(c.minY, Math.min(y, c.maxY));
       const cz = Math.max(c.minZ, Math.min(z, c.maxZ));
-      if ((cx - x) ** 2 + (cy - y) ** 2 + (cz - z) ** 2 < r * r) return { kind: 'collider', collider: c, ground };
+      if ((cx - x) * (cx - x) + (cy - y) * (cy - y) + (cz - z) * (cz - z) < r * r) return { kind: 'collider', collider: c, ground };
     } else if (c.type === 'cylinder') {
       if (y + r < c.minY || y - r > c.maxY) continue;
       if (Math.hypot(x - c.x, z - c.z) < c.r + r) return { kind: 'collider', collider: c, ground };
@@ -141,10 +178,10 @@ export function droneSphereHit(map, x, y, z, r) {
  */
 export function halconOrbitPose(cx, cz, altY, ang, out = { x: 0, y: 0, z: 0, yaw: 0 }) {
   const r = DRONE_TYPES.halcon.orbitRadius;
-  out.x = cx + Math.cos(ang) * r;
-  out.z = cz + Math.sin(ang) * r;
+  out.x = cx + dcos(ang) * r;
+  out.z = cz + dsin(ang) * r;
   out.y = altY;
   // Derivada de (cos, sin) -> (-sin, cos): rumbo = atan2(dx, dz)
-  out.yaw = Math.atan2(-Math.sin(ang), Math.cos(ang));
+  out.yaw = datan2(-dsin(ang), dcos(ang));
   return out;
 }

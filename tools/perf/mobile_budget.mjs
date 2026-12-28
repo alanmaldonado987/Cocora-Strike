@@ -7,10 +7,10 @@
 //   MOBILE_BUDGET_QUERY=<más parámetros de la URL> · MOBILE_BUDGET_MODO=partida (bots; por defecto, práctica con 28 muñecos)
 //   MOBILE_BUDGET_CPUS=1,4,6 (solo el total con cada freno, sin grupos) · MOBILE_BUDGET_PERFIL=1 (en qué funciones se va, ×4)
 import { chromium } from '@playwright/test';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { startGameServer } from '../lib/gameServer.mjs';
 
 const out = process.argv[2] || 'mobile_budget.json';
 const PORT = Number(process.env.PORT || 3271);
@@ -21,9 +21,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(process.env.MOBILE_BUDGET_ROOT || path.join(HERE, '..', '..'));
 const QUERY = process.env.MOBILE_BUDGET_QUERY ? `&${process.env.MOBILE_BUDGET_QUERY}` : '';
 const ok = () => fetch(`http://localhost:${PORT}/health`).then((r) => r.ok, () => false);
-const server = spawn(process.execPath, ['--import', `file:///${path.join(HERE, 'seed_random.mjs').replace(/\\/g, '/')}`, 'server/index.js'], {
-  cwd: ROOT, env: { ...process.env, PORT: String(PORT), GAME_PERF_SEED: '20261211' }, stdio: ['ignore', 'ignore', 'inherit']
-});
+const server = startGameServer({ port: PORT, root: ROOT, seed: 20261211, stdio: ['ignore', 'ignore', 'inherit'] });
 process.on('exit', () => server.kill());
 for (let i = 0; i < 400 && !(await ok()); i++) await new Promise((r) => setTimeout(r, 250));
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--mute-audio'] });

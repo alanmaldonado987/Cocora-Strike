@@ -1,7 +1,9 @@
 // shared/sights.js
 // Miras (accesorios de punto de mira): definiciones, compatibilidad con cada arma y cálculo del FOV al apuntar.
-// Lo usan el cliente (retícula, zoom, HUD), el servidor (botín y catálogo) y las pruebas. Módulo hoja: sin imports.
+// Lo usan el cliente (retícula, zoom, HUD), el servidor (botín y catálogo) y las pruebas. Solo importa detMath.js.
 // @ts-check
+
+import { datan, dtan } from './detMath.js';
 
 /**
  * @typedef {Object} SightSpec
@@ -94,7 +96,13 @@ const COMPATIBLE = Object.freeze({
   assault_rifle: Object.freeze(['red_dot', 'reflex', 'holo', ...MAGNIFIED]),
   rifle: Object.freeze(['red_dot', 'reflex', 'holo', ...MAGNIFIED]),
   lmg_m60: Object.freeze(['red_dot', 'reflex', 'holo', ...MAGNIFIED]),
-  sniper: Object.freeze(['night'])
+  sniper: Object.freeze(['night']),
+  // Armas nuevas (diciembre de 2026); la recortada y las dos pistolas no llevan óptica (en la de ráfagas, el subfusil
+  // compacto, la réflex quedaba flotando sobre su lomo redondeado: se usa con su mira de hierro)
+  burst_rifle: Object.freeze(['red_dot', 'reflex', 'holo', ...MAGNIFIED]),
+  battle_rifle: Object.freeze(['red_dot', 'reflex', 'holo', ...MAGNIFIED]),
+  drum_shotgun: Object.freeze(['red_dot', 'reflex', 'holo']),
+  heavy_sniper: Object.freeze(['night'])
 });
 const NONE = Object.freeze(/** @type {string[]} */ ([]));
 
@@ -161,7 +169,7 @@ const DEG = Math.PI / 180;
  */
 export function fovForMagnification(fovDeg, magnification) {
   const m = Math.max(1, magnification);
-  return 2 * Math.atan(Math.tan((fovDeg * DEG) / 2) / m) / DEG;
+  return 2 * datan(dtan((fovDeg * DEG) / 2) / m) / DEG;
 }
 
 /** FOV de partida sobre el que se calculan los aumentos de las ópticas (el de primera persona de fábrica). */

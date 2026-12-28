@@ -74,6 +74,9 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers,
   /** Modo Resurgimiento: hora local de cada reaparición pendiente (id -> performance.now) */
   const respawnLocal = new Map();
   const isResurgence = () => info?.kind === 'resurgence';
+  const isGunGame = () => info?.kind === 'gungame';
+  /** Modos con reaparición (cuenta atrás en lugar de revivir, aviso de borde del escenario). */
+  const respawns = () => isResurgence() || isGunGame();
 
   function showBanner(html, ms = 2600, cls = '') {
     banner.innerHTML = html;
@@ -96,9 +99,22 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers,
     clockEl.classList.toggle('hidden', !roundEndsLocal);
     root.classList.remove('hidden');
     root.classList.toggle('tm-resurgence', isResurgence());
+    root.classList.toggle('tm-gungame', isGunGame());
     scoreEl.A.textContent = String(teams.score.A);
     scoreEl.B.textContent = String(teams.score.B);
     respawnLocal.clear();
+    if (isGunGame()) {
+      for (const [id, ms] of Object.entries(teams.respawnAt || {})) respawnLocal.set(id, performance.now() + ms);
+      // Sin cuántas armas hay ni en cuál va cada uno: solo el nombre del modo (y el reloj)
+      setTimeout(() => {
+        showBanner(
+          '<small>Todos contra todos</small><strong>CARRERA DE ARMAS</strong>',
+          3000,
+          'tm-banner-start'
+        );
+      }, 120);
+      return;
+    }
     if (isResurgence()) {
       for (const [id, ms] of Object.entries(teams.respawnAt || {})) respawnLocal.set(id, performance.now() + ms);
       setTimeout(() => {
@@ -176,6 +192,15 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers,
     if (before && lead(before) !== lead(data.score)) showBanner(`<strong>${escapeHtml(resurgenceBanner(data.score, myTeam()))}</strong>`, 1800);
   }
 
+  /** Carrera de armas: reloj y reapariciones pendientes (GUN_GAME_STATE; los niveles no se muestran). */
+  function gunGameState(data) {
+    if (!isGunGame()) return;
+    info = { ...info, ...data };
+    roundEndsLocal = data.roundTimeLeftMs > 0 ? performance.now() + data.roundTimeLeftMs : roundEndsLocal;
+    respawnLocal.clear();
+    for (const [id, ms] of Object.entries(data.respawnAt || {})) respawnLocal.set(id, performance.now() + ms);
+  }
+
   /** Modo Resurgimiento: alguien volvió a la partida (RESURGENCE_RESPAWN). */
   function respawned(data) {
     respawnLocal.delete(data.playerId);
@@ -249,8 +274,8 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers,
       if (clockEl.textContent !== txt) clockEl.textContent = txt;
     }
 
-    // Resurgimiento: cuenta para reaparecer (en lugar de revivir) y aviso de borde del escenario
-    if (isResurgence()) {
+    // Resurgimiento y Carrera de armas: cuenta para reaparecer (en lugar de revivir) y aviso de borde del escenario
+    if (respawns()) {
       const at = respawnLocal.get(selfId);
       const waiting = !localPlayer.alive && at;
       reviveBar.classList.toggle('hidden', !waiting);
@@ -326,7 +351,7 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers,
     }
 
     // Barra central: reviviendo a alguien o siendo revivido (Resurgimiento la usa para la cuenta de reaparición)
-    if (isResurgence()) return;
+    if (respawns()) return;
     let bar = null;
     for (const [targetId, rv] of revives) {
       if (rv.reviverId === selfId) bar = { text: `Reviviendo a ${players[targetId]?.name || 'tu compañero'}`, rv };
@@ -344,6 +369,7 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers,
     hide,
     roundOver,
     resurgenceState,
+    gunGameState,
     respawned,
     reviveState,
     revived,

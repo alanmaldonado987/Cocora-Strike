@@ -216,7 +216,9 @@ export function mirrorClip(clip, scene, name) {
   for (let i = 0; i < n; i++) {
     const t = (clip.duration * i) / (n - 1);
     times[i] = t;
-    mixer.setTime(t);
+    // (un pelo antes del final: en la duración exacta el mezclador vuelve al principio, y un clip de una sola pasada, como
+    // una muerte, acababa otra vez de pie)
+    mixer.setTime(Math.min(t, clip.duration - 1e-4));
     scene.updateMatrixWorld(true);
     scene.getWorldQuaternion(rootInv).invert();
     world.clear();

@@ -8,7 +8,8 @@
 // Los originales traen unos 11.500 triángulos, las láminas onduladas hechas de tiras sueltas (se ve por las rendijas), los
 // letreros de cabeza y trastos sueltos adentro. Todos comparten la misma estructura, así que aquí se arma de nuevo, liviana:
 // cada lámina sale de su propio perfil con las tiras unidas, y las cinco texturas de cada marca van en un solo atlas (una
-// llamada de dibujo por modelo). El largo queda en Z, con las puertas hacia +Z.
+// llamada de dibujo por modelo). El largo queda en Z, con las puertas hacia +Z. Los cerrados van con una sola cara por
+// lámina (pintar también la de adentro costaba hasta un 9 % del fotograma en una gráfica integrada); los abiertos, con las dos.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,20 +18,20 @@ import { Document, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SRC = path.join(ROOT, 'Modelos 3D/Contenedores');
+export const SRC = path.join(ROOT, 'Modelos 3D/Contenedores');
 const OUT_GLB = path.join(ROOT, 'client/assets/models/scenarios/carguero/carguero.glb');
 const OUT_DATA = path.join(ROOT, 'shared/map/scenarios/carguero.data.js');
 
 // Medidas comunes (m), en el marco del original: X a lo largo (puertas en +X), Z a lo ancho, base en y = 0
-const L = 3.035; // medio largo
-const W = 1.22; // medio ancho
-const H = 2.585;
-const FLOOR_Y = 0.19;
-const ROOF_Y = 2.46;
+export const L = 3.035; // medio largo
+export const W = 1.22; // medio ancho
+export const H = 2.585;
+export const FLOOR_Y = 0.19;
+export const ROOF_Y = 2.46;
 
 // Atlas de 1024 × 1024: [x, y, ancho, alto] de cada textura
-const ATLAS = 1024;
-const SLOT = {
+export const ATLAS = 1024;
+export const SLOT = {
   lateral: [0, 0, 512, 256],
   techo: [512, 0, 512, 256],
   puerta: [0, 256, 256, 512],
@@ -38,8 +39,8 @@ const SLOT = {
   suelo: [512, 256, 512, 512],
   color: [256, 512, 256, 256]
 };
-const FRAME = [34, 38, 42]; // postes y vigas (en sRGB)
-const STEEL = [84, 92, 98]; // barras de cierre
+export const FRAME = [34, 38, 42]; // postes y vigas (en sRGB)
+export const STEEL = [84, 92, 98]; // barras de cierre
 
 /** Atlas de un contenedor: sus cinco texturas más dos colores lisos. */
 async function buildAtlas(tex) {
@@ -58,7 +59,7 @@ async function buildAtlas(tex) {
 }
 
 /** Acumula triángulos en el marco del original y los entrega girados (largo en Z). */
-class Builder {
+export class Builder {
   constructor() {
     this.pos = [];
     this.nor = [];
@@ -129,7 +130,7 @@ function corrugated(length, depth = 0.045, pitch = 0.41) {
 }
 
 /** Geometría de un contenedor cerrado o con las puertas abiertas (la misma para todas las marcas). */
-function buildContainer(open) {
+export function buildContainer(open) {
   const b = new Builder();
   const post = 0.165;
   // Postes, vigas de abajo y de arriba (sin las caras que tapan los demás)
@@ -157,6 +158,12 @@ function buildContainer(open) {
   const [tx, ty, tw, th] = SLOT.techo;
   const t = (u, v) => [(tx + 2 + u * (tw - 4)) / ATLAS, (ty + 2 + v * (th - 4)) / ATLAS];
   b.quad([[-2.96, 2.5, 1.16], [2.96, 2.5, 1.16], [2.96, 2.5, -1.16], [-2.96, 2.5, -1.16]], [t(0, 1), t(1, 1), t(1, 0), t(0, 0)]);
+  // Tapas de los cerrados, que no tienen cara de adentro: la de abajo (se ve al caer) y el fondo de la ranura de las puertas
+  if (!open) {
+    const plain = new Array(4).fill([(SLOT.color[0] + 64) / ATLAS, (SLOT.color[1] + 128) / ATLAS]);
+    b.quad([[-2.95, 0.02, -1.13], [2.95, 0.02, -1.13], [2.95, 0.02, 1.13], [-2.95, 0.02, 1.13]], plain);
+    b.quad([[L - 0.08, 0.13, 1.13], [L - 0.08, 0.13, -1.13], [L - 0.08, 2.41, -1.13], [L - 0.08, 2.41, 1.13]], plain);
+  }
   // Puertas: dos hojas con sus barras de cierre; abiertas, giran hacia fuera unos 110° sobre su bisagra
   for (const s of [-1, 1]) {
     const a = open ? (110 * Math.PI) / 180 : 0;
@@ -246,13 +253,14 @@ async function main() {
       lateral: image('panel_lateral_der'), techo: image('panel_techo'), puerta: image('puerta_izq'), testero: image('panel_testero'), suelo: image('suelo')
     });
     const tex = out.createTexture(`cont_${brand}`).setImage(new Uint8Array(atlas)).setMimeType('image/webp');
-    const mat = out.createMaterial(`cont_${brand}`).setBaseColorTexture(tex).setRoughnessFactor(0.7).setMetallicFactor(0.1).setDoubleSided(true);
+    const material = (open) => out.createMaterial(`cont_${brand}${open ? '_abierto' : ''}`)
+      .setBaseColorTexture(tex).setRoughnessFactor(0.7).setMetallicFactor(0.1).setDoubleSided(open);
     // Abierto: solo los que el original trae con las puertas abiertas (su bisagra girada)
     const hinge = nodes.find((n) => n.getName() === 'bisagra_izq');
     const isOpen = Math.abs(hinge?.getRotation()[1] || 0) > 0.5;
     for (const key of isOpen ? ['cerrado', 'abierto'] : ['cerrado']) {
       const a = accessors[key];
-      const prim = out.createPrimitive().setMaterial(mat).setIndices(a.indices);
+      const prim = out.createPrimitive().setMaterial(material(key === 'abierto')).setIndices(a.indices);
       for (const s of ['POSITION', 'NORMAL', 'TEXCOORD_0']) prim.setAttribute(s, a[s]);
       const name = `cont_${brand}${key === 'abierto' ? '_abierto' : ''}`;
       scene.addChild(out.createNode(name).setMesh(out.createMesh(name).addPrimitive(prim)));
@@ -279,4 +287,5 @@ export const CONTAINER_FLOOR_Y = ${FLOOR_Y};
   console.log(`${Object.keys(models).length} modelos, ${accessors.cerrado.tris} triángulos cerrado y ${accessors.abierto.tris} abierto, ${Math.round(size / 1024)} KB`);
 }
 
-await main();
+// La versión HD (tools/bake_contenedores_hd.mjs) toma de aquí las medidas y la geometría liviana
+if (path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) await main();

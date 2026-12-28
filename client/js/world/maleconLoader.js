@@ -54,12 +54,15 @@ import { nearBasculeCabin, BASCULE_OPERATE_REACH } from '/shared/map/maleconSout
 import { maleconTreeHidden } from '/shared/map/maleconMap.js';
 import { buildShoreField, createRiverWaterMaterial, updateRiverWater } from './riverWater.js';
 import { upgradeRoadMaterials } from './asphaltDetail.js';
+import { applyRealMalecon } from './realMalecon.js';
+import { buildLawnField } from './maleconLawn.js';
 import { createFruitTrees } from './fruitTrees.js';
 import { NORTH_FLAT_PROFILE, NORTH_WAREHOUSES, UNIFIED_ROAD_LINKS, isNorthModelBuilding, segmentGlobalWindow, UNIFIED_SEGMENTS } from '/shared/map/maleconUnified.js';
 import { buildSouthIndustry, drawnCityExits, grainTexture } from './maleconSouthIndustry.js';
 import { buildMaleconPanorama, setMaleconPanoramaNight } from './maleconPanorama.js';
 import { buildMaleconBoundary } from './maleconBoundary.js';
 import { buildRiverWall } from './maleconRiverWall.js';
+import { openMaleconEntrances } from './maleconOpenings.js';
 import { applyCameraFade, setFoliageFadeTarget } from './foliageFade.js';
 import { TreeLodSet, treeMatrices, buildRootBlend } from './treeLod.js';
 
@@ -443,7 +446,9 @@ async function loadTreeVariant(relFile, targetH = 5.4) {
         const lg = mergeVertices(lg0, 1e-4);
         if (lg !== lg0) lg0.dispose();
         lg.computeBoundingSphere();
-        lo = { geo: lg, mat: applyCameraFade(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })) };
+        // Una sola cara: la de adentro de la copa costaba 5–10 % del fotograma y se asomaba como triángulos oscuros. La
+        // sombra sigue con las dos
+        lo = { geo: lg, mat: applyCameraFade(new THREE.MeshLambertMaterial({ name: `arbol_lejano_${loName(mats)}`, vertexColors: true, side: THREE.FrontSide, shadowSide: THREE.DoubleSide })) };
       }
       return { geo, mat: mats.length === 1 ? mats[0] : mats, lo, rootR: Math.min(rootR, targetH * 0.45) };
     } catch (err) {
@@ -453,6 +458,11 @@ async function loadTreeVariant(relFile, targetH = 5.4) {
   })();
   _treeVariantCache.set(key, job);
   return job;
+}
+
+/** Especie de un árbol para su versión lejana: el comienzo del nombre del material de sus hojas (roble, mangrove, grape…). */
+function loName(mats) {
+  return mats.find((m) => /_leaf(let)?_mat$/.test(m.name))?.name.split('_')[0] ?? 'roble';
 }
 
 /** Copias de materiales (los del sector reciben después sus planos de recorte) con el desvanecido de follaje. */
@@ -914,6 +924,10 @@ export const maleconWorldMethods = {
     // Calzadas sin pixelado: filtro anisotrópico máximo y grano fino de asfalto (asphaltDetail.js)
     upgradeRoadMaterials(this.maleconState.root, this.renderer?.capabilities?.getMaxAnisotropy?.() || 16);
     this.maleconState.root.updateMatrixWorld(true);
+    // Materiales realistas (realMalecon.js): van apagados hasta que los encienda REAL
+    applyRealMalecon([this.maleconState.root, this.foliageGroup], averageTextureColor);
+    const lawn = buildLawnField(this.lawnRenderer, this.maleconState.root, top.boundary);
+    if (lawn) this.groundCover?.useLawn(this.mapData, map.seed, lawn);
     loadStage('frutas y calzadas');
     // Recorte por instancia de la vegetación y los props instanciados (maleconCulling.js)
     this.setupMaleconCulling?.();
@@ -1128,6 +1142,7 @@ export const maleconWorldMethods = {
     sectorRoot.position.set(tf.pos[0], tf.pos[1], tf.pos[2]);
     sectorRoot.rotation.set(0, tf.rotY, 0);
     sectorRoot.scale.setScalar(tf.scale);
+    openMaleconEntrances(sectorRoot, data.sectorKey); // puerta del pabellón y portón de la cancha
     // Mapa unido, Norte: la urbanización del lado ciudad se corre tierra adentro (lo mismo hace el servidor con sus
     // colisiones); junto a la avenida queda una franja de árboles con la malla
     if (seg.urbanShift) {
@@ -1504,6 +1519,7 @@ export const maleconWorldMethods = {
       new THREE.BoxGeometry(seg.window ? 6000 : 2200, 2.2, 220),
       new THREE.MeshStandardMaterial({ color: '#2b5e36', roughness: 0.94, metalness: 0.0 })
     );
+    salamancaStrip.material.userData.realKind = 'woods';
     const salCz = -390;
     salamancaStrip.position.set(-salCz * SQRT1_2, 0.1, salCz * SQRT1_2);
     salamancaStrip.rotation.y = data.corridorRotY || -Math.PI / 4;
@@ -1724,10 +1740,10 @@ export const maleconWorldMethods = {
     const dummy = new THREE.Object3D();
     // Mapa unido: árboles por sector (para derribarlos) y nada fuera de la ventana del sector
     const ti = seg && seg.window ? (this.maleconState.treeInstancesBySector[data.sectorKey] = { palmTrunks: null, palmCrowns: null, mangroveVariants: [] }) : this.maleconState?.treeInstances;
-    const outside = (x, z) => {
+    const outside = (x, z, margin = 0) => {
       if (!seg?.window) return false;
       const lcx = (x + z) * Math.SQRT1_2;
-      return lcx < seg.window[0] || lcx > seg.window[1];
+      return lcx < seg.window[0] - margin || lcx > seg.window[1] + margin;
     };
     const addFoliage = (...objs) => parent.add(...objs);
 
@@ -1877,7 +1893,8 @@ export const maleconWorldMethods = {
     // (y en el Norte del mapa unido, la franja de árboles y arbustos que quedó junto a la avenida)
     const lotSource = data.sectorKey === 'south' && data.roadProfile?.length ? southPromenadeFurniture(data.roadProfile).lotTrees : seg?.edge?.trees || null;
     if (lotSource) {
-      const lot = lotSource.filter((t) => !outside(t.x, t.z));
+      // Mismo margen que las colisiones (maleconUnified.js, inWindow): si no, queda un tronco que choca sin dibujarse
+      const lot = lotSource.filter((t) => !outside(t.x, t.z, 0.5));
       for (let v = 0; v < 3; v++) {
         const items = lot.filter((t) => t.kind === v);
         const meshy = groveTrees[v];
@@ -1923,6 +1940,7 @@ export const maleconWorldMethods = {
           roughness: 0.88,
           metalness: 0.0
         });
+        grassMat.userData.realKind = 'hedge'; // mismo verde que los setos en los materiales realistas
         const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassPts.length);
         grassInst.castShadow = false;
         grassInst.receiveShadow = true;

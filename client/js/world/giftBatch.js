@@ -1,5 +1,5 @@
 // client/js/world/giftBatch.js
-// Regalos del evento de Navidad instanciados. Todo el botín del mapa sale de regalos (server/room/loot.js): unos 170,
+// Regalos del evento de Navidad instanciados. Todo el botín del mapa sale de regalos (rust/cocora-sala/src/botin.rs): unos 170,
 // cada uno con 5-6 mallas y 4.5-9 mil triángulos, más su brillo en el suelo. Con 30-40 regalos a la vista eran 200-300
 // llamadas de dibujo. Aquí cada modelo (4 cerrados y 4 abiertos) va fundido en una malla con el color por vértice
 // (eventModels.giftTemplate) y todos los regalos de un modelo se dibujan en una llamada (InstancedMesh), con una versión

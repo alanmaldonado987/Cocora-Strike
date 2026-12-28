@@ -1,9 +1,10 @@
 // client/js/core/errorLog.js
 // Registro de errores del navegador: lo que falla en el equipo de un jugador llega al servidor (POST /api/client-error,
-// server/clientErrors.js), que lo guarda en logs/. Se carga antes que main.js, así también avisa si el juego no arranca.
+// rust/cocora-server/src/registro.rs), que lo guarda en logs/. Se carga antes que main.js, así también avisa si el juego no arranca.
 //   - error:     excepciones, promesas rechazadas sin manejar y console.error (three avisa así de los shaders);
 //   - congelado: el juego no respondió durante FREEZE_MS o más con la pestaña a la vista;
 //   - grafica:   se perdió el contexto WebGL (lo avisa main.js con report);
+//   - medida:    el informe de partida de ?simwasm y ?protowasm (net/wasmReport.js): no es un error, sale siempre;
 //   - cierre:    la pestaña se cerró de golpe. No se puede avisar en ese momento: queda una marca que se renueva cada segundo y
 //                se borra al salir bien; si al volver a entrar sigue ahí, se avisa con lo último que se estaba haciendo.
 // Cada aviso lleva la situación (mapa, arma, si apuntaba…) que da main.js con setContext.
@@ -17,6 +18,12 @@ export const FREEZE_MS = 2500;
 const STALE_MS = 15000;
 /** Un error que se repite en cada fotograma se vuelve a mandar, con su cuenta, como mucho cada tanto. */
 const REPEAT_MS = 30000;
+/**
+ * Tras empezar a salir de la página (recargar, cerrar, ir a otra dirección) los errores no se avisan durante este tiempo:
+ * el navegador corta las descargas en curso y cada textura de un GLB a medio cargar falla («Couldn't load texture
+ * blob:…», 15 a 20 de golpe). No es un fallo del juego. Si al final no se sale (se canceló), se vuelve a avisar.
+ */
+export const LEAVING_MS = 4000;
 const MAX_SENT = 40;
 
 /** Direcciones de archivos sin servidor ni versión: client/js/main.js:10:5 */
@@ -41,6 +48,8 @@ export function createErrorLog(win, { now = () => Date.now() } = {}) {
   const seen = new Map();
   let sent = 0;
   let inside = false;
+  /** Cuándo empezó a irse la página (LEAVING_MS). */
+  let leavingAt = -Infinity;
 
   const store = (name) => {
     try {
@@ -64,29 +73,34 @@ export function createErrorLog(win, { now = () => Date.now() } = {}) {
   }
 
   function send(body) {
-    if (sent >= MAX_SENT) return;
-    sent++;
+    if (body.kind !== 'medida') {
+      if (sent >= MAX_SENT) return;
+      sent++;
+    }
     try {
       win.fetch(URL_ERRORS, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true })?.catch?.(() => {});
     } catch { /* sin red: no hay a quién avisar */ }
   }
 
   /**
-   * @param {'error' | 'congelado' | 'grafica' | 'cierre'} kind
+   * @param {'error' | 'congelado' | 'grafica' | 'cierre' | 'medida'} kind
    * @param {string} message
    * @param {{ stack?: string, ctx?: Record<string, any> }} [more]
    */
   function report(kind, message, { stack = '', ctx } = {}) {
     if (inside) return; // un fallo al avisar no se avisa a sí mismo
+    if (kind === 'error' && now() - leavingAt < LEAVING_MS) return; // cargas cortadas por salir de la página
     inside = true;
     try {
+      const body = (count) => ({ kind, message: String(message).slice(0, 1500), stack: stack.slice(0, 3000), count, ctx: ctx ?? contextNow(), agent: win.navigator?.userAgent });
+      if (kind === 'medida') return send(body(1)); // uno por partida: ni se descarta por repetido ni cuenta para el tope
       const key = `${kind}|${String(message).slice(0, 160)}|${stack.slice(0, 200)}`;
       const s = seen.get(key) ?? { count: 0, sentAt: -Infinity };
       seen.set(key, s);
       s.count++;
       if (now() - s.sentAt < REPEAT_MS) return;
       s.sentAt = now();
-      send({ kind, message: String(message).slice(0, 1500), stack: stack.slice(0, 3000), count: s.count, ctx: ctx ?? contextNow(), agent: win.navigator?.userAgent });
+      send(body(s.count));
     } finally {
       inside = false;
     }
@@ -144,7 +158,14 @@ export function createErrorLog(win, { now = () => Date.now() } = {}) {
   }
 
   win.addEventListener('pagehide', unmark);
-  win.addEventListener('pageshow', () => { lastBeat = now(); });
+  // Saliendo: desde beforeunload el navegador ya corta las descargas (ver LEAVING_MS)
+  const leaving = () => { leavingAt = now(); };
+  win.addEventListener('beforeunload', leaving);
+  win.addEventListener('pagehide', leaving);
+  win.addEventListener('pageshow', () => {
+    lastBeat = now();
+    leavingAt = -Infinity; // volvió (caché de páginas del navegador)
+  });
   doc.addEventListener('visibilitychange', () => {
     lastBeat = now();
     if (doc.hidden) unmark();

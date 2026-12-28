@@ -1,6 +1,6 @@
 // shared/weapons.js
 // Registro maestro de armas (cliente y servidor). Antes el inventario inicial {fists, pistol, ...} estaba escrito a
-// mano en 3 sitios (server/gameRoom.js, client/js/main.js y client/js/player/controller.js) y la lista de armas
+// mano en 3 sitios (rust/cocora-sala/src/sala.rs, client/js/main.js y client/js/player/controller.js) y la lista de armas
 // desbloqueadas se serializaba/deserializaba campo a campo. Ahora todo sale de WEAPONS/WEAPON_SLOTS (config.js).
 // @ts-check
 
@@ -40,7 +40,7 @@ export function getWeaponSpec(id) {
 export function createWeaponInventory() {
   /** @type {WeaponInventory} */
   const inventory = {};
-  // `reserve`: munición propia de las armas con `ownReserve` (lanzacohetes, morteros); el resto usa la reserva común
+  // `reserve`: munición propia de las armas con `ownReserve` (lanzacohetes y Javelin); el resto usa la reserva común
   for (const id of WEAPON_IDS) inventory[id] = { unlocked: id === 'fists', mag: 0, reserve: 0 };
   return inventory;
 }

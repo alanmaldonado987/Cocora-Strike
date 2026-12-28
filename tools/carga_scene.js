@@ -12,6 +12,8 @@ export async function buildMap(mapId, seed) {
   world.timeOfDay = 'day';
   world.applyCloudiness('partly', seed);
   if (!(await world.buildFromSeedAsync(seed, mapId))) throw new Error(`no se armó ${mapId}`);
+  const { syncRealMaterials } = await import('/js/world/realMaterials.js');
+  syncRealMaterials(mapId, 'alta');
   if (localPlayer.avatar?.root) localPlayer.avatar.root.visible = false;
   await new Promise((r) => setTimeout(r, 2500)); // texturas y piezas que llegan aparte
 }
@@ -28,7 +30,7 @@ function point(map, [x, h, z], base) {
  * @param {{ p: number[], t: number[], fov?: number, base?: number, rotated?: boolean, cloud?: string }} view
  *   rotated: coordenadas del Malecón (cx a lo largo del río, cz hacia la ciudad)
  */
-async function render(view, width, height) {
+async function render(view, width, height, draw = null) {
   const { THREE, renderer, scene, world, localPlayer } = window.__cocoro;
   const map = world.mapData;
   const R = Math.SQRT1_2;
@@ -58,6 +60,12 @@ async function render(view, width, height) {
     settle();
     await new Promise((r) => setTimeout(r, 50));
   }
+  // (el pasto se arma con unos milisegundos por cuadro: aquí, hasta acabar)
+  const cover = world.groundCover;
+  for (let i = 0, before = -1; i < 2000 && (cover?.building || cover?.tiles.size !== before); i++) {
+    before = cover?.tiles.size;
+    cover?.update(at);
+  }
   const prevRatio = renderer.getPixelRatio();
   const prevSize = renderer.getSize(new THREE.Vector2());
   renderer.setPixelRatio(1);
@@ -68,10 +76,14 @@ async function render(view, width, height) {
   renderer.render(scene, cam);
   renderer.shadowMap.needsUpdate = true;
   renderer.render(scene, cam);
-  const out = document.createElement('canvas');
-  out.width = width;
-  out.height = height;
-  out.getContext('2d').drawImage(renderer.domElement, 0, 0, width, height);
+  const copy = () => {
+    const c = document.createElement('canvas');
+    c.width = width;
+    c.height = height;
+    c.getContext('2d').drawImage(renderer.domElement, 0, 0, width, height);
+    return c;
+  };
+  const out = draw ? draw(scene, cam, copy) : copy();
   renderer.setPixelRatio(prevRatio);
   renderer.setSize(prevSize.x, prevSize.y, false);
   for (const o of hidden) o.visible = true;
@@ -94,6 +106,32 @@ export async function shot(view, { width, height, quality, filter }) {
   // Se dibuja al 125 % y se reduce: bordes sin dientes
   const big = await render(view, Math.round(width * 1.25), Math.round(height * 1.25));
   return retouch(big, width, height, filter).toDataURL('image/webp', quality);
+}
+
+/**
+ * La misma vista con cada color de la imagen (`look` de core/postFx.js), con el reescalado y el posproceso del juego.
+ * @param {string[]} looks
+ * @returns {Promise<string[]>} una imagen por color
+ */
+export async function shotLooks(view, looks, { width, height, quality }) {
+  const { renderer, world } = window.__cocoro;
+  const [{ SceneUpscaler }, { createPostFx }, { cineLut }, { REAL, REAL_MAPS }] = await Promise.all(['core/upscaler', 'core/postFx', 'core/cineLook', 'world/realMaterials'].map((m) => import(`/js/${m}.js`)));
+  const up = new SceneUpscaler(renderer, { scale: 1, samples: 4 });
+  const canvases = await render(view, width, height, (scene, cam, copy) => looks.map((name) => {
+    // `cine-` es el filtro de cine sin los materiales realistas (world/realMaterials.js)
+    const look = name.replace('-', '');
+    REAL.value = name === look && REAL_MAPS.has(world.mapData.mapId) ? 1 : 0;
+    if (world.groundCover?.lawn) world.groundCover.group.visible = REAL.value > 0;
+    const fx = createPostFx(renderer, { look });
+    fx.setLut(cineLut(world.mapData.mapId, world.timeOfDay === 'night'));
+    up.setPostFx(fx);
+    up.render(scene, cam);
+    const c = copy();
+    fx.dispose();
+    return c;
+  }));
+  up.dispose();
+  return canvases.map((c) => c.toDataURL('image/webp', quality));
 }
 
 export async function keepColumns(mapId, wide, tall, filter) {
@@ -147,18 +185,18 @@ function drawColumns(g, width, height) {
 // [personaje, arma, x, z (m), giro, modo, inclinación del arma]. La cámara mira desde +z
 const CAST = {
   ancho: [
-    ['garra', 'assault_rifle', 0, 0.9, 0.1, 'sprint', 0],
-    ['Petro', 'lmg_m60', -1.75, 0.1, 0.45, 'walk', -0.04],
-    ['Uribe', 'shotgun', 1.7, 0.15, -0.4, 'walk', -0.02],
-    ['Abelardo', 'sniper', -3.45, -0.7, 0.55, 'idle', 0.02],
-    ['cunado', 'rocket_launcher', 3.45, -0.6, -0.45, 'idle', 0.08]
+    ['garra', 'lmg_m60', 0, 1.1, -0.25, 'walk', -0.06],
+    ['Petro', 'sniper', -1.75, 0.15, 0.5, 'idle', 0.04],
+    ['Uribe', 'assault_rifle', 1.7, 0.2, -0.15, 'sprint', 0],
+    ['Abelardo', 'shotgun', -3.4, -0.6, 0.85, 'walk', -0.05],
+    ['cunado', 'rocket_launcher', 3.4, -0.5, -0.75, 'walk', 0.06]
   ],
   alto: [
-    ['garra', 'assault_rifle', 0, 1.3, 0.1, 'sprint', 0],
-    ['Petro', 'lmg_m60', -0.95, 0.1, 0.35, 'walk', -0.04],
-    ['Uribe', 'shotgun', 0.95, 0.15, -0.35, 'walk', -0.02],
-    ['Abelardo', 'sniper', -1.55, -1.5, 0.45, 'idle', 0.02],
-    ['cunado', 'rocket_launcher', 1.55, -1.4, -0.35, 'idle', 0.08]
+    ['garra', 'lmg_m60', 0, 1.4, -0.2, 'walk', -0.06],
+    ['Petro', 'sniper', -0.95, 0.15, 0.5, 'idle', 0.04],
+    ['Uribe', 'assault_rifle', 0.95, 0.2, -0.15, 'sprint', 0],
+    ['Abelardo', 'shotgun', -1.55, -1.5, 0.7, 'walk', -0.05],
+    ['cunado', 'rocket_launcher', 1.55, -1.4, -0.75, 'walk', 0.06]
   ]
 };
 

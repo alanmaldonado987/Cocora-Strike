@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadCocoraGltf } from './cocoraAssets.js';
+import { applyRealLeaves, setLeafAtlas } from './realLeaves.js';
 
 /**
  * Prototipo de foliage.js -> modelo de Unity y cómo ajustarlo: 'height' iguala la altura (árboles, palmas, matas),
@@ -23,7 +24,8 @@ export const UNITY_NATURE = Object.freeze({
   fallenLogs: { url: 'nature/fallen_log.glb', fit: 'size', wind: null, tint: 2.4 },
   // Especies propias de Unity (listas del mapa en shared/map/props.js): altura en metros con escala 1, como las
   // alturas esperadas de PropPlacer.cs; versión lejana de tools/build_nature_lods.mjs
-  jungleTrees: { url: 'nature/jungle_tree.glb', lod: 'nature/jungle_tree_lod.glb', height: 16, wind: 'tall', tint: 1.15, alphaTest: 0.45 },
+  // (la del árbol de selva la arma treeCrown.js: jungle_tree_lod.glb no tiene copa)
+  jungleTrees: { url: 'nature/jungle_tree.glb', height: 16, wind: 'tall', tint: 1.15, alphaTest: 0.45 },
   junglePalms: { url: 'nature/jungle_palm.glb', lod: 'nature/jungle_palm_lod.glb', height: 12, wind: 'tall', tint: 1.3 },
   guadua: { url: 'nature/guadua.glb', lod: 'nature/guadua_lod.glb', height: 9, wind: 'tall', tint: 1.55, warm: [0.98, 1.1, 0.8] },
   plantains: { url: 'nature/plantain.glb', lod: 'nature/plantain_lod.glb', height: 4, wind: 'low', tint: 1.3 }
@@ -168,6 +170,7 @@ function bakeChunkyLightGradient(geo) {
  */
 export function buildUnityNaturePrototypes(prototypes, makeWindMat, makeStaticMat) {
   const out = {};
+  setLeafAtlas(_sources.get('cloudTrees')?.map ?? null);
   for (const [key, spec] of Object.entries(UNITY_NATURE)) {
     const src = _sources.get(key);
     const target = spec.height ?? prototypes[key];
@@ -184,6 +187,7 @@ export function buildUnityNaturePrototypes(prototypes, makeWindMat, makeStaticMa
     if (spec.warm) mat.color.setRGB(mat.color.r * spec.warm[0], mat.color.g * spec.warm[1], mat.color.b * spec.warm[2]);
     // Hojas recortadas por transparencia (tools/build_jungle_leaves.mjs)
     if (spec.alphaTest) mat.alphaTest = spec.alphaTest;
+    if (spec.wind) applyRealLeaves(mat, key);
     mat.userData.relativeInstanceTint = true;
     out[key] = { geo, mat, lod };
   }

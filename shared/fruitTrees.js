@@ -6,6 +6,8 @@
 // Lo mismo en el servidor (quién come y cuándo vuelve a crecer) y en el cliente (dónde se dibujan los racimos).
 // @ts-check
 
+import { dcos, dsin } from './detMath.js';
+
 export const FRUIT_TREE = Object.freeze({
   /** Racimos por árbol */
   maxFruits: 3,
@@ -39,7 +41,7 @@ export function fruitClusterOffsets(tree) {
   for (let k = 0; k < FRUIT_TREE.maxFruits; k++) {
     const a = tree.id * 2.399 + k * ((Math.PI * 2) / FRUIT_TREE.maxFruits);
     const r = 0.75 * s + 0.15 * k;
-    out.push({ dx: Math.cos(a) * r, dy: 1.7 + 0.25 * k + 0.2 * (s - 1), dz: Math.sin(a) * r });
+    out.push({ dx: dcos(a) * r, dy: 1.7 + 0.25 * k + 0.2 * (s - 1), dz: dsin(a) * r });
   }
   return out;
 }

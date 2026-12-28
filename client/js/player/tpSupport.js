@@ -10,7 +10,7 @@ import { slideToReach } from './boneIK.js';
 import { withTempBoundsTrees } from '../world/raycastAccel.js';
 
 /** Armas cuyo apoyo de tercera persona se mide en su geometría (las demás siguen con forendGripPos). */
-export const TP_MEASURED_SUPPORT = new Set(['smg', 'shotgun', 'assault_rifle', 'rifle', 'sniper', 'lmg_m60']);
+export const TP_MEASURED_SUPPORT = new Set(['smg', 'shotgun', 'assault_rifle', 'rifle', 'sniper', 'lmg_m60', 'burst_rifle', 'battle_rifle', 'drum_shotgun', 'heavy_sniper']);
 /** Fracción del brazo estirado que se usa para llegar al apoyo. */
 export const SUPPORT_REACH = 0.97;
 /** Centro de la palma bajo la panza del guardamanos (m; el mismo margen que el apoyo medido de weaponAnchors). */

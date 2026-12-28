@@ -35,7 +35,15 @@ const CASINGS = {
   // Corredera: el cartucho sale al bombear (ídem)
   shotgun: { shell: true, r: 0.0105, l: 0.068, delay: 0.27 },
   // Revólver: no expulsa al disparar; los seis casquillos caen juntos al abrir el tambor (emitDrop)
-  revolver: { r: 0.0048, l: 0.029, noEject: true }
+  revolver: { r: 0.0048, l: 0.029, noEject: true },
+  // Armas nuevas. La recortada no expulsa al disparar (se abre en la recarga, como el revólver)
+  sawed_off: { shell: true, r: 0.0105, l: 0.068, noEject: true },
+  burst_pistol: { r: 0.0048, l: 0.019 },
+  rapid_pistol: { r: 0.0048, l: 0.019 },
+  burst_rifle: { r: 0.0052, l: 0.045 },
+  battle_rifle: { r: 0.0062, l: 0.051 },
+  drum_shotgun: { shell: true, r: 0.0105, l: 0.068 },
+  heavy_sniper: { r: 0.0095, l: 0.099, delay: 0.42 }
 };
 const SMOKE = {
   pistol: 0.7,
@@ -49,8 +57,13 @@ const SMOKE = {
   hmg_m2: 1.4,
   rocket_launcher: 2.6,
   javelin: 2.6,
-  mortar_60mm: 2.2,
-  tatuco: 2.0
+  sawed_off: 1.6,
+  burst_pistol: 0.7,
+  rapid_pistol: 0.6,
+  burst_rifle: 0.8,
+  battle_rifle: 1,
+  drum_shotgun: 1.3,
+  heavy_sniper: 1.8
 };
 
 const _m = new THREE.Matrix4();

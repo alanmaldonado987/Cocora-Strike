@@ -28,6 +28,7 @@ export function queryUiElements() {
     btnStartTeams: document.getElementById('btn-start-teams'),
     btnStartResurgence: document.getElementById('btn-start-resurgence'),
     btnStartZombies: document.getElementById('btn-start-zombies'),
+    btnStartGunGame: document.getElementById('btn-start-gungame'),
     btnArmory: document.getElementById('btn-armory'),
     hostHint: document.getElementById('host-hint'),
   
@@ -56,6 +57,7 @@ export function queryUiElements() {
     pointerPrompt: document.getElementById('pointer-prompt'),
     crosshair: document.getElementById('crosshair'),
     hitmarker: document.getElementById('hitmarker'),
+    aimBlock: document.getElementById('aim-block'),
     floatingDmgLayer: document.getElementById('floating-dmg-layer'),
     targetHud: document.getElementById('target-hud'),
     targetHudName: document.getElementById('target-hud-name'),
@@ -84,7 +86,6 @@ export function queryUiElements() {
     bandageCount: document.getElementById('bandage-count'),
     grenadeCount: document.getElementById('grenade-count'),
     stealthBadge: document.getElementById('stealth-badge'),
-    coverPrompt: document.getElementById('cover-prompt'),
     reloadWrap: document.getElementById('reload-bar-wrap'),
     reloadFill: document.getElementById('reload-bar-fill'),
     weaponName: document.getElementById('weapon-name'),
@@ -97,6 +98,7 @@ export function queryUiElements() {
     slotFists: document.getElementById('slot-fists'),
     slotOneHand: document.getElementById('slot-one-hand'),
     slotTwoHand: document.getElementById('slot-two-hand'),
+    slotTwoHandB: document.getElementById('slot-two-hand-b'),
     slotThrowable: document.getElementById('slot-throwable'),
   
     gameoverScreen: document.getElementById('gameover-screen'),

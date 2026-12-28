@@ -36,7 +36,20 @@ const SHOTGUN_CYCLES = 4;
 const SHOTGUN_LOAD_START = 0.12;
 const SHOTGUN_LOAD_END = 0.8;
 
-const HANDGUNS = new Set(['pistol', 'revolver']);
+const HANDGUNS = new Set(['pistol', 'revolver', 'sawed_off', 'burst_pistol', 'rapid_pistol']);
+/**
+ * Armas nuevas (Meshy): brocal del cargador (well), manija o cerrojo (charge) y hacia dónde se tira de ella (back, m en
+ * z), en el espacio del arma (origen en la empuñadura), medidos sobre su vista lateral. El bullpup lleva el cargador
+ * DETRÁS de la empuñadura; la .50, cerrojo a la derecha como la AWM.
+ */
+const MAG_POINTS = Object.freeze({
+  burst_pistol: Object.freeze({ well: [0, -0.026, -0.0065], charge: [-0.052, 0.182, 0.065], back: 0.078 }),
+  rapid_pistol: Object.freeze({ well: [0, -0.052, 0], charge: [0, 0.1235, -0.013], back: 0.078 }),
+  burst_rifle: Object.freeze({ well: [0, -0.01, -0.17], charge: [-0.05, 0.11, 0.05], back: 0.07 }),
+  battle_rifle: Object.freeze({ well: [0, -0.04, 0.13], charge: [-0.05, 0.09, 0.12], back: 0.07 }),
+  drum_shotgun: Object.freeze({ well: [0, -0.06, 0.17], charge: [-0.05, 0.1, 0.12], back: 0.07 }),
+  heavy_sniper: Object.freeze({ well: [0, -0.01, 0.135], charge: [0.06, 0.035, 0.045], back: 0.075 })
+});
 
 // Puntos clave reutilizables (sin asignar memoria por fotograma)
 const _magWell = { x: 0, y: 0, z: 0 };
@@ -63,16 +76,27 @@ const set3 = (o, x, y, z) => {
  */
 export function sampleReloadMotion(weaponId, p, forend, muzzle, out, plan = null) {
   if (weaponId === 'shotgun') return sampleShotgun(p, forend, out, plan);
+  out.breakOpen = 0;
+  if (weaponId === 'sawed_off') return sampleBreakOpen(p, forend, out);
   const P = plan?.kind === 'tactical' || plan?.kind === 'empty' ? MAG_RELOAD_PHASES[plan.kind] : RELOAD_PHASES;
   const tactical = plan?.kind === 'tactical';
   out.phases = P;
   const revolver = weaponId === 'revolver';
   const handgun = HANDGUNS.has(weaponId);
+  const pts = MAG_POINTS[weaponId];
   const len = Math.max(0.15, Math.abs(muzzle?.z ?? 0.5));
   out.shellInHand = false;
+  // Brocal del cargador (espacio del arma): el cargador de verdad se desplaza lo que la mano se aleja de él
+  // (magazinePart.js)
+  out.well = _magWell;
 
   // Puntos clave en coordenadas del arma
-  if (revolver) {
+  if (pts) {
+    set3(_magWell, pts.well[0], pts.well[1], pts.well[2]);
+    set3(_magDrop, -0.04, pts.well[1] - 0.3, pts.well[2] - 0.05);
+    set3(_charge, pts.charge[0], pts.charge[1], pts.charge[2]);
+    set3(_chargeBack, pts.charge[0], pts.charge[1] + 0.005, pts.charge[2] - pts.back);
+  } else if (revolver) {
     // Tambor: a la izquierda del arma, por encima de la empuñadura
     set3(_magWell, -0.055, 0.02, 0.02);
     set3(_magDrop, -0.075, -0.11, 0.03); // la mano baja con los casquillos / sube con el cargador rápido
@@ -123,6 +147,66 @@ export function sampleReloadMotion(weaponId, p, forend, muzzle, out, plan = null
   out.drop = env * (handgun ? 0.05 : 0.075);
   // Golpe de asentado del cargador y sacudida del cerrojo
   out.jolt = Math.sin(smooth(P.magIn, P.seat, p) * Math.PI) * 0.018 + (tactical ? 0 : Math.sin(smooth(P.seat + 0.1, P.charge, p) * Math.PI) * 0.01);
+  return out;
+}
+
+// ---- Recortada abatible ----
+
+/**
+ * Bisagra de la recortada (espacio del arma, m, con el arma ya a su escala de juego: cocoraAssets sawed_off) y giro de
+ * los cañones abiertos: los cañones con el guardamanos (piezas 'barrels' y 'forend' del GLB) giran sobre ella con la boca
+ * hacia abajo, así la parte de atrás de los cañones sube y deja las dos recámaras a la vista (magazinePart.js).
+ */
+export const BREAK_HINGE = Object.freeze({ y: 0.042, z: 0.169 });
+export const BREAK_OPEN_RAD = 0.6;
+/**
+ * Fases de la recarga abatible (fracción): abrir, vainas fuera con la boca arriba, mano a la cartuchera, dos cartuchos
+ * a las recámaras, empujarlos, mano al guardamanos y cerrar subiéndolo.
+ */
+export const BREAK_PHASES = Object.freeze({ open: 0.14, toPouch: 0.42, grab: 0.48, toChamber: 0.62, push: 0.68, toForend: 0.76, close: 0.86 });
+const _brkChamber = { x: 0, y: 0.125, z: 0.16 }; // sobre las recámaras con los cañones abiertos
+const _brkPouch = { x: -0.07, y: -0.14, z: 0.06 }; // cartuchera del cinturón, a la izquierda
+const _brkForend = { x: 0, y: 0, z: 0 };
+const _brkFrom = { x: 0, y: 0, z: 0 };
+
+/** Punto del guardamanos girado a rad sobre la bisagra (boca abajo para a > 0). */
+function rotateOnHinge(pt, a, out) {
+  const ry = pt.y - BREAK_HINGE.y;
+  const rz = pt.z - BREAK_HINGE.z;
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  return set3(out, pt.x, BREAK_HINGE.y + ry * c - rz * s, BREAK_HINGE.z + ry * s + rz * c);
+}
+
+/**
+ * Recortada: abre girando los cañones (out.breakOpen 0..1), saca las vainas con la boca arriba, la izquierda trae dos
+ * cartuchos de la cartuchera a las recámaras y cierra subiendo el guardamanos. El plan es el del revólver (los dos
+ * cartuchos entran a la vez en MAG_RELOAD_PHASES.legacy.magIn).
+ */
+function sampleBreakOpen(p, forend, out) {
+  const B = BREAK_PHASES;
+  out.phases = RELOAD_PHASES;
+  const open = smooth(0.03, B.open, p) * (1 - smooth(B.toForend, B.close, p));
+  out.breakOpen = open;
+  const a = open * BREAK_OPEN_RAD;
+  // La mano en el guardamanos lo acompaña mientras abre y cierra
+  rotateOnHinge(forend, a, _brkForend);
+  const h = out.hand;
+  if (p < B.open + 0.04) lerp3(h, _brkForend, _brkForend, 0);
+  else if (p < B.toPouch) lerp3(h, rotateOnHinge(forend, BREAK_OPEN_RAD, _brkFrom), _brkPouch, smooth(B.open + 0.04, B.toPouch, p));
+  else if (p < B.grab) lerp3(h, _brkPouch, _brkPouch, 0);
+  else if (p < B.toChamber) lerp3(h, _brkPouch, _brkChamber, smooth(B.grab, B.toChamber, p));
+  else if (p < B.push) set3(h, _brkChamber.x, _brkChamber.y - 0.02 * smooth(B.toChamber, B.push, p), _brkChamber.z);
+  else if (p < B.toForend) lerp3(h, _brkChamber, rotateOnHinge(forend, BREAK_OPEN_RAD, _brkFrom), smooth(B.push, B.toForend, p));
+  else lerp3(h, _brkForend, _brkForend, 0);
+  out.shellInHand = p >= B.toPouch && p < B.toChamber + 0.03;
+  const env = smooth(0, 0.1, p) * (1 - smooth(B.close, 1, p));
+  out.tiltZ = env * 0.2;
+  // Boca arriba para que caigan las vainas; luego algo abajo para cargar mirando las recámaras
+  out.tiltX = env * 0.05 + (smooth(B.open, B.open + 0.06, p) - smooth(0.3, 0.38, p)) * 0.5 - (smooth(0.38, 0.46, p) - smooth(B.push, B.toForend, p)) * 0.15;
+  out.drop = env * 0.05;
+  // Golpe al cerrar los cañones y al empujar los cartuchos
+  out.jolt = Math.sin(smooth(B.toForend, B.close, p) * Math.PI) * 0.012 + Math.sin(smooth(B.toChamber, B.push, p) * Math.PI) * 0.006;
   return out;
 }
 

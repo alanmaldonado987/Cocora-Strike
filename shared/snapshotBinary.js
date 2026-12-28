@@ -8,6 +8,8 @@
 //   - jugadores en modo diferencial: una máscara de bits dice qué campos cambiaron desde la fila anterior.
 // @ts-check
 
+import { dpow } from './detMath.js';
+
 /** @typedef {{ type: 'i32', scale: number } | { type: 'u8' } | { type: 'u16' } | { type: 'str' } | { type: 'prefixed', prefix: string }} Column */
 
 const I32_SENTINEL = -2147483648;
@@ -26,8 +28,8 @@ const animalId = /** @type {Column} */ ({ type: 'prefixed', prefix: 'animal_' })
 
 /** Columnas en el orden de PLAYER_HOT_FIELDS (snapshotCodec.js). */
 export const PLAYER_HOT_COLUMNS = Object.freeze({
-  x: mm, y: mm, z: mm, vx: mm, vy: mm, vz: mm, yaw: mm, pitch: mm, state: str, moveMode: str, alive: u8, hp: int,
-  onGround: u8, animWalk: cm, isSliding: u8, isCrouching: u8, isSwimming: u8, equipped: str, mag: u16, lastSeq: int,
+  x: mm, y: mm, z: mm, vx: mm, vy: mm, vz: mm, yaw: mm, pitch: mm, state: str, moveMode: str, alive: u8,
+  onGround: u8, animWalk: cm, isSliding: u8, isCrouching: u8, isSwimming: u8, equipped: str, lastSeq: int,
   cabinProgress: mm, reloading: u8, isHealing: u8, breath: u8, kills: u16, ads: u8,
   // Cobertura empaquetada (shared/physics/cover.js packCover): modo, asomarse, esquina y normal del obstáculo
   cover: u16
@@ -45,8 +47,8 @@ export const VEHICLE_COLUMNS = Object.freeze({
 /** Id 'drone_N' como u16 N */
 const droneId = /** @type {Column} */ ({ type: 'prefixed', prefix: 'drone_' });
 
-/** Columnas en el orden de DRONE_HOT_FIELDS (snapshotCodec.js). aimYaw: solo el Halcón (en el Atlas, escape null). */
-export const DRONE_COLUMNS = Object.freeze({ id: droneId, x: cm, y: cm, z: cm, yaw: mm, pitch: mm, hp: u16, aimYaw: mm });
+/** Columnas en el orden de DRONE_HOT_FIELDS (snapshotCodec.js). aimYaw y aimY: solo el Halcón (en el Atlas, escape null). */
+export const DRONE_COLUMNS = Object.freeze({ id: droneId, x: cm, y: cm, z: cm, yaw: mm, pitch: mm, hp: u16, aimYaw: mm, aimY: cm });
 
 /** Columnas en el orden de WILDLIFE_FIELDS (snapshotCodec.js). */
 export const WILDLIFE_COLUMNS = Object.freeze({
@@ -203,7 +205,7 @@ export function packDeltaRows(rows, prev, rowIds, columns, strings, escapes, tab
 export function unpackDeltaRows(data, columns, strings, escapes, tableId, getBase) {
   const dv = toDataView(data);
   const n = dv.getUint16(0, true);
-  const full = columns.length >= 32 ? 0xffffffff : (2 ** columns.length) - 1;
+  const full = columns.length >= 32 ? 0xffffffff : dpow(2, columns.length) - 1;
   const rows = new Array(n);
   const rowIds = new Array(n);
   let o = 2;

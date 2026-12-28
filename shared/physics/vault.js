@@ -7,6 +7,7 @@ import { WORLD_HALF, WATER_LEVEL, PLAYER_RADIUS, PLAYER_HEIGHT, PLAYER_CROUCH_HE
 import { resolveSlidingHorizontal, isSwimmingAt } from './collision.js';
 import { CLIMBABLE_ERA_KEYS } from '../map/eraStructures.js';
 import { VEHICLE_TYPES } from '../vehicles.js';
+import { dcos, dsin } from '../detMath.js';
 
 const VAULTABLE_TAGS = new Set([
   'fence',
@@ -114,8 +115,8 @@ export function findVaultableObstacle(map, x, y, z, yaw, vehicles = null) {
 
 /** Obstáculo fijo del mapa (cerca, baranda, muro bajo, reja...). */
 function findVaultableStatic(map, x, y, z, yaw) {
-  const fx = Math.sin(yaw);
-  const fz = Math.cos(yaw);
+  const fx = dsin(yaw);
+  const fz = dcos(yaw);
   const nearby = map.colliders.queryNear(x + fx * 0.95, z + fz * 0.95, 1.6);
 
   let bestObstacle = null;
@@ -214,8 +215,8 @@ const _local = { x: 0, z: 0 };
 function toVehicleLocal(veh, wx, wz, out) {
   const dx = wx - veh.x;
   const dz = wz - veh.z;
-  const ch = Math.cos(veh.heading || 0);
-  const sh = Math.sin(veh.heading || 0);
+  const ch = dcos(veh.heading || 0);
+  const sh = dsin(veh.heading || 0);
   out.x = dx * ch - dz * sh;
   out.z = dx * sh + dz * ch;
   return out;
@@ -238,8 +239,8 @@ function hullTopAt(hull, lx, lz, pad) {
  * pies) no vale; aterriza pasado el otro costado, en un sitio libre.
  */
 function findVaultableVehicle(map, x, y, z, yaw, vehicles) {
-  const fx = Math.sin(yaw);
-  const fz = Math.cos(yaw);
+  const fx = dsin(yaw);
+  const fz = dcos(yaw);
   const any = /** @type {any} */ (vehicles);
   const list = !Array.isArray(any) && typeof any.values === 'function' ? any.values() : any;
   let best = null;

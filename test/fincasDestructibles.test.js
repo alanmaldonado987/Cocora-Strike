@@ -9,18 +9,7 @@ import { generateCocoraMap } from '../shared/mapData.js';
 import { CASAS_3D } from '../shared/map/casas3d.data.js';
 import { ERA_STRUCTURE_MODELS } from '../shared/map/eraStructures.js';
 import { ERA_COLLISION_PROXY } from '../shared/map/eraCollisionProxy.data.js';
-import {
-  HOUSE_GLASS_STYLE,
-  SHUTTER_HP,
-  SHUTTER_STYLE,
-  DH_CELL_HP,
-  DH_TYPES,
-  dhCellCoords,
-  fractureTriangles
-} from '../shared/map/destructibleHouses.js';
-import { interactablesMethods } from '../server/room/interactables.js';
-import { S2C } from '../shared/protocol.js';
-import { GameRoom } from '../server/gameRoom.js';
+import { DH_CELL_HP, DH_TYPES, fractureTriangles } from '../shared/map/destructibleHouses.js';
 
 const KEYS = Object.keys(CASAS_3D);
 
@@ -76,104 +65,6 @@ test('cada casa trae botín propio dentro, sobre su piso y sin nada encima', () 
       assert.equal(inside.length, 0, `${h.key}: botín metido en ${inside[0]?.tag}`);
     }
   }
-});
-
-/** Sala mínima con la lógica de puertas, ventanas y casas (server/room/interactables.js) sobre un mapa real. */
-function houseRoom(map) {
-  const events = [];
-  const room = Object.assign(Object.create(interactablesMethods), {
-    map,
-    doorsById: new Map(),
-    windowsById: new Map(),
-    io: { emit: (ev, data) => events.push([ev, data]) }
-  });
-  room.syncMapInteractiveIndex();
-  return { room, events };
-}
-
-/** Disparos reales del servidor (combat.js) de A hacia un punto, a 6 m. */
-function shootAt(map, target, normal, times = 1) {
-  const io = { emit() {}, to() { return io; } };
-  const room = new GameRoom(io);
-  clearInterval(room.tickInterval);
-  room.map = map;
-  room.syncMapInteractiveIndex();
-  room.phase = 'playing';
-  const a = room.createFreshParticipant('a', 'A');
-  const origin = { x: target.x + normal.x * 6, y: target.y, z: target.z + normal.z * 6 };
-  Object.assign(a, { alive: true, state: 'ground', x: origin.x, y: origin.y - 1.6, z: origin.z, equipped: 'pistol' });
-  a.weapons.pistol.unlocked = true;
-  a.weapons.pistol.mag = 10;
-  room.players.set('a', a);
-  const dir = { x: -normal.x, y: 0, z: -normal.z };
-  for (let i = 0; i < times; i++) {
-    a.lastShotAt = 0;
-    a.weapons.pistol.mag = 10;
-    room.executeAuthoritativeShot(a, origin, dir, 'pistol', 1, null);
-  }
-  return room;
-}
-
-test('las balas no dañan la estructura de una casa (solo agujeros); las explosiones sí la derrumban', () => {
-  const map = generateCocoraMap(7);
-  const h = map.destructibleHouses.find((x) => x.key === 'finca_modular_v2');
-  const g = DH_TYPES[h.key].grid;
-  // Muro exterior: un fragmento con un muro de cara a +X o -X del mundo, al que se le dispara 30 veces
-  const wall = map.colliders.allColliders.find((c) => c.tag === 'house_chunk' && c.meta?.house === h.id && c.maxZ - c.minZ > 1 && c.maxX - c.minX < 0.6 && c.maxY - c.minY > 1.5);
-  assert.ok(wall, 'muro');
-  const hp0 = h.cells.get(wall.meta.cell).hp;
-  const target = { x: wall.maxX, y: (wall.minY + wall.maxY) / 2, z: (wall.minZ + wall.maxZ) / 2 };
-  shootAt(map, target, { x: 1, z: 0 }, 30);
-  assert.equal(h.cells.get(wall.meta.cell).hp, hp0, 'el muro no pierde vida por balas');
-  assert.ok([...h.cells.values()].every((c) => !c.destroyed));
-
-  // Una explosión al pie de la casa sí rompe fragmentos; si cae toda la fila del suelo, se derrumba entera
-  const { room, events } = houseRoom(map);
-  const cell = [...h.cells.values()].find((c) => dhCellCoords(c.c, g)[1] === 0);
-  room.damageHousesByBlast((cell.min[0] + cell.max[0]) / 2, cell.min[1] + 0.5, (cell.min[2] + cell.max[2]) / 2, { radius: 8, damage: 200 });
-  assert.ok(cell.destroyed, 'la explosión rompe el fragmento');
-  assert.ok(events.some(([ev]) => ev === S2C.HOUSE_CHUNKS_DESTROYED));
-  for (const col of cell.colliders) assert.equal(col.enabled, false, 'sin colisión');
-  const ground = [...h.cells.values()].filter((c) => !c.destroyed && dhCellCoords(c.c, g)[1] === 0);
-  for (const c of ground) room.damageHousesByBlast((c.min[0] + c.max[0]) / 2, c.min[1] + 0.5, (c.min[2] + c.max[2]) / 2, { radius: 4, damage: 400 });
-  assert.ok([...h.cells.values()].every((c) => c.destroyed), 'sin apoyo se cae todo');
-  // Lo que estaba en la casa se rompe con ella
-  for (const id of h.windowIds) assert.ok(room.windowsById.get(id).broken, `${id} sigue entero en una casa derrumbada`);
-  for (const id of h.doorIds) assert.ok(room.doorsById.get(id).destroyed, `${id} sigue en pie en una casa derrumbada`);
-});
-
-test('ventanas de las casas: vidrio y contraventanas por vano, se abren con E y se rompen cada una por su lado', () => {
-  const map = generateCocoraMap(7);
-  for (const h of map.destructibleHouses) {
-    assert.equal(h.windowIds.length, DH_TYPES[h.key].windows.length, `${h.key}: ventanas`);
-    for (const id of h.windowIds) {
-      const w = map.windows.find((x) => x.id === id);
-      assert.equal(w.style, HOUSE_GLASS_STYLE);
-      assert.ok(w.width > 0.25 && w.height > 0.25 && w.collider?.tag === 'window');
-      const leaves = map.doors.filter((d) => d.window === id);
-      if (DH_TYPES[h.key].windows[h.windowIds.indexOf(id)][6]) assert.ok(leaves.length >= 1, `${id} sin contraventanas`);
-      for (const d of leaves) assert.ok(d.shutter && d.style === SHUTTER_STYLE && d.hp === SHUTTER_HP);
-    }
-  }
-  // Un disparo al vidrio rompe solo ese vidrio
-  const w = map.windows.find((x) => x.style === HOUSE_GLASS_STYLE && map.doors.filter((d) => d.window === x.id).length === 2);
-  const leaves = map.doors.filter((d) => d.window === w.id);
-  const normal = w.axis === 'z' ? { x: 0, z: leaves[0].outwardSign } : { x: leaves[0].outwardSign, z: 0 };
-  // Con las contraventanas abiertas (si no, la bala se queda en ellas)
-  for (const d of leaves) d.collider.enabled = false;
-  const room = shootAt(map, { x: w.x, y: w.y + w.height / 2, z: w.z }, normal);
-  assert.ok(room.windowsById.get(w.id).broken, 'el vidrio se rompió');
-  assert.equal(map.windows.filter((x) => x.broken).length, 1, 'solo ese vidrio');
-  for (const d of leaves) d.collider.enabled = true;
-  // Las contraventanas se abren con E y se rompen a tiros, cada una por su lado
-  const { room: r2 } = houseRoom(map);
-  const p = { id: 'p', alive: true, state: 'ground', x: leaves[0].x + normal.x * 1.5, y: leaves[0].y - 1, z: leaves[0].z + normal.z * 1.5 };
-  r2.players = new Map([['p', p]]);
-  r2.phase = 'playing';
-  r2.handleInteractDoor('p', leaves[0].id);
-  assert.ok(leaves[0].isOpen && !leaves[1].isOpen, 'abre solo la hoja que toca');
-  r2.damageDoor(leaves[1], SHUTTER_HP);
-  assert.ok(leaves[1].destroyed && !leaves[0].destroyed, 'se rompe solo la otra');
 });
 
 test('fractureTriangles reparte con la cuadrícula del tipo de casa', () => {

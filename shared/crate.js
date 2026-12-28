@@ -193,8 +193,8 @@ export function takeFromCrate(p, contents, index) {
 }
 
 /** Armas del paquete aéreo: una rara (francotirador, pesadas) y una de asalto, con el cargador lleno. */
-const AIRDROP_RARE = Object.freeze(['sniper', 'lmg_m60', 'rocket_launcher', 'hmg_m2', 'javelin', 'javelin']);
-const AIRDROP_MAIN = Object.freeze(['assault_rifle', 'rifle', 'smg', 'shotgun']);
+const AIRDROP_RARE = Object.freeze(['sniper', 'heavy_sniper', 'lmg_m60', 'rocket_launcher', 'hmg_m2', 'javelin', 'javelin']);
+const AIRDROP_MAIN = Object.freeze(['assault_rifle', 'rifle', 'smg', 'shotgun', 'burst_rifle', 'battle_rifle', 'drum_shotgun']);
 const AIRDROP_THROWABLES = Object.freeze(['v2:granada-fragmentacion', 'v2:granada-humo', 'v2:molotov']);
 
 /**

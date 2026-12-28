@@ -48,7 +48,14 @@ const WEAPON_FAMILY = Object.freeze({
   lmg_m60: 'heavy',
   hmg_m2: 'heavy',
   shotgun: 'manual',
-  sniper: 'manual'
+  sniper: 'manual',
+  sawed_off: 'manual',
+  burst_pistol: 'handgun',
+  rapid_pistol: 'handgun',
+  burst_rifle: 'rifle',
+  battle_rifle: 'rifle',
+  drum_shotgun: 'heavy',
+  heavy_sniper: 'manual'
 });
 
 /**
@@ -96,7 +103,7 @@ export function outdoorEcho(weaponId, enclosure, suppressed = false, rnd = Math.
 /** Lo que se pisa (sampleBank / footsteps) -> golpe del cargador contra el suelo (muestra de impacto). */
 const GROUND_IMPACT = Object.freeze({ grass: 'imp_dirt', sand: 'imp_dirt', stone: 'imp_stone', wood: 'imp_wood', metal: 'imp_metal', water: 'imp_water' });
 /** Armas con cargador que se suelta (no tambor, cartuchos, cinta ni tubo). */
-const DROPS_MAG = new Set(['pistol', 'smg', 'assault_rifle', 'rifle', 'sniper']);
+const DROPS_MAG = new Set(['pistol', 'smg', 'assault_rifle', 'rifle', 'sniper', 'burst_pistol', 'rapid_pistol', 'burst_rifle', 'battle_rifle', 'drum_shotgun', 'heavy_sniper']);
 
 /**
  * Manos, ropa y cargador que cae, en los momentos del plan (shared/reloadPlan.js) y sus fases.

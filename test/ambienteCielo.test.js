@@ -89,11 +89,9 @@ const {
   sanitizeCloudiness,
   resolveCloudiness
 } = await import('../shared/mapData.js');
-const { sanitizers } = await import('../server/validation.js');
-const { GameRoom } = await import('../server/gameRoom.js');
-const { C2S, S2C } = await import('../shared/protocol.js');
 const { preloadEnvironmentSkyModels, has3dEnvironmentClouds } = await import('../client/js/world/skyBodies.js');
 const { VoxelWorld } = await import('../client/js/world/world.js');
+const { createTestEnvironment } = await import('../client/js/world/testEnvironment.js');
 
 test('archivos GLB horneados de Sol, Luna y Nube existen, son glTF válidos y compactos (< 900 KB)', () => {
   const expected = [
@@ -216,52 +214,6 @@ test('VoxelWorld muestra Sol de Día, Luna de Noche y Nubes 3D SIEMPRE con capas
   }
 });
 
-test('sala, validación e HTML sincronizan timeOfDay y cloudiness en todos los modos de juego', () => {
-  const html = fs.readFileSync(path.join(ROOT, 'client', 'index.html'), 'utf8');
-  assert.ok(html.includes('id="cloudiness-select"'), 'client/index.html incluye selector #cloudiness-select');
-  for (const val of ['auto', 'clear', 'partly', 'cloudy']) {
-    assert.ok(html.includes(`value="${val}"`), `opción ${val} presente en #cloudiness-select`);
-  }
-
-  assert.equal(sanitizers[C2S.CONFIGURE_BOTS]({ cloudiness: 'cloudy', timeOfDay: 'night' }).cloudiness, 'cloudy');
-  assert.equal(sanitizers[C2S.CONFIGURE_BOTS]({ cloudiness: 'hack' }).cloudiness, undefined);
-  assert.equal(sanitizers[C2S.START_GAME]({ cloudiness: 'clear', timeOfDay: 'day' }).cloudiness, 'clear');
-
-  const events = [];
-  const io = { emit: (name, data) => events.push({ name, data }), to: () => io };
-  const room = new GameRoom(io);
-  try {
-    room.addHumanPlayer({ id: 'h1', emit() {} }, 'Host');
-    room.addHumanPlayer({ id: 'h2', emit() {} }, 'Parce');
-
-    room.configureBots({ timeOfDay: 'night', cloudiness: 'cloudy', mapId: 'cocora' });
-    assert.equal(room.lobbyState().timeOfDay, 'night');
-    assert.equal(room.lobbyState().cloudiness, 'cloudy');
-
-    // Battle Royale / Práctica
-    room.startGame({ practice: true, timeOfDay: 'night', cloudiness: 'cloudy', mapId: 'cocora' });
-    let started = events.filter((e) => e.name === S2C.GAME_STARTED).at(-1)?.data;
-    assert.equal(started.timeOfDay, 'night');
-    assert.equal(started.cloudiness, 'cloudy');
-
-    // Quien entra a mitad de partida recibe timeOfDay + cloudiness
-    const midEvents = [];
-    room.addHumanPlayer({ id: 'h3', emit: (n, d) => midEvents.push({ n, d }) }, 'Tarde');
-    const mid = midEvents.find((e) => e.n === S2C.JOINED_MIDGAME)?.d;
-    assert.equal(mid.timeOfDay, 'night');
-    assert.equal(mid.cloudiness, 'cloudy');
-
-    // Resurgimiento hereda también timeOfDay + cloudiness
-    room.resetToLobby();
-    room.startGame({ resurgence: true, timeOfDay: 'day', cloudiness: 'clear' });
-    started = events.filter((e) => e.name === S2C.GAME_STARTED).at(-1)?.data;
-    assert.equal(started.timeOfDay, 'day');
-    assert.equal(started.cloudiness, 'clear');
-  } finally {
-    clearInterval(room.tickInterval);
-  }
-});
-
 test('en calidades bajas el cielo dibuja menos nubes y sin la capa exterior', async () => {
   await preloadEnvironmentSkyModels();
   const world = new VoxelWorld(new THREE.Scene());
@@ -273,4 +225,26 @@ test('en calidades bajas el cielo dibuja menos nubes y sin la capa exterior', as
   world.applyCloudiness('cloudy', 7);
   assert.ok(sb.activeCount < CLOUDINESS_PRESETS.cloudy.count);
   assert.deepEqual(sb.cloudMeshes.map((m) => m.visible), [true, true, false]);
+});
+
+test('el entorno del campo de pruebas no revive las nubes de bolas y sí apaga las del cielo', async () => {
+  await preloadEnvironmentSkyModels();
+  const world = new VoxelWorld(new THREE.Scene());
+  world.buildFromSeed(202612, 'cocora');
+  const env = createTestEnvironment(world);
+  const sky = () => world.skyBodies.cloudMeshes.some((m) => m.visible);
+
+  env.reset(); // lo que hace el juego al entrar a una partida
+  assert.equal(world.cloudInstancedMesh.visible, false, 'las de bolas solo son respaldo');
+  assert.equal(env.clouds, true);
+
+  env.setClouds(false);
+  world.updateSkyBodies(0.016, 1);
+  assert.equal(sky(), false, 'se quedan apagadas en el cuadro siguiente');
+  assert.equal(env.clouds, false);
+
+  env.reset();
+  world.updateSkyBodies(0.016, 1);
+  assert.equal(sky(), true);
+  assert.equal(world.cloudInstancedMesh.visible, false);
 });

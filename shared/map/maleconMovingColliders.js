@@ -20,6 +20,7 @@ import {
   corridorToWorldXZ,
   sampleRoadProfileCz
 } from './maleconSouthLayout.js';
+import { dcos, dsin } from '../detMath.js';
 
 const TAU = Math.PI * 2;
 const ROT = -Math.PI / 4;
@@ -59,8 +60,8 @@ export function southBumperCarPose(profile, k, t) {
   const r = 3 + (k % 3) * 1.8;
   const w = 0.5 + (k % 2) * 0.25;
   const a = (k / SOUTH_PARK_MOTION.bumperCars) * TAU + t * w;
-  const lx = Math.cos(a) * r * 1.6;
-  const lz = Math.sin(a * 1.3) * r;
+  const lx = dcos(a) * r * 1.6;
+  const lz = dsin(a * 1.3) * r;
   const [x, z] = corridorToWorldXZ(ccx + lx, sampleRoadProfileCz(profile, ccx) + coff + lz);
   return { x, y: 0.25, z, rotY: ROT - a };
 }
@@ -76,13 +77,13 @@ export function southSwingSeatPose(profile, i, t) {
   const M = SOUTH_PARK_MOTION;
   const [hx, hz] = corridorToWorldXZ(sw.cx, sampleRoadProfileCz(profile, sw.cx) + sw.off);
   const th = (i / M.swingSeats) * TAU + t * M.swingSpeed;
-  const R = M.swingArm + M.swingChain * Math.sin(M.swingTilt);
-  return { x: hx + R * Math.cos(th), y: sw.top - M.swingChain * Math.cos(M.swingTilt), z: hz - R * Math.sin(th) };
+  const R = M.swingArm + M.swingChain * dsin(M.swingTilt);
+  return { x: hx + R * dcos(th), y: sw.top - M.swingChain * dcos(M.swingTilt), z: hz - R * dsin(th) };
 }
 
 /** Giro (rad) del barco que se mece en el reloj t. */
 export function southShipAngle(t) {
-  return Math.sin(t * SOUTH_PARK_MOTION.shipFreq) * SOUTH_PARK_MOTION.shipAmp;
+  return dsin(t * SOUTH_PARK_MOTION.shipFreq) * SOUTH_PARK_MOTION.shipAmp;
 }
 
 /**
@@ -196,7 +197,7 @@ export function addSouthParkMovers(movers, profile) {
   {
     const sw = pk.swings;
     const [ex, ez] = corridorToWorldXZ(sw.cx, sampleRoadProfileCz(profile, sw.cx) + sw.off);
-    const R = M.swingArm + M.swingChain * Math.sin(M.swingTilt);
+    const R = M.swingArm + M.swingChain * dsin(M.swingTilt);
     for (let i = 0; i < M.swingSeats; i++) {
       movers.addCylinder(ex, ez, R + 0.7, 'malecon_moving', (t, col) => {
         const p = southSwingSeatPose(profile, i, t);
@@ -220,8 +221,8 @@ export function addSouthParkMovers(movers, profile) {
       for (const w of [-sh.w / 4, sh.w / 4]) {
         movers.addCylinder(ex, ez, Math.hypot(Math.abs(u), v) + 1.6, 'malecon_moving', (t, col) => {
           const phi = southShipAngle(t);
-          const c = Math.cos(phi);
-          const s = Math.sin(phi);
+          const c = dcos(phi);
+          const s = dsin(phi);
           const X = u * c - v * s;
           const Y = sh.top + u * s + v * c;
           const [x, z] = corridorToWorldXZ(sh.cx + X, rCz + sh.off + w);
@@ -260,11 +261,11 @@ export function addBasculeLeafMovers(movers, profile) {
       const cz = rCz + off;
       // Envolvente: de abajo (cx0) hasta arriba del todo (bisagra - d·cos máx)
       const [ax, az] = corridorToWorldXZ(cx0, cz);
-      const [bx, bz] = corridorToWorldXZ(hingeCx - d * Math.cos(maxA), cz);
+      const [bx, bz] = corridorToWorldXZ(hingeCx - d * dcos(maxA), cz);
       const env = { minX: Math.min(ax, bx) - H, maxX: Math.max(ax, bx) + H, minZ: Math.min(az, bz) - H, maxZ: Math.max(az, bz) + H };
       movers.addLeafBox(env, (angle, col) => {
-        const sin = Math.sin(angle);
-        const [x, z] = corridorToWorldXZ(hingeCx - d * Math.cos(angle), cz);
+        const sin = dsin(angle);
+        const [x, z] = corridorToWorldXZ(hingeCx - d * dcos(angle), cz);
         const top = LEAF.hingeY + d * sin;
         col.minX = x - H;
         col.maxX = x + H;
@@ -318,12 +319,12 @@ export function addCarouselMovers(movers, carousel) {
   const deckY = carousel.deckY ?? 0.56;
   for (let k = 0; k < H.count; k++) {
     const a0 = (k / H.count) * TAU;
-    const lx = Math.cos(a0) * H.ringR;
-    const lz = Math.sin(a0) * H.ringR;
+    const lx = dcos(a0) * H.ringR;
+    const lz = dsin(a0) * H.ringR;
     const at = (t) => {
       const th = t * carousel.angularSpeed;
-      const c = Math.cos(th);
-      const s = Math.sin(th);
+      const c = dcos(th);
+      const s = dsin(th);
       // rotation.y de three: (x, z) → (x·cos + z·sen, −x·sen + z·cos)
       return [cx + lx * c + lz * s, cz - lx * s + lz * c];
     };

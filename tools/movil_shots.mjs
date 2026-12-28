@@ -11,11 +11,11 @@
 //   MOVIL_WATCH=1: al acabar espera <carpeta>/otra.txt (lista de escenas) y las repite con mobile.css recargado.
 //   MOVIL_SIZES=667x375,844x390: otros tamaños. MOVIL_SCENES=lobby,editor,tp,fp,ads,vehicle,spectator: otras escenas.
 import { chromium } from '@playwright/test';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
+import { startGameServer } from './lib/gameServer.mjs';
 
 const out = process.argv[2] || 'movil_shots';
 const mode = process.argv[3] || 'mobile';
@@ -60,9 +60,7 @@ const health = async () => {
 };
 let server = null;
 if (!(await health())) {
-  const env = { ...process.env, PORT: String(PORT) };
-  delete env.NO_COLOR;
-  server = spawn(process.execPath, ['server/index.js'], { env, stdio: 'ignore' });
+  server = startGameServer({ port: PORT });
   for (let i = 0; i < 160 && !(await health()); i++) await new Promise((r) => setTimeout(r, 250));
 }
 
@@ -562,7 +560,7 @@ try {
       if (SCENES.has('ranuras')) {
         const eq = () => lp((p) => p.equipped);
         const joy = P(1, 120, 250);
-        const slotOf = { 'slot-fists': ['fists'], 'slot-one-hand': ['pistol', 'revolver'], 'slot-throwable': ['throwable'], 'slot-two-hand': ['shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper', 'lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco'] };
+        const slotOf = { 'slot-fists': ['fists'], 'slot-one-hand': ['pistol', 'revolver'], 'slot-throwable': ['throwable'], 'slot-two-hand': ['shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper', 'lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin'] };
         const each = async (label, others) => {
           for (const [id, ids] of Object.entries(slotOf)) {
             await tap(`#${id}`, others);

@@ -1,6 +1,6 @@
 // tools/sound/measure_lobby_decode.mjs
 // Tirones en la sala mientras se decodifican los sonidos diferidos (sampleBank.js DEFERRED_SAMPLE) en ratos libres:
-// el juego real servido en :3115 (PORT=3115 node server/index.js), Chrome por el camino real de GPU (ANGLE/D3D11).
+// el juego real servido en :3115 (PORT=3115 HOST=127.0.0.1 npm start), Chrome por el camino real de GPU (ANGLE/D3D11).
 // Mide, con requestAnimationFrame, el fotograma más largo:
 //   - mientras el jugador mueve el ratón por el menú (no debe decodificarse nada: los pasos no avanzan),
 //   - con el jugador quieto mientras se decodifica todo (objetivo: ningún fotograma de más de ~100 ms),

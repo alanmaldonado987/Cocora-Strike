@@ -51,7 +51,7 @@ const STATES = {
   quieto: [G, 'assault_rifle', M.IDLE, 0], andando: [G, 'rifle', M.WALK, 5.5], corriendo: [G, 'smg', M.SPRINT, 8.2], apuntando: [G, 'assault_rifle', M.IDLE, 0, { ads: true }], pistola: [G, 'pistol', M.WALK, 5.5], machete: [G, 'fists', M.SPRINT, 8.2],
   agachado: [G, 'rifle', M.CROUCH_IDLE, 0, { crouch: true }], agachadoAnda: [G, 'rifle', M.CROUCH_WALK, 3.4, { crouch: true }], agachadoPistola: [G, 'pistol', M.CROUCH_IDLE, 0, { crouch: true, ads: true }],
   desliza: [G, 'rifle', M.SLIDE, 7, { slide: true }], tumbado: [G, 'rifle', M.PRONE_IDLE, 0], arrastra: [G, 'rifle', M.PRONE_CRAWL, 1.2],
-  salta: [G, 'rifle', M.JUMP, 5], nada: [G, 'rifle', M.SWIM, 2.5], flota: [G, 'rifle', M.SWIM_IDLE, 0], reanima: [G, 'rifle', M.REVIVING, 0, { heal: true }], emplazado: [G, 'mortar_60mm', M.DEPLOYED, 0],
+  salta: [G, 'rifle', M.JUMP, 5], nada: [G, 'rifle', M.SWIM, 2.5], flota: [G, 'rifle', M.SWIM_IDLE, 0], reanima: [G, 'rifle', M.REVIVING, 0, { heal: true }], emplazado: [G, 'hmg_m2', M.DEPLOYED, 0],
   miraArriba: [G, 'assault_rifle', M.IDLE, 0, { ads: true, pitch: 0.5 }], miraAbajo: [G, 'assault_rifle', M.IDLE, 0, { ads: true, pitch: -0.5 }], agachadoArriba: [G, 'rifle', M.CROUCH_IDLE, 0, { crouch: true, pitch: 0.5 }],
   abatido: [G, 'fists', M.PRONE_IDLE, 0, { down: true }], abatidoAnda: [G, 'fists', M.PRONE_CRAWL, 1.0, { down: true }],
   planea: [PLAYER_STATE.SKYDIVING, 'fists', M.IDLE, 14], paracaidas: [PLAYER_STATE.PARACHUTING, 'fists', M.IDLE, 8]
@@ -106,7 +106,8 @@ for (const c of chars) {
     a.setDowned?.(Boolean(o.down));
     const sum = {};
     const skin = { n: 0, far: 0, by: {}, mesh: null };
-    const pose = hitboxPoseOf({ state: st, moveMode: mm, isCrouching: o.crouch, isSliding: o.slide, isProne: mm === M.PRONE_IDLE || mm === M.PRONE_CRAWL, isSwimming: mm === M.SWIM || mm === M.SWIM_IDLE, reviving: mm === M.REVIVING, downed: o.down ? 60 : 0 });
+    // (avanzando de frente: la postura de impacto de caminar depende de la dirección, shared/hitbox.js moveDirKey)
+    const pose = hitboxPoseOf({ vx: 0, vz: spd, yaw: 0, state: st, moveMode: mm, isCrouching: o.crouch, isSliding: o.slide, isProne: mm === M.PRONE_IDLE || mm === M.PRONE_CRAWL, isSwimming: mm === M.SWIM || mm === M.SWIM_IDLE, reviving: mm === M.REVIVING, downed: o.down ? 60 : 0 });
     // (el deslizamiento dura un instante: sus primeros fotogramas)
     const F = o.slide ? 18 : 150;
     if (o.slide) for (let f = 0; f < 40; f++) a.animate(f * 0.8, G, gun, 0, M.SPRINT, 1 / 30, false, false, false, 8.2, -1, { vy: 0, moveFwd: 1, moveSide: 0 });

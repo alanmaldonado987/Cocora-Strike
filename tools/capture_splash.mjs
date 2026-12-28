@@ -1,6 +1,6 @@
 // tools/capture_splash.mjs
 // Servidor auxiliar para generar el arte de la pantalla de carga (client/assets/ui/splash.jpg) con los modelos
-// reales del juego: sirve el cliente igual que server/index.js y recibe la imagen que la página dibuja.
+// reales del juego: sirve el cliente igual que el servidor del juego y recibe la imagen que la página dibuja.
 //
 // Uso:
 //   node tools/capture_splash.mjs            (puerto 3002)
@@ -38,7 +38,6 @@ app.use('/vendor/rapier', express.static(nm('@dimforge', 'rapier3d-deterministic
 app.use('/vendor/three.quarks', express.static(nm('three.quarks', 'dist')));
 app.use('/vendor/quarks.core', express.static(nm('quarks.core', 'dist')));
 app.use('/vendor/postprocessing', express.static(nm('postprocessing', 'build')));
-app.use(['/Modelos 3D', '/Modelos%203D'], express.static(path.join(ROOT, 'Modelos 3D')));
 app.use('/shared', express.static(path.join(ROOT, 'shared')));
 app.use(express.static(path.join(ROOT, 'client')));
 

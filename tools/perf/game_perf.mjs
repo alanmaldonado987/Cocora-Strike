@@ -22,6 +22,7 @@ import { chromium } from '@playwright/test'; // (dependencia del repo; playwrigh
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { startGameServer } from '../lib/gameServer.mjs';
 
 const out = process.argv[2] || 'game_perf.json';
 const calidad = process.argv[3] || 'auto';
@@ -33,11 +34,8 @@ const H = Number(process.env.SHOT_H || 768);
 const health = async () => { try { return (await fetch(`http://localhost:${PORT}/health`)).ok; } catch { return false; } };
 let server = null;
 if (!(await health())) {
-  const env = { ...process.env, PORT: String(PORT) };
-  delete env.NO_COLOR;
-  // GAME_PERF_SEED: Math.random del servidor con semilla fija (tools/perf/seed_random.mjs): mismo mapa y botín
-  const pre = process.env.GAME_PERF_SEED ? ['--import', new URL('./seed_random.mjs', import.meta.url).href] : [];
-  server = spawn(process.execPath, [...pre, 'server/index.js'], { env, stdio: 'ignore' });
+  // GAME_PERF_SEED: azar fijo del servidor, con el mismo mapa y botín cada vez
+  server = startGameServer({ port: PORT, seed: process.env.GAME_PERF_SEED });
   for (let i = 0; i < 120 && !(await health()); i++) await new Promise((r) => setTimeout(r, 250));
 }
 
@@ -570,7 +568,7 @@ async function runOnce(rep) {
   await scenario('apuntando x4 (M4)', () => set(() => { window.__cocoro.localPlayer.aimingZoom = true; }), 5000);
   await set(() => { window.__cocoro.localPlayer.aimingZoom = false; });
   await wait(800);
-  const slots = ['fists', 'pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper', 'lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco', 'throwable'];
+  const slots = ['fists', 'pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper', 'lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'throwable'];
   await scenario('cambiar por todas las ranuras', async () => {
     for (const s of slots) {
       if (s === 'throwable') await set(() => window.__cocoro.localPlayer.selectOrCycleThrowable());
@@ -579,7 +577,7 @@ async function runOnce(rep) {
     }
   }, 500);
   await scenario('disparar con cada arma', async () => {
-    for (const s of ['pistol', 'revolver', 'shotgun', 'smg', 'rifle', 'sniper', 'hmg_m2', 'javelin', 'mortar_60mm', 'tatuco']) {
+    for (const s of ['pistol', 'revolver', 'shotgun', 'smg', 'rifle', 'sniper', 'hmg_m2', 'javelin']) {
       await sw(s);
       await wait(700);
       await set(() => { window.__cocoro.localPlayer.pendingShotPress = true; });

@@ -6,6 +6,8 @@
 // invisible donde no hay nada y su tallo, a 0.7 m de ahí, se atravesaba; a las palmas les pasaba algo parecido.
 // @ts-check
 
+import { datan2, dcos, dsin } from '../detMath.js';
+
 /**
  * Tronco de cada especie con escala 1: centro (x, z) en el espacio del modelo antes de girarlo, y radio.
  * La posición en el mundo gira con la instancia (rotY) y todo se multiplica por su escala.
@@ -34,8 +36,8 @@ export const FALLEN_LOG = Object.freeze({ ax: -1.65, az: 0.24, bx: 1.67, bz: -0.
 
 /** Posición en el mundo de un punto (x, z) del modelo, con la instancia en (wx, wz), escala y giro rotY (THREE). */
 export function modelToWorldXZ(px, pz, wx, wz, scale, rotY) {
-  const c = Math.cos(rotY);
-  const s = Math.sin(rotY);
+  const c = dcos(rotY);
+  const s = dsin(rotY);
   return { x: wx + (px * c + pz * s) * scale, z: wz + (-px * s + pz * c) * scale };
 }
 
@@ -57,7 +59,7 @@ export function fallenLogBox(wx, wz, scale, rotY) {
   const dx = L.bx - L.ax;
   const dz = L.bz - L.az;
   // Con rotación Y = yaw, el eje X local apunta a (cos yaw, -sin yaw): el eje del tronco en el modelo es yaw0
-  const yaw0 = Math.atan2(-dz, dx);
+  const yaw0 = datan2(-dz, dx);
   return {
     cx: (a.x + b.x) / 2,
     cz: (a.z + b.z) / 2,

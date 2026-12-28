@@ -12,6 +12,7 @@ import {
   PRESETS,
   resolveButton,
   placeButton,
+  buttonSize,
   anchorFromPoint,
   presetLayout,
   sanitizeLayout,
@@ -69,7 +70,7 @@ export function createTouchEditor({ getLayout, setLayout, onClose }) {
     const area = el.querySelector('.tce-area');
     for (const def of TOUCH_BUTTONS) {
       const n = document.createElement('div');
-      n.className = `tc-btn tce-btn${def.pill ? ' tc-pill' : ''}${['fire', 'fireL'].includes(def.id) ? ' tc-fire' : ''}`;
+      n.className = `tc-btn tce-btn${def.pill ? ' tc-pill' : ''}${def.plate ? ' tc-plate' : ''}${['fire', 'fireL'].includes(def.id) ? ' tc-fire' : ''}`;
       n.dataset.btn = def.id;
       n.innerHTML = `${iconSvg(def.icon, 'tc-ico')}<span class="tc-lbl">${def.label}</span>`;
       area.appendChild(n);
@@ -103,8 +104,7 @@ export function createTouchEditor({ getLayout, setLayout, onClose }) {
       if (!show) continue;
       resolveButton(def.id, draft, _b);
       placeButton(_b, w, h, draft.scale, _p);
-      const bw = def.pill ? _p.d * 2.5 : _p.d;
-      const bh = def.pill ? _p.d * 0.82 : _p.d;
+      const { w: bw, h: bh } = buttonSize(def, _p.d);
       n.style.width = `${Math.round(bw)}px`;
       n.style.height = `${Math.round(bh)}px`;
       n.style.fontSize = `${Math.round(_p.d * 0.36)}px`;

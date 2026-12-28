@@ -15,6 +15,7 @@ import { GRID_SIZE, CELL_SIZE } from '../config.js';
 import { ERA_STRUCTURE_MODELS } from '../map/eraStructures.js';
 import { BRIDGE_SECTIONS, bridgeSectionOfX } from '../map/bridges.js';
 import { readGlbTriangles, normalizeLikeCocoraTemplate, simplifyForCollision, ensureGlbDecoder } from './glbMesh.js';
+import { dcos, dsin } from '../detMath.js';
 
 /** Tamaño de celda (m) para simplificar las mallas de colisión de las edificaciones GLB. */
 export const ERA_COLLISION_CELL = 0.12;
@@ -200,7 +201,7 @@ function* buildPhysicsSteps(map, R, world) {
           return;
         }
         const c = world.createCollider(
-          R.ColliderDesc.trimesh(mesh.positions, new Uint32Array(idx)).setTranslation(e.x, e.y, e.z).setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) })
+          R.ColliderDesc.trimesh(mesh.positions, new Uint32Array(idx)).setTranslation(e.x, e.y, e.z).setRotation({ x: 0, y: dsin(half), z: 0, w: dcos(half) })
         );
         const entry = { type: 'mesh', tag: 'era_structure', enabled: true, meta: { era: i, key: e.key, bridge: e.bridge, section: k } };
         original.set(c.handle, entry);
@@ -213,7 +214,7 @@ function* buildPhysicsSteps(map, R, world) {
     }
     const desc = R.ColliderDesc.trimesh(mesh.positions, mesh.indices)
       .setTranslation(e.x, e.y, e.z)
-      .setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) });
+      .setRotation({ x: 0, y: dsin(half), z: 0, w: dcos(half) });
     const c = world.createCollider(desc);
     yield;
     original.set(c.handle, { type: 'mesh', tag: 'era_structure', enabled: true, meta: { era: i, key: e.key } });
@@ -255,6 +256,13 @@ function* buildPhysicsSteps(map, R, world) {
     const col = original.get(collider.handle);
     return !col || col.enabled !== false;
   };
+  // Lo mismo, y además lo que pida saltarse la consulta en curso (raycast(..., skip)); sin crear un cierre por rayo
+  /** @type {((col: any) => boolean) | null} */
+  let skipNow = null;
+  const skipFilter = (/** @type {any} */ collider) => {
+    const col = original.get(collider.handle);
+    return !col || (col.enabled !== false && !(skipNow && skipNow(col)));
+  };
   const hitOut = { t: 0, collider: null };
   const normalOut = { t: 0, nx: 0, ny: 1, nz: 0 };
 
@@ -270,15 +278,18 @@ function* buildPhysicsSteps(map, R, world) {
     /**
      * Primer impacto del rayo (dirección normalizada) hasta maxDist. Devuelve un objeto reutilizado
      * { t, collider } o null. collider es el colisionador original del mapa (null para el terreno).
+     * skip(col) = true: ese colisionador del mapa no cuenta en esta consulta (shared/physics/raycast.js).
      */
-    raycast(ox, oy, oz, dx, dy, dz, maxDist) {
+    raycast(ox, oy, oz, dx, dy, dz, maxDist, skip = null) {
       ray.origin.x = ox;
       ray.origin.y = oy;
       ray.origin.z = oz;
       ray.dir.x = dx;
       ray.dir.y = dy;
       ray.dir.z = dz;
-      const hit = world.castRay(ray, maxDist, true, undefined, undefined, undefined, undefined, enabledFilter);
+      skipNow = skip;
+      const hit = world.castRay(ray, maxDist, true, undefined, undefined, undefined, undefined, skip ? skipFilter : enabledFilter);
+      skipNow = null;
       if (!hit) return null;
       hitOut.t = hit.timeOfImpact;
       hitOut.collider = original.get(hit.collider.handle) ?? null;

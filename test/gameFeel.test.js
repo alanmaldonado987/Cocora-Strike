@@ -73,12 +73,21 @@ test('moverse a la derecha ladea la vista a la derecha (rotateZ negativo), con t
   assert.ok(Math.abs(strafeTiltTarget(100, 4.5)) <= STRAFE_TILT.cameraRad * 1.2 + 1e-9);
 });
 
-test('nivel del cargador: ámbar desde el 25 %, rojo en las últimas, vacío en 0', () => {
+test('nivel del cargador: ámbar desde la mitad, rojo (aviso de recarga) con el 30 % o menos, vacío en 0', () => {
   assert.equal(ammoLevel(30, 30), 'ok');
-  assert.equal(ammoLevel(8, 30), 'low');
-  assert.equal(ammoLevel(3, 30), 'critical');
+  assert.equal(ammoLevel(16, 30), 'ok');
+  assert.equal(ammoLevel(15, 30), 'low');
+  assert.equal(ammoLevel(10, 30), 'low');
+  assert.equal(ammoLevel(9, 30), 'critical');
   assert.equal(ammoLevel(0, 30), 'empty');
+  assert.equal(ammoLevel(3, 7), 'low');
   assert.equal(ammoLevel(2, 7), 'critical');
+  // Recortada (2 cartuchos): llena no avisa, con uno tampoco; solo vacía
+  assert.equal(ammoLevel(2, 2), 'ok');
+  assert.equal(ammoLevel(1, 2), 'low');
+  assert.equal(ammoLevel(0, 2), 'empty');
+  // Lanzacohetes (1): sin aviso con el cohete puesto
+  assert.equal(ammoLevel(1, 1), 'ok');
   assert.equal(ammoLevel(5, 0), 'ok');
   assert.equal(lowAmmoTickRounds(30), 4);
   assert.equal(lowAmmoTickRounds(8), 3);

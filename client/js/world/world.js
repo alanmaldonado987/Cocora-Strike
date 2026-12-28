@@ -6,8 +6,8 @@
 import * as THREE from 'three';
 import { isSharedCocoraResource } from './cocoraAssets.js';
 import { syncAvatarLod, soldierPixels } from '../player/avatarLod.js';
-import { isSharedArmasV1Geometry, isSharedArmasV1Material } from '/Modelos%203D/armasV1.js';
-import { isSharedAircraftGeometry, isSharedAircraftMaterial } from '/Modelos%203D/avionesShared.js';
+import { isSharedArmasV1Geometry, isSharedArmasV1Material } from '../models/armasV1.js';
+import { isSharedAircraftGeometry, isSharedAircraftMaterial } from '../models/avionesShared.js';
 import { generateMapSteps, mapKey, isScenarioMapId, sanitizeMapId, isMaleconMapId, damp, attachPhysicsWorld, disposePhysicsWorld } from '/shared/mapData.js';
 import { buildScenarioPieces } from './scenarioPieces.js';
 import { buildPuebloGround } from './puebloTown.js';
@@ -50,6 +50,8 @@ export class VoxelWorld {
   constructor(scene) {
     this.scene = scene;
     this.mapData = null;
+    /** Con qué se dibuja desde arriba el césped del Malecón (maleconLawn.js); lo pone main.js. */
+    this.lawnRenderer = null;
 
     this.terrainGroup = new THREE.Group();
     this.structuresGroup = new THREE.Group();
@@ -484,7 +486,7 @@ export class VoxelWorld {
 
     // Escombros de las casas destructibles y animación del Gran Malecón del Río (río UV + atracciones)
     this.updateDestructibleHouses(dt);
-    this.updateContainers(dt);
+    this.updateContainers(dt, viewerPos);
     this.updateShip(dt, atmosphereViewer || viewerPos);
     this.sea?.userData.sail?.(dt, timeSec);
     this.updateMalecon(dt, viewerPos);

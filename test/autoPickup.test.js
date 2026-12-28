@@ -10,11 +10,12 @@ const has = (...ids) => Object.fromEntries(ids.map((id) => [id, { unlocked: true
 const who = (over = {}) => ({ id: 'yo', x: 0, z: 0, free: true, weapons: has('fists'), sights: {}, suppressorOwned: false, ...over });
 const loot = (type, over = {}) => ({ id: `l_${type}`, type, x: 0.5, z: 0, ...over });
 
-test('recoger al pasar: solo armas de un grupo vacío, nunca cambia la que se lleva', () => {
+test('recoger al pasar: solo armas con ranura libre (dos principales), nunca cambia la que se lleva', () => {
   assert.equal(fillsEmptySlot(loot('rifle'), who()), true);
   assert.equal(fillsEmptySlot(loot('pistol'), who()), true);
   assert.equal(fillsEmptySlot(loot('pistol'), who({ weapons: has('fists', 'rifle') })), true, 'el otro grupo sigue vacío');
-  assert.equal(fillsEmptySlot(loot('assault_rifle'), who({ weapons: has('fists', 'rifle') })), false);
+  assert.equal(fillsEmptySlot(loot('assault_rifle'), who({ weapons: has('fists', 'rifle') })), true, 'queda la segunda principal');
+  assert.equal(fillsEmptySlot(loot('sniper'), who({ weapons: has('fists', 'rifle', 'assault_rifle') })), false, 'las dos principales llenas');
   assert.equal(fillsEmptySlot(loot('rifle'), who({ weapons: has('fists', 'rifle') })), false, 'ni la misma');
   assert.equal(fillsEmptySlot(loot('revolver'), who({ weapons: has('pistol') })), false);
   for (const type of ['crate', 'gift', 'melee', 'armor', 'drone_atlas', 'throwable']) assert.equal(fillsEmptySlot(loot(type), who()), false, type);

@@ -18,6 +18,7 @@ import { ERA_STRUCTURE_MODELS, eraStructureSize, placeEraStructures } from './er
 import { ERA_COLLISION_PROXY } from './eraCollisionProxy.data.js';
 import { placeDestructibleHouses } from './destructibleHouses.js';
 import { BRIDGE_CROSSINGS, BRIDGE_LAND_OVERLAP, BRIDGE_SECTIONS, bridgeForCrossing, bridgeSectionOfX } from './bridges.js';
+import { dcos, dsin } from '../detMath.js';
 
 /** Radio (m) de la plaza del árbol de Navidad que queda libre (sus ramas y raíces llegan a ~36 m del tronco). */
 export const CHRISTMAS_PLAZA_RADIUS = 43;
@@ -78,8 +79,8 @@ export function* buildStructuresSteps(ctx) {
   ];
 
   for (const cd of caveDefs) {
-    const sinY = Math.sin(cd.yaw);
-    const cosY = Math.cos(cd.yaw);
+    const sinY = dsin(cd.yaw);
+    const cosY = dcos(cd.yaw);
     const entX = cd.cx + sinY * (cd.length * 0.5 + 2.0);
     const entZ = cd.cz + cosY * (cd.length * 0.5 + 2.0);
     const floorY = Math.max(WATER_LEVEL + 4.5, getTerrainHeightAt(entX, entZ));
@@ -420,8 +421,8 @@ export function* buildStructuresSteps(ctx) {
     const pillars = [];
     for (let i = 0; i < 8; i++) {
       const ang = (i / 8) * Math.PI * 2;
-      const px = rx + Math.cos(ang) * 8.2;
-      const pz = rz + Math.sin(ang) * 8.2;
+      const px = rx + dcos(ang) * 8.2;
+      const pz = rz + dsin(ang) * 8.2;
       const ph = i % 2 === 0 ? 4.2 : 2.3;
       colliders.addCylinder(px, pz, 0.55, ry, ry + ph, 'ruin_pillar');
       pillars.push({ x: px, y: ry, z: pz, h: ph });
@@ -480,12 +481,12 @@ export function* buildStructuresSteps(ctx) {
         if (dc > craterOuterR + 2.5) continue;
         const idx = vz * V + vx;
         if (dc <= craterInnerR) {
-          const bowl = Math.cos((dc / craterInnerR) * Math.PI * 0.5);
+          const bowl = dcos((dc / craterInnerR) * Math.PI * 0.5);
           heightGrid[idx] = Math.max(WATER_LEVEL + 0.55, craterBaseRimY - bowl * craterDepth);
           surfaceGrid[idx] = SURFACE.SCORCHED_EARTH;
         } else if (dc <= craterOuterR) {
           const rimT = (dc - craterInnerR) / (craterOuterR - craterInnerR);
-          const berm = Math.sin(rimT * Math.PI) * 0.92;
+          const berm = dsin(rimT * Math.PI) * 0.92;
           heightGrid[idx] = craterBaseRimY * 0.65 + heightGrid[idx] * 0.35 + berm;
           surfaceGrid[idx] = SURFACE.SCORCHED_EARTH;
         }
@@ -542,8 +543,8 @@ export function* buildStructuresSteps(ctx) {
       [-4.0, 2.5, 2.3],
       [-4.5, -1.5, -0.9]
     ].map(([ox, oz, yaw]) => {
-      const x = craterX + ox * Math.cos(heliYaw) + oz * Math.sin(heliYaw);
-      const z = craterZ - ox * Math.sin(heliYaw) + oz * Math.cos(heliYaw);
+      const x = craterX + ox * dcos(heliYaw) + oz * dsin(heliYaw);
+      const z = craterZ - ox * dsin(heliYaw) + oz * dcos(heliYaw);
       return { x: Number(x.toFixed(3)), y: Number(getTerrainHeightAt(x, z).toFixed(3)), z: Number(z.toFixed(3)), yaw };
     })
   };
@@ -551,8 +552,8 @@ export function* buildStructuresSteps(ctx) {
   exclusion.register(helicopterWreck.tailX, helicopterWreck.tailZ, 6.5);
   // Colliders físicos suaves alineados con el AH-64D Apache (escala 2.15x): cobertura sólida en fuselaje, EFABs,
   // morro con M230/TADS, ala izquierda con Hydra/Hellfire, botalón de cola y resto de ala derecha sin atrapar al jugador
-  const hSin = Math.sin(helicopterWreck.yaw);
-  const hCos = Math.cos(helicopterWreck.yaw);
+  const hSin = dsin(helicopterWreck.yaw);
+  const hCos = dcos(helicopterWreck.yaw);
   const hRightX = hCos;
   const hRightZ = -hSin;
   for (const [lzOff, rad, topH] of [
@@ -586,8 +587,8 @@ export function* buildStructuresSteps(ctx) {
     );
   }
   // Botalón de cola partido + estabilizador vertical + fragmentos mayores en el borde del cráter
-  const tSin = Math.sin(helicopterWreck.tailYaw);
-  const tCos = Math.cos(helicopterWreck.tailYaw);
+  const tSin = dsin(helicopterWreck.tailYaw);
+  const tCos = dcos(helicopterWreck.tailYaw);
   for (const [tlOff, tRad, tTop] of [
     [-2.10, 0.78, 2.25],
     [-0.70, 0.72, 1.65],

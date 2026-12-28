@@ -5,6 +5,7 @@
 // servidor y cliente.
 
 import { resolveSlidingHorizontal } from './collision.js';
+import { dcos, dsin } from '../detMath.js';
 
 /**
  * Saca el cuerpo de lo que pisa (hasta 3 pasadas, primero el círculo más metido) y le quita la velocidad que va contra
@@ -19,8 +20,8 @@ import { resolveSlidingHorizontal } from './collision.js';
  */
 export function pushBodyOut(veh, circles, map, h, baseY, onContact) {
   for (let iter = 0; iter < 3; iter++) {
-    const fx = Math.sin(veh.heading);
-    const fz = Math.cos(veh.heading);
+    const fx = dsin(veh.heading);
+    const fz = dcos(veh.heading);
     let px = 0;
     let pz = 0;
     let best = 0;
@@ -48,7 +49,7 @@ export function pushBodyOut(veh, circles, map, h, baseY, onContact) {
     if (vn < 0) {
       veh.vx -= nx * vn;
       veh.vz -= nz * vn;
-      veh.speed = veh.vx * Math.sin(veh.heading) + veh.vz * Math.cos(veh.heading);
+      veh.speed = veh.vx * dsin(veh.heading) + veh.vz * dcos(veh.heading);
     }
     onContact(vn < 0 ? -vn : 0);
   }

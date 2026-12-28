@@ -16,6 +16,7 @@ const TIPS = [
 
 export const PHOTOS_PER_MAP = 10;
 const PHOTO_MS = 4500;
+const FIRST_WAIT_MS = 1500;
 
 const photoFolder = (mapId) => (isMaleconMapId(mapId) ? 'malecon_rio' : sanitizeMapId(mapId));
 
@@ -64,7 +65,7 @@ export function createMapLoading() {
       if (token !== turn) return;
       layer = 1 - layer;
       layers[layer].classList.remove('now');
-      layers[layer].style.backgroundImage = `url('${src}')`;
+      layers[layer].src = src;
       layers[layer].classList.add('show');
       layers[1 - layer].classList.remove('show');
       next();
@@ -86,7 +87,7 @@ export function createMapLoading() {
     el.setAttribute('aria-valuemin', '0');
     el.setAttribute('aria-valuemax', '100');
     el.innerHTML =
-      '<div class="mls-photo"></div><div class="mls-photo"></div>' +
+      '<img class="mls-photo" alt=""><img class="mls-photo" alt="">' +
       '<div class="mls-title"><div class="mls-top">Cargando mapa</div><div class="mls-name"></div></div>' +
       '<div class="mls-bottom"><div class="mls-row"><span class="mls-stage"></span><span class="mls-pct">0%</span></div>' +
       '<div class="mls-track"><div class="mls-fill"></div></div><div class="mls-tip"></div></div>';
@@ -97,6 +98,15 @@ export function createMapLoading() {
     document.body.appendChild(el);
   }
 
+  /** Resuelve cuando la imagen ya está en pantalla (o a los FIRST_WAIT_MS, para no retener la partida). */
+  function painted(img) {
+    const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    return new Promise((done) => {
+      window.setTimeout(done, FIRST_WAIT_MS); // con la pestaña oculta no hay cuadros
+      img.decode().catch(() => {}).then(frames).then(done);
+    });
+  }
+
   return {
     get active() {
       return Boolean(el && !el.classList.contains('done'));
@@ -104,6 +114,7 @@ export function createMapLoading() {
     /**
      * @param {string} mapName nombre del mapa (MAP_CATALOG)
      * @param {string} mapId de quién son las fotos de fondo
+     * @returns {Promise<void>} cuando la primera foto ya se ve: hasta entonces no hay que ocupar el hilo principal
      */
     show(mapName, mapId) {
       if (!el) build();
@@ -111,19 +122,18 @@ export function createMapLoading() {
       for (const l of layers) l.classList.remove('show', 'now'); // sin la foto del mapa anterior
       photos = loadingPhotos(mapId);
       const first = ready.get(photoFolder(mapId));
-      if (first) {
-        photos = [first.src, ...photos.filter((src) => src !== first.src)];
-        layer = 0;
-        layers[0].style.backgroundImage = `url('${first.url}')`;
-        layers[0].classList.add('show', 'now'); // sin fundido: tiene que salir en el primer cuadro
-        const token = turn;
-        timer = window.setTimeout(() => showPhoto(1, token), PHOTO_MS);
-      } else showPhoto(0, turn);
+      if (first) photos = [first.src, ...photos.filter((src) => src !== first.src)];
+      layer = 0;
+      layers[0].src = first ? first.url : photos[0];
+      layers[0].classList.add('show', 'now'); // sin fundido: tiene que salir en el primer cuadro
+      const token = turn;
+      timer = window.setTimeout(() => showPhoto(1, token), PHOTO_MS);
       el.classList.remove('done');
       el.querySelector('.mls-name').textContent = mapName || '';
       el.querySelector('.mls-tip').innerHTML = TIPS[Math.floor(Math.random() * TIPS.length)];
       current = 0;
       this.set(2, 'Generando el terreno…');
+      return painted(layers[0]);
     },
     /** Progreso 0-100 (solo avanza) y, si se da, el texto de la etapa. */
     set(value, text) {

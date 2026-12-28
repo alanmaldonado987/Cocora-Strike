@@ -391,7 +391,7 @@ test('las armas con pack de primera persona no guardan su PBR; las que no tienen
     assert.ok(packs[slot], `${slot} debería tener pack (si no, su arma en mano perdería el PBR)`);
     assert.equal(hasFirstPersonPack(COCORA_MODELS[key].url), true, key);
   }
-  for (const key of ['m249', 'rpg7', 'm2_50cal', 'mortar_60mm', 'javelin', 'tatuco', 'knife_tactical', 'knife_combat']) {
+  for (const key of ['m249', 'rpg7', 'm2_50cal', 'javelin', 'knife_tactical', 'knife_combat']) {
     assert.equal(hasFirstPersonPack(COCORA_MODELS[key].url), false, key);
   }
 });

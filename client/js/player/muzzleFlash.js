@@ -116,16 +116,22 @@ export function muzzleFlashScale(slot) {
       return 0.7;
     case 'revolver':
       return 0.85;
+    case 'burst_pistol':
+    case 'rapid_pistol':
+      return 0.7;
     case 'shotgun':
     case 'hmg_m2':
+    case 'drum_shotgun':
       return 1.35;
+    case 'sawed_off':
+    case 'heavy_sniper':
+      return 1.5;
     case 'sniper':
     case 'lmg_m60':
+    case 'battle_rifle':
       return 1.15;
     case 'rocket_launcher':
     case 'javelin':
-    case 'mortar_60mm':
-    case 'tatuco':
       return 1.6;
     default:
       return 1;

@@ -1,6 +1,6 @@
 // playwright.config.js
 // Pruebas E2E del juego en LAN (npm run test:e2e). El servidor lo levanta cada spec en un puerto libre para poder
-// leer su salida de error; el cliente lo sirve el propio servidor Express (sin bundler ni CDN).
+// leer su salida de error; el cliente lo sirve el propio servidor de Rust (sin bundler ni CDN).
 // Por defecto usa el Chrome instalado en el equipo (sin descargar navegadores): PW_CHANNEL=chromium para el de Playwright.
 
 import { defineConfig } from '@playwright/test';

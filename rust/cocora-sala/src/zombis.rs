@@ -363,7 +363,7 @@ impl Sala {
         barreras
     }
 
-    /// `applyZombieLoadout(p)`: la pistola con poca munición, el machete y las granadas. Un zombi va a mano limpia.
+    /// `applyZombieLoadout(p)`: la pistola con poca munición y el machete; las granadas se compran. Un zombi va a mano limpia.
     pub(crate) fn dar_equipo_de_zombis(&mut self, i: usize) {
         let p = &mut self.jugadores[i];
         p.blindaje = 0.0;
@@ -1710,6 +1710,26 @@ impl Sala {
                     return false;
                 }
                 self.dar_arma_comprada(i, a);
+                true
+            }
+            "grenade" => {
+                // Las granadas no se dan al empezar: se compran aquí, de a pocas y con tope
+                let tipo = cfg::START_GRENADE_TYPE;
+                let tiene = p.lleva.throwables.get(tipo).unwrap_or(0.0);
+                if !junto_a(cfg::GRENADE_STATION) || tiene >= cfg::GRENADE_MAX {
+                    return false;
+                }
+                if !self.gastar_puntos(id, cfg::COSTS_GRENADES) {
+                    return false;
+                }
+                let l = &mut self.jugadores[i].lleva;
+                let quedan = js::min(cfg::GRENADE_MAX, tiene + cfg::GRENADE_PACK);
+                l.throwables.poner(tipo, quedan);
+                if let Some(ranura) = l.armas.get_mut(LANZABLE) {
+                    ranura.unlocked = true;
+                }
+                l.weapon_skins.poner(LANZABLE, tipo);
+                self.mandar_inventario(i, "grenade", true);
                 true
             }
             "upgrade" => {

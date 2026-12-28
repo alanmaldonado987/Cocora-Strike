@@ -679,9 +679,9 @@ pub fn limpiar(ev: &str, p: &Value) -> Option<Value> {
             (!texto.is_empty()).then(|| json!({ "text": texto }))
         }
         "player_pickup" => solo_id(p, "lootId"),
-        // Modo Zombie: una barrera, un arma de pared, la caja de armas, la mejora o una ventaja
+        // Modo Zombie: una barrera, un arma de pared, la caja de armas, la mejora, una ventaja o granadas
         "zombie_buy" => {
-            let clases = ["barrier", "weapon", "box", "perk", "upgrade"];
+            let clases = ["barrier", "weapon", "box", "perk", "upgrade", "grenade"];
             let cual = id(&p["id"])?;
             Some(json!({ "kind": uno_de(&p["kind"], &clases)?, "id": cual }))
         }

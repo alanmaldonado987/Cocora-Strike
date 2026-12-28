@@ -110,7 +110,7 @@ fn comprar(s: &mut Sala, clase: &str, cual: &str) -> bool {
 }
 
 #[test]
-fn empieza_en_el_escenario_de_noche_con_pistola_granadas_y_500_puntos_sin_bots() {
+fn empieza_en_el_escenario_de_noche_solo_con_la_pistola_y_500_puntos_sin_bots() {
     let mut s = super::sala_de_espera(1);
     pedir(&mut s, "add_bot", "p1", json!({}));
     pedir(&mut s, "start_game", "p1", json!({ "zombies": true }));
@@ -124,8 +124,9 @@ fn empieza_en_el_escenario_de_noche_con_pistola_granadas_y_500_puntos_sin_bots()
     assert!(pistola.unlocked && pistola.mag > 0.0);
     assert_eq!(l.reserve_ammo, cfg::START_RESERVE_AMMO);
     assert_eq!(
-        l.throwables.get(cfg::START_GRENADE_TYPE),
-        Some(cfg::START_GRENADES)
+        l.throwables.get(cfg::START_GRENADE_TYPE).unwrap_or(0.0),
+        0.0,
+        "las granadas se compran"
     );
     assert_eq!(s.jugadores.values().filter(|p| p.es_bot).count(), 0);
     assert_eq!(zm(&s).ronda, 0.0);
@@ -582,6 +583,35 @@ fn la_caja_de_armas_da_una_al_azar_que_no_se_tiene_y_la_deja_en_la_mano() {
         .collect();
     assert_eq!(salio.len(), 1);
     assert_eq!(l.equipped, *salio[0]);
+}
+
+#[test]
+fn las_granadas_se_compran_en_su_puesto_de_a_dos_y_hasta_cuatro() {
+    let mut s = en_la_primera_ronda(1);
+    sin_cola(&mut s);
+    let granadas = |s: &Sala| {
+        let l = &s.jugadores["p1"].lleva;
+        l.throwables.get(cfg::START_GRENADE_TYPE).unwrap_or(0.0)
+    };
+    // Lejos del puesto no se compra
+    assert!(!comprar(&mut s, "grenade", "grenade"));
+    llevar_a(&mut s, "p1", cfg::GRENADE_STATION);
+    s.sacar_avisos();
+    assert!(comprar(&mut s, "grenade", "grenade"));
+    assert_eq!(granadas(&s), cfg::GRENADE_PACK);
+    assert_eq!(puntos(&s, "p1"), cfg::START_POINTS - cfg::COSTS_GRENADES);
+    let aviso = avisos(&mut s, "loot_picked").pop().expect("avisó");
+    assert_eq!(
+        aviso["throwables"][cfg::START_GRENADE_TYPE],
+        cfg::GRENADE_PACK
+    );
+    // Sin puntos no hay más; con puntos, hasta el tope y ni una más
+    assert!(!comprar(&mut s, "grenade", "grenade"));
+    dar_puntos(&mut s, "p1", 5_000.0);
+    assert!(comprar(&mut s, "grenade", "grenade"));
+    assert_eq!(granadas(&s), cfg::GRENADE_MAX);
+    assert!(!comprar(&mut s, "grenade", "grenade"));
+    assert_eq!(puntos(&s, "p1"), 5_000.0 - cfg::COSTS_GRENADES);
 }
 
 #[test]

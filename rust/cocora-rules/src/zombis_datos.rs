@@ -27,8 +27,10 @@ pub const HIT_GRACE_MS: f64 = 400.0;
 pub const START_POINTS: f64 = 500.0;
 pub const START_WEAPON: &str = "pistol";
 pub const START_RESERVE_AMMO: f64 = 32.0;
-pub const START_GRENADES: f64 = 2.0;
+pub const START_GRENADES: f64 = 0.0;
 pub const START_GRENADE_TYPE: &str = "v2:granada-fragmentacion";
+pub const GRENADE_PACK: f64 = 2.0;
+pub const GRENADE_MAX: f64 = 4.0;
 pub const PLAYER_HP: f64 = 100.0;
 pub const REGEN_DELAY_MS: f64 = 6500.0;
 pub const REGEN_PER_SEC: f64 = 30.0;
@@ -104,6 +106,7 @@ pub const BOSSES: [(&str, &str, &str, f64, f64, f64, f64); 6] = [("El Mohán", "
 /// `costs`
 pub const COSTS_MYSTERY_BOX: f64 = 950.0;
 pub const COSTS_UPGRADE: f64 = 5000.0;
+pub const COSTS_GRENADES: f64 = 400.0;
 
 /// `layout`
 pub const LAYOUT_BARRIER_HEIGHT: f64 = 4.0;
@@ -115,6 +118,7 @@ pub const BARRIERS: [(&str, f64, f64); 4] = [("este", 24.0, 750.0), ("oeste", -2
 pub const WALL_WEAPONS: [(&str, &str, [f64; 2], f64, f64); 6] = [("w_revolver", "revolver", [8.0, -17.6], 500.0, 250.0), ("w_smg", "smg", [-8.0, 17.6], 1000.0, 500.0), ("w_shotgun", "shotgun", [36.0, 17.6], 1200.0, 600.0), ("w_carbine", "assault_rifle", [-36.0, -17.6], 1500.0, 750.0), ("w_rifle", "rifle", [64.0, -17.6], 1800.0, 900.0), ("w_lmg", "lmg_m60", [-64.0, 17.6], 3000.0, 1500.0)];
 pub const MYSTERY_BOX: [f64; 2] = [10.0, 30.4];
 pub const UPGRADE_STATION: [f64; 2] = [64.0, 30.4];
+pub const GRENADE_STATION: [f64; 2] = [-10.0, 30.4];
 /// `layout.perkStations`: id, ventaja y [x, z]
 pub const PERK_STATIONS: [(&str, &str, [f64; 2]); 3] = [("p_revive", "revive", [-10.0, -30.4]), ("p_health", "health", [40.0, -30.4]), ("p_damage", "damage", [-40.0, 30.4])];
 pub const START_SPOTS: [[f64; 2]; 4] = [[-3.0, -24.0], [3.0, -24.0], [-3.0, 24.0], [3.0, 24.0]];

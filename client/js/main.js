@@ -3697,6 +3697,10 @@ function zombieBuyInfo(t) {
     return { cost: ZOMBIE_CONFIG.costs.upgrade, text: `Mejorar ${wallWeaponLabel(eq)} (daño ×${ZOMBIE_CONFIG.upgradeDamageMult})` };
   }
   if (t.kind === 'box') return { cost: ZOMBIE_CONFIG.costs.mysteryBox, text: 'Caja de armas: un arma al azar' };
+  if (t.kind === 'grenade') {
+    if ((localPlayer.throwableCount?.() ?? 0) >= ZOMBIE_CONFIG.grenadeMax) return { cost: null, text: `Ya llevas ${ZOMBIE_CONFIG.grenadeMax} granadas` };
+    return { cost: ZOMBIE_CONFIG.costs.grenades, text: `Comprar ${ZOMBIE_CONFIG.grenadePack} granadas` };
+  }
   if (t.kind === 'perk') {
     const perk = ZOMBIE_PERKS[t.def.perk];
     if (zombiePerks.has(t.def.perk)) return { cost: null, text: `Ya tienes ${perk.name}` };

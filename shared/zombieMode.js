@@ -18,6 +18,7 @@ export const ZOMBIE_MAP_IDS = Object.freeze(['pueblo_atomico', 'carguero']);
  *  - mysteryBox: la caja de armas (un arma al azar de `boxWeapons` por `costs.mysteryBox`).
  *  - perkStations: puestos donde se compra una ventaja de ZOMBIE_PERKS.
  *  - upgradeStation: la máquina que mejora el arma que se lleva en la mano (`costs.upgrade`).
+ *  - grenadeStation: donde se compran las granadas (`costs.grenades`).
  *  - startSpots: donde empiezan los jugadores (franja del centro).
  *  - spawnZ / spawnX: los bordes norte y sur. Los zombis nacen en manada en cualquier sitio libre de las franjas
  *    abiertas (el servidor lo sortea); estos puntos solo se usan si no encuentra ninguno.
@@ -49,6 +50,8 @@ export const ZOMBIE_LAYOUT = Object.freeze({
     Object.freeze({ id: 'p_damage', perk: 'damage', x: -40, z: 30.4 })
   ]),
   upgradeStation: Object.freeze({ x: 64, z: 30.4 }),
+  /** Puesto de granadas, en la franja del centro. */
+  grenadeStation: Object.freeze({ x: -10, z: 30.4 }),
   startSpots: Object.freeze([
     Object.freeze({ x: -3, z: -24 }),
     Object.freeze({ x: 3, z: -24 }),
@@ -194,10 +197,13 @@ export const ZOMBIE_CONFIG = Object.freeze({
   // ---- Jugadores ----
   startPoints: 500,
   startWeapon: 'pistol',
-  /** Balas de reserva de la pistola inicial y granadas. */
+  /** Balas de reserva de la pistola inicial. Se empieza solo con la pistola (y el machete): sin granadas. */
   startReserveAmmo: 32,
-  startGrenades: 2,
+  startGrenades: 0,
+  /** Granadas: se compran en su puesto (`layout.grenadeStation`, `costs.grenades`), de a `grenadePack` y hasta `grenadeMax`. */
   startGrenadeType: 'v2:granada-fragmentacion',
+  grenadePack: 2,
+  grenadeMax: 4,
   playerHp: 100,
   /** La vida vuelve sola tras este tiempo sin recibir golpes (ms), a este ritmo (vida por segundo). */
   regenDelayMs: 6500,
@@ -311,7 +317,8 @@ export const ZOMBIE_CONFIG = Object.freeze({
   // ---- Costos: la caja de armas y la máquina de mejora ----
   costs: Object.freeze({
     mysteryBox: 950,
-    upgrade: 5000
+    upgrade: 5000,
+    grenades: 400
   })
 });
 

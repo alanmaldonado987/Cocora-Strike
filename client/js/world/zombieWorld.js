@@ -158,6 +158,7 @@ export function createZombieWorld({ scene }) {
     for (const def of layout.wallWeapons) addBoard(def.x, def.z, wallWeaponLabel(def.weapon), def.cost);
     for (const st of layout.perkStations) addBoard(st.x, st.z, ZOMBIE_PERKS[st.perk].name, ZOMBIE_PERKS[st.perk].desc, '#4ade80');
     if (layout.upgradeStation) addBoard(layout.upgradeStation.x, layout.upgradeStation.z, 'Mejorar arma', ZOMBIE_CONFIG.costs.upgrade, '#c084fc');
+    if (layout.grenadeStation) addBoard(layout.grenadeStation.x, layout.grenadeStation.z, `Granadas ×${ZOMBIE_CONFIG.grenadePack}`, ZOMBIE_CONFIG.costs.grenades, '#fb923c');
     if (layout.mysteryBox) {
       const { x, z } = layout.mysteryBox;
       const y = addBoard(x, z - 0.6, 'Caja de armas', ZOMBIE_CONFIG.costs.mysteryBox, '#60a5fa');
@@ -342,6 +343,7 @@ export function createZombieWorld({ scene }) {
     for (const st of layout.perkStations) spot('perk', st.id, st);
     if (layout.mysteryBox) spot('box', 'box', layout.mysteryBox);
     if (layout.upgradeStation) spot('upgrade', 'upgrade', layout.upgradeStation);
+    if (layout.grenadeStation) spot('grenade', 'grenade', layout.grenadeStation);
     if (best) return best;
     for (const def of layout.barriers) {
       if (opened.has(def.id)) continue;

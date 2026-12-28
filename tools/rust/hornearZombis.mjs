@@ -69,6 +69,7 @@ function generar() {
     `pub const WALL_WEAPONS: [(&str, &str, [f64; 2], f64, f64); ${l.wallWeapons.length}] = [${l.wallWeapons.map((w) => `(${t(w.id)}, ${t(w.weapon)}, ${xz(w)}, ${f(w.cost, 'cost')}, ${f(w.ammoCost, 'ammoCost')})`).join(', ')}];`,
     `pub const MYSTERY_BOX: [f64; 2] = ${xz(l.mysteryBox)};`,
     `pub const UPGRADE_STATION: [f64; 2] = ${xz(l.upgradeStation)};`,
+    `pub const GRENADE_STATION: [f64; 2] = ${xz(l.grenadeStation)};`,
     '/// `layout.perkStations`: id, ventaja y [x, z]',
     `pub const PERK_STATIONS: [(&str, &str, [f64; 2]); ${l.perkStations.length}] = [${l.perkStations.map((s) => `(${t(s.id)}, ${t(s.perk)}, ${xz(s)})`).join(', ')}];`,
     `pub const START_SPOTS: [[f64; 2]; ${l.startSpots.length}] = [${l.startSpots.map(xz).join(', ')}];`,

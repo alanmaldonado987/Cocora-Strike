@@ -1934,6 +1934,7 @@ const net = new NetworkManager(scene, {
   },
 
   onLootPicked(data) {
+    const pickedItem = world.lootItemsData.get(data.lootId);
     world.removeLootItem(data.lootId);
     // Otro jugador lo cogió con E (no al pasar por encima): su mano izquierda se estira hacia el objeto (tpInteract.js)
     if (data.manual) remoteGesture(data.playerId, 'loot', pickedItem ? gestureAt(pickedItem, 0.08) : null);
@@ -1942,7 +1943,6 @@ const net = new NetworkManager(scene, {
       applyLootedInventory(data);
       // Mira: va al inventario de accesorios y se monta sola en el arma compatible (el servidor ya la registró)
       if (data.sight) localPlayer.grantSight(data.sight);
-    const pickedItem = world.lootItemsData.get(data.lootId);
       if (data.suppressor) localPlayer.grantSuppressor();
       hud.showToast(`+ Recogido: ${lootItemLabel(data)}`);
     }
@@ -3360,6 +3360,7 @@ const CRATE_GESTURE_AGAIN_MS = 4000;
 /**
  * Gesto de otro jugador cuando el servidor dice quién fue (puerta, recoger con E, regalo, caja militar, enderezar): su
  * mano en tercera persona (tpInteract.js) y el sonido del gesto si está cerca. El propio ya lo hizo al pulsar E.
+ * `target`: lo que toca (punto del mundo), si se sabe: su mano va ahí.
  */
 function remoteGesture(playerId, kind, target = null) {
   if (!playerId || playerId === net.selfId) return;
@@ -3368,7 +3369,6 @@ function remoteGesture(playerId, kind, target = null) {
   if (!avatar || !entry.alive) return;
   avatar.playInteract?.(kind, target);
   const p = avatar.root.position;
- * `target`: lo que toca (punto del mundo), si se sabe: su mano va ahí.
   const d = camera.position.distanceTo(p);
   if (kind === 'flip') {
     const now = performance.now();
@@ -4095,6 +4095,8 @@ function atmosphereViewer() {
   return _atmosphereViewer;
 }
 
+const _renderViewer = { x: 0, y: 0, z: 0 };
+
 /** Plano cercano de la cámara según la altura y la vista (core/nearPlane.js): desde lo alto nada parpadea a lo lejos. */
 function updateNearPlane() {
   const p = camera.position;
@@ -4103,8 +4105,6 @@ function updateNearPlane() {
   if (ground === undefined) return;
   const st = localPlayer.state;
   const third = localPlayer.viewMode === 'third';
-const _renderViewer = { x: 0, y: 0, z: 0 };
-
   let view = third ? 'third' : 'first';
   if (killcam.active || droneControl.viewOnDrone() || !localPlayer.alive) view = 'first';
   else if (st === PLAYER_STATE.PLANE) view = localPlayer.planeViewMode === 'plane_exterior' ? 'open' : 'cabin';

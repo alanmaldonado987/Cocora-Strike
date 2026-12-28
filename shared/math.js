@@ -162,14 +162,18 @@ export function stepFireAccumulator(cadenceState, dt, triggerHeld, triggerPresse
 /**
  * Resorte de retroceso visual de dos etapas (golpe rápido hacia el objetivo + retorno amortiguado al centro).
  * Sin asignaciones de memoria. `recoilState.recover` (opcional, 1 por defecto) escala la velocidad de retorno según el
- * arma, y `sinceShot`/`shots` cuentan la ráfaga en curso (ver shared/recoil.js).
- * @param {{ targetPitch: number, targetYaw: number, pitch: number, pitchVel: number, yaw: number, yawVel: number, recover?: number, sinceShot?: number, shots?: number }} recoilState
+ * arma, y `sinceShot`/`shots` cuentan la ráfaga en curso (ver shared/recoil.js). Durante `holdSec` desde el último disparo
+ * solo vuelve la parte `sustain` (la ráfaga acumula); después, entera. Sin `holdSec`, vuelve siempre entera.
+ * @param {{ targetPitch: number, targetYaw: number, pitch: number, pitchVel: number, yaw: number, yawVel: number, recover?: number, sinceShot?: number, shots?: number, holdSec?: number, sustain?: number }} recoilState
  * @param {number} dt
  * @param {{ recoilKickOmega: number, recoilReturnOmega: number }} cfg
  */
 export function stepRecoilSpring(recoilState, dt, cfg) {
   if (!(dt > 0)) return recoilState;
-  const returnDecay = dexp(-cfg.recoilReturnOmega * (recoilState.recover || 1) * dt);
+  // El tramo sujeto se calcula exacto dentro del paso: la subida no depende de los FPS
+  const held = Math.min(dt, Math.max(0, (recoilState.holdSec || 0) - (recoilState.sinceShot || 0)));
+  const returnSec = dt - held + held * (recoilState.sustain ?? 1);
+  const returnDecay = dexp(-cfg.recoilReturnOmega * (recoilState.recover || 1) * returnSec);
   recoilState.targetPitch *= returnDecay;
   recoilState.targetYaw *= returnDecay;
   if (Math.abs(recoilState.targetPitch) < 1e-5) recoilState.targetPitch = 0;

@@ -80,9 +80,9 @@ export function stepShake(shake, dt, scale, out) {
 export const FIRE_SHAKE = Object.freeze({
   pistol: 0.14,
   revolver: 0.26,
-  smg: 0.12,
+  smg: 0.09,
   assault_rifle: 0.17,
-  rifle: 0.22,
+  rifle: 0.27,
   lmg_m60: 0.18,
   hmg_m2: 0.16,
   shotgun: 0.45,

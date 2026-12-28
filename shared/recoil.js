@@ -1,7 +1,8 @@
 // shared/recoil.js
 // Patrón de retroceso por arma (WEAPONS[id].recoilPattern, ver RECOIL_PATTERNS en config.js): patada vertical, deriva
 // lateral con sesgo y aleatoriedad, primer disparo más fuerte, "trepada" en ráfaga, reducción al apuntar, agachado y
-// cuerpo a tierra (más con bípode), y más patada moviéndose o en el aire.
+// cuerpo a tierra (más con bípode), y más patada moviéndose o en el aire. Con `sustain`, la mira no vuelve al centro entre
+// tiros: la ráfaga acumula y hay que corregirla con el ratón; al soltar el gatillo vuelve.
 // Sin asignaciones de memoria: escribe sobre el estado de retroceso del jugador (el que mueve stepRecoilSpring).
 // @ts-check
 
@@ -43,8 +44,8 @@ const _kick = { pitch: 0, yaw: 0 };
 /**
  * Aplica un disparo al estado de retroceso: sube el objetivo del resorte, cuenta la ráfaga y fija la velocidad de
  * recuperación del arma. Devuelve la patada vertical aplicada (rad), útil para efectos del arma en pantalla.
- * @param {{ targetPitch: number, targetYaw: number, recover?: number, sinceShot?: number, shots?: number }} recoilState
- * @param {{ maxPitch: number, recovery: number } & Parameters<typeof computeRecoilKick>[0]} pattern
+ * @param {{ targetPitch: number, targetYaw: number, recover?: number, sinceShot?: number, shots?: number, holdSec?: number, sustain?: number }} recoilState
+ * @param {{ maxPitch: number, recovery: number, sustain?: { sec: number, ads: number, hip: number } } & Parameters<typeof computeRecoilKick>[0]} pattern
  * @param {boolean} ads
  * @param {boolean} crouching
  * @param {number} rand número en [-1, 1]
@@ -59,6 +60,9 @@ export function applyRecoilShot(recoilState, pattern, ads, crouching, rand, pron
   const yawCap = pattern.maxPitch * 0.5;
   recoilState.targetYaw = Math.max(-yawCap, Math.min(yawCap, recoilState.targetYaw + _kick.yaw));
   recoilState.recover = pattern.recovery;
+  const sustain = pattern.sustain;
+  recoilState.holdSec = sustain ? sustain.sec : 0;
+  recoilState.sustain = sustain ? (ads ? sustain.ads : sustain.hip) : 1;
   recoilState.shots = idx + 1;
   recoilState.sinceShot = 0;
   return _kick.pitch;

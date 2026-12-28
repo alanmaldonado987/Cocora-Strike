@@ -13,6 +13,19 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Retroceso que se acumula en el M4, el AK y la MP5 (28 de diciembre de 2026)
+
+Primera etapa de un cambio pedido porque disparar se sentía como un láser. Referencia: Call of Duty (con la mira la bala va adonde se apunta y el control está en el retroceso). Archivos: `shared/recoil.js`, `shared/math.js`, `shared/config.js`, `client/js/core/input.js`, `client/js/player/{weapons,viewmodel,gameFeel}.js`. Prueba: `test/retrocesoAcumulado.test.js`.
+
+- **Causa:** `stepRecoilSpring` devolvía la mira al centro también entre tiro y tiro. El M4 apuntando subía 0,34° y ahí se quedaba todo el cargador.
+- **Ahora:** con `sustain` en `RECOIL_PATTERNS`, mientras se dispara solo vuelve una parte (8 % apuntando, 35 % de cadera). Al soltar vuelve entera, en menos de medio segundo. Las armas sin `sustain` siguen igual.
+- Subida simulada apuntando y sin corregir, en los tiros 5, 10 y 30: MP5 0,6°, 1,2° y 2,1°; M4 1,1°, 2,0° y 3,3°; AK 1,8°, 2,9° y 4,2°, con deriva a la derecha y el primer tiro más fuerte. Medido en Práctica, coincide.
+- Corregir de lado con el ratón descuenta el retroceso lateral, como ya pasaba hacia abajo: la mira no se pasa al soltar.
+- Con controles táctiles llega a la vista el 60 % del retroceso de estas tres armas (`TOUCH_RECOIL`). Sin probar en un teléfono.
+- El golpe del arma en pantalla y la sacudida: más en el AK, menos en la MP5.
+- El retroceso es solo del cliente: no hay puerto en Rust que cambiar. Los bots no lo tienen.
+- **Pendiente:** jugarlo con ratón, el resto de las armas, la dispersión por fuego sostenido de las armas nuevas (`BLOOM_PER_SHOT`, también en Rust), los sonidos y el ajuste de los bots.
+
 ## Disparar corriendo da donde apuntas, y la zona del Valle más lenta (28 de diciembre de 2026)
 
 Traído de la rama (`8c8de040`).

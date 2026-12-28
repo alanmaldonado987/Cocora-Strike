@@ -15,6 +15,7 @@ import { GameRoom } from './gameRoom.js';
 import { MAX_CLIENT_MESSAGE_BYTES } from './validation.js';
 import { createStaticFiles } from './staticFiles.js';
 import { attachConnections, createRoomIo, DEFAULT_MAX_HUMANS } from './connections.js';
+import { createRoomHub, maxRoomsFrom, parseRoomNumber, roomNamespace } from './rooms.js';
 import { openAccountStore } from './accounts.js';
 import { initPhysicsEngine } from '../shared/physics/rapierWorld.js';
 import { NavService } from './nav/navService.js';
@@ -146,25 +147,29 @@ mountClientErrors(app, {
   ipOf: (req) => String((TRUST_PROXY ? req.ip : req.socket.remoteAddress) || '').replace(/^::ffff:/, '')
 });
 
-const room = new GameRoom(createRoomIo(io));
-// Atascos y ráfagas de los pasos de cada jugador, en logs/tirones-AAAA-MM-DD.log (server/inputStalls.js; TIRONES=0 lo apaga)
-if (process.env.TIRONES !== '0') {
-  room.inputStalls = createInputStalls({
-    tickMs: 50,
-    stepsPerTick: 3,
-    settledQueue: 9,
-    write: createStallFile({ dir: process.env.ERROR_LOG_DIR || path.join(ROOT_DIR, 'logs') })
-  });
+// Rutas de los bots por malla de navegación (Recast en otro hilo; desactivable con NAV=0). Una para todas las salas: las
+// mallas van por mapa y semilla
+const navService = process.env.NAV !== '0' ? new NavService() : null;
+const stallWriter = process.env.TIRONES !== '0' ? createStallFile({ dir: process.env.ERROR_LOG_DIR || path.join(ROOT_DIR, 'logs') }) : null;
+/** Una sala entera sobre el servidor de Socket.IO o sobre el espacio de una sala (server/rooms.js). */
+function buildGameRoom(target) {
+  const r = new GameRoom(createRoomIo(target));
+  // Atascos y ráfagas de los pasos de cada jugador, en logs/tirones-AAAA-MM-DD.log (server/inputStalls.js; TIRONES=0 lo apaga)
+  if (stallWriter) r.inputStalls = createInputStalls({ tickMs: 50, stepsPerTick: 3, settledQueue: 9, write: stallWriter });
+  if (navService) r.enableNavigation(navService);
+  r.enableMapAhead();
+  return r;
 }
+// La sala 1: la de siempre, en el espacio por defecto
+const room = buildGameRoom(io);
 // Clientes abiertos con ?perf: sus números, en esta consola (server/perfReport.js)
 attachPerfReports(io, { nameOf: (id) => room.players.get(id)?.name });
-// Rutas de los bots por malla de navegación (Recast en otro hilo; desactivable con NAV=0)
-if (process.env.NAV !== '0') room.enableNavigation(new NavService());
-room.enableMapAhead();
 
-// Semilla del mapa de la próxima partida: el cliente arma ese mapa al cargar (no tiene que esperar la sala)
-app.get('/api/next-seed', (_req, res) => {
-  res.json({ seed: room.nextSeed, mapId: room.nextMapId, timeOfDay: room.timeOfDay, cloudiness: room.cloudiness });
+// Semilla del mapa de la próxima partida: el cliente arma ese mapa al cargar (no tiene que esperar la sala).
+// ?sala=N: la de esa sala (la 1 si no existe)
+app.get('/api/next-seed', (req, res) => {
+  const r = hub.get(parseRoomNumber(req.query.sala))?.room || room;
+  res.json({ seed: r.nextSeed, mapId: r.nextMapId, timeOfDay: r.timeOfDay, cloudiness: r.cloudiness });
 });
 
 // Retraso del bucle de eventos (GC, disco, CPU que se lleva el navegador en el mismo portátil): /health?perf
@@ -177,6 +182,9 @@ app.get('/health', (req, res) => {
     status: 'ok',
     phase: room.phase,
     players: room.players.size,
+    // Personas conectadas (sin bots): con alguna dentro, `npm run dev` no reinicia el servidor (tools/dev_server.mjs)
+    humans: hub.humans(),
+    rooms: hub.list().length,
     botDifficulty: room.botDifficulty,
     lanUrls: lanList,
     publicUrl: PUBLIC_URL || null,
@@ -206,26 +214,57 @@ if (process.env.ACCOUNTS !== '0') {
     console.warn('[cuentas] no se pudo abrir la base de datos, se juega sin cuentas:', err?.message || err);
   }
 }
-const connections = attachConnections(io, room, {
+/** Las conexiones de una sala (la sala `n`, sobre el servidor o sobre su espacio de Socket.IO). */
+function attachRoom(target, r, n) {
+  const tag = n === 1 ? '[sala]' : `[sala ${n}]`;
+  return attachConnections(target, r, {
+    maxHumans,
+    accounts,
+    ipOf: clientIp,
+    networkInfo: () => ({
+      port: PORT,
+      lanUrls: getLocalIPv4Addresses().map((a) => `http://${a.address}:${PORT}`),
+      publicUrl: PUBLIC_URL || null,
+      buildId: BUILD_ID,
+      staleCode: sharedWatch.stale,
+      room: n
+    }),
+    // Registro de entradas y salidas (LOG_CONNECTIONS; el panel lo cambia en caliente)
+    onJoin: (socket, playerId, resumed) => {
+      if (logConnections) console.log(`${tag} ${resumed ? 'vuelve' : 'entra'} ${r.players.get(playerId)?.name || playerId} (${clientIp(socket)})`);
+    },
+    onLeave: (socket, playerId, reason, waiting) => {
+      if (!logConnections) return;
+      const name = r.players.get(playerId)?.name || playerId;
+      console.log(`${tag} ${waiting ? 'se cortó' : 'sale'} ${name} (${clientIp(socket)}, ${reason}${waiting ? '; se le espera' : ''})`);
+    }
+  });
+}
+const connections = attachRoom(io, room, 1);
+
+// ── Varias salas (server/rooms.js) ────────────────────────────────────────────────────────────────────────────────
+// La 1 es la de arriba. Las demás se abren cuando alguien las pide desde la ventana de salas, hasta MAX_ROOMS
+const hub = createRoomHub({
+  maxRooms: maxRoomsFrom(process.env.MAX_ROOMS),
   maxHumans,
-  accounts,
-  ipOf: clientIp,
-  networkInfo: () => ({
-    port: PORT,
-    lanUrls: getLocalIPv4Addresses().map((n) => `http://${n.address}:${PORT}`),
-    publicUrl: PUBLIC_URL || null,
-    buildId: BUILD_ID,
-    staleCode: sharedWatch.stale
-  }),
-  // Registro de entradas y salidas (LOG_CONNECTIONS; el panel lo cambia en caliente)
-  onJoin: (socket, playerId, resumed) => {
-    if (logConnections) console.log(`[sala] ${resumed ? 'vuelve' : 'entra'} ${room.players.get(playerId)?.name || playerId} (${clientIp(socket)})`);
-  },
-  onLeave: (socket, playerId, reason, waiting) => {
-    if (!logConnections) return;
-    const name = room.players.get(playerId)?.name || playerId;
-    console.log(`[sala] ${waiting ? 'se cortó' : 'sale'} ${name} (${clientIp(socket)}, ${reason}${waiting ? '; se le espera' : ''})`);
+  open: (n) => {
+    const target = io.of(roomNamespace(n));
+    const r = buildGameRoom(target);
+    console.log(`[sala ${n}] abierta`);
+    return { room: r, connections: attachRoom(target, r, n) };
   }
+});
+hub.add(1, room, connections);
+// Lista de salas para quien elige dónde entrar: fase, cuánta gente y mapa de cada una
+app.get('/api/rooms', (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ max: hub.maxRooms, rooms: hub.list() });
+});
+// Abre una sala nueva y devuelve su número (409 si ya no caben más)
+app.post('/api/rooms', (_req, res) => {
+  const id = hub.create();
+  if (!id) res.status(409).json({ error: 'max', max: hub.maxRooms });
+  else res.json({ id, max: hub.maxRooms, rooms: hub.list() });
 });
 
 // ── Estado para los paneles de administración ─────────────────────────────────────────────────────────────────

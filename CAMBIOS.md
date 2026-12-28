@@ -27,6 +27,30 @@ Pedido del usuario: que el segundo salto sea un impulso más fuerte y más alto 
 - **Cambia el juego:** con 3,3 m se llega a techos bajos, muros y ventanas altas que antes pedían trepar. **Hay que reiniciar el servidor.**
 - Pruebas: `dobleSalto` (física) e `impulsoSalto` (gesto). Pasan `saltoFases`, `swimming`, `vaultObstacles`, `cover`, `paracaidasCasas`, `soldierClips`, `gameRoom` y `dispararCorriendo`. **Sin probar en una partida.**
 
+## Varias salas en un servidor (27 de diciembre de 2026)
+
+Pedido del usuario: poder decidir si entra a otra sala, o entrar a una que esté en espera.
+
+- **Cada sala es una partida entera aparte** (`server/rooms.js`): su `GameRoom`, sus conexiones (`attachConnections`) y su espacio de Socket.IO. La sala 1 es la de siempre, en el espacio por defecto: quien entra sin elegir cae ahí y nada cambia. Las demás van en `/s2`, `/s3`… y se abren cuando alguien las pide, hasta 4 (`MAX_ROOMS`, tope 12). Una sala abierta se queda abierta: vacía y en espera, su tick dura centésimas de milisegundo.
+- **Servidor** (`server/index.js`): `GET /api/rooms` (fase, personas, bots y mapa de cada sala; sin nombres), `POST /api/rooms` (abre una y devuelve su número; 409 si ya no caben), `/api/next-seed?sala=N` y `/health` con `humans` sumado entre salas y `rooms`. La malla de navegación de los bots y el registro de tirones se comparten. `attachConnections` y `createRoomIo` aceptan el servidor o el espacio de una sala.
+- **Cliente.** La sala va en la dirección, `?sala=N` (`client/js/net/roomChoice.js`); cambiar de sala recarga la página. Botón «Salas · N» en la barra del menú y ventana de salas (`client/js/ui/roomsPanel.js`): lista ordenada (primero donde ya esperan, luego las vacías, al final las que juegan), «Entrar» y «Abrir una sala nueva». Al irse, el cliente se despide a propósito para no dejar su cuerpo esperando en la sala anterior.
+- **Entrar a una sala en partida.** Quien llega pasa a espectador, como antes; ahora se le abre sola la ventana de salas, encima de la partida, con el aviso de que puede quedarse o pasar a una en espera. Por eso la ventana vive fuera del menú (`.rooms-overlay`).
+- **Si la sala de la dirección ya no existe** (el servidor se reinició y solo trae la 1), el cliente vuelve a la sala 1.
+- **Probado.** `node --test test/salas.test.js` (dos jugadores reales en dos salas: no se ven ni reciben los mensajes del otro) y `test/eleccionSala.test.js`. En el navegador, contra un servidor en el 3190: ver la lista, pasar de la sala 1 a la 2 (la 1 queda vacía al instante), iniciar una partida en la 2 y entrar con otra pestaña (se abre la ventana con el aviso).
+- **Lo que no hace.** Las salas extra no se cierran solas ni sobreviven a un reinicio del servidor. El panel de administración y el de Electron siguen mostrando solo la sala 1. Las cuentas son las mismas en todas, pero las estadísticas del registro de consola de cada sala van por separado. No se midió el costo de dos partidas con bots a la vez en este portátil (i5 de 4 núcleos): cada partida en marcha suma su simulación al mismo proceso.
+- **Hay que reiniciar el servidor** para que traiga las salas.
+
+## El ping sube y saca de la partida: el servidor se reiniciaba solo (27 de diciembre de 2026)
+
+Reporte del usuario: el ping se eleva mucho y lo saca de la partida.
+
+- **Causa.** El servidor en el que juega corre con `npm run dev`, que era `node --watch server/index.js`: se reinicia al guardar cualquier archivo de `server/` o `shared/`. Con varios chats editando, `logs/errores-2026-12-27.log` muestra 16 versiones distintas del servidor entre las 10:36 y las 13:53: al menos 15 reinicios en poco más de tres horas. En cada uno el servidor deja de contestar (el ping del HUD sube), la conexión se corta y, como el servidor nuevo no conoce la ficha de reanudar, el jugador vuelve al menú. No hay ninguna regla que expulse por ping; el latido de Socket.IO espera 30 s y la reanudación, 60.
+- **Arreglo** (`tools/dev_server.mjs`, ahora `npm run dev`): el cambio queda pendiente mientras `/health` diga que hay alguna persona conectada (campo nuevo `humans`, sin bots) y el servidor se reinicia cuando sale la última. Enter en la terminal lo fuerza. El modo de antes queda en `npm run dev:watch`.
+- **Probado de punta a punta** en el puerto 3190: sin nadie, reinicia al cambiar un archivo; con un jugador en la sala, avisa y espera; al salir el jugador (más los 30 s de gracia de la sala), reinicia. Prueba: `node --test test/devServidor.test.js`.
+- **Para que aplique** hay que cerrar el `npm run dev` que esté abierto y lanzarlo otra vez: el que corre ahora sigue con `node --watch`.
+- **Lo que no arregla.** Con el servidor esperando, quien entre nuevo recibe el código de `shared/` del disco, más nuevo que el del servidor (el aviso `staleCode` de siempre). Y aparte del servidor, hoy hubo congelados de 4 a 21 s en el navegador del usuario (Intel UHD 620) mientras otros chats corrían navegadores de prueba con 29 bots en el mismo equipo: eso también se siente como un tirón, y no se tocó.
+- **Choque de puertos.** Las pruebas de este chat usaron el 3100, el mismo puerto del servidor del usuario; a las 13:31 su servidor no pudo arrancar por eso. Desde ahora las pruebas van del 3190 en adelante (anotado en `CLAUDE.md`).
+
 ## Viento de los árboles: el tronco quieto y las hojas moviéndose (27 de diciembre de 2026)
 
 Reporte del usuario: en el Cocora los árboles se movían enteros, con toda la estructura. El viento desplazaba cada vértice en proporción a su altura (`createWindFoliageMaterial`), así que el árbol se inclinaba como un bloque, tronco incluido: medio metro en la punta de un árbol de 16 m.

@@ -211,6 +211,7 @@
         <div id="lan-url-banner" class="lb-chip lan-banner hidden"></div>
         <button id="lb-news-chip" class="lb-chip lb-chip-btn lb-news-chip hidden" type="button" title="Ver qué cambió en el juego">Novedades</button>
         <button id="lb-account-chip" class="lb-chip lb-chip-btn hidden" type="button" title="Tu cuenta y su código de recuperación">Cuenta</button>
+        <button id="lb-rooms-chip" class="lb-chip lb-chip-btn" type="button" title="Cambiar de sala o abrir una nueva">Salas · <span id="lb-rooms-number">1</span></button>
         <button id="lb-room-chip" class="lb-chip lb-chip-btn" type="button" title="Ver la sala">Sala · <span id="lobby-count">0</span></button>
       </div>
     </header>
@@ -735,6 +736,16 @@
   <script src="/socket.io/socket.io.js"></script>
   <!-- Antes que el juego: también avisa al servidor si el juego no llega a arrancar -->
   <script type="module" src="./js/core/errorLog.js"></script>
-  <script type="module" src="./js/main.js"></script>
+    <!-- Salas (ui/roomsPanel.js): lista de salas del servidor, entrar a otra o abrir una nueva. Fuera del menú: también se
+       muestra encima de la partida a quien entra a una sala que ya está jugando (llega como espectador) -->
+  <div id="lb-drawer-rooms" class="rooms-overlay hidden" role="dialog" aria-label="Salas">
+    <div class="rooms-box">
+      <div class="rooms-head"><h2>Salas</h2><button class="lb-drawer-close rooms-close" type="button" aria-label="Cerrar">✕</button></div>
+      <p id="lb-rooms-note" class="lb-rooms-note"></p>
+      <div id="lb-rooms-list" class="lb-rooms-list"></div>
+      <div class="lb-rooms-foot"><button id="lb-rooms-create" class="btn btn-primary" type="button">Abrir una sala nueva</button></div>
+    </div>
+  </div>
+<script type="module" src="./js/main.js"></script>
 </body>
 </html>

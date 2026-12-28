@@ -84,6 +84,8 @@ import { createArmory, loadSavedWeaponSkins, saveWeaponSkins } from './ui/armory
 import { createLoadoutPicker, loadSavedLoadout, saveLoadout } from './ui/loadoutPicker.js';
 import { createMainMenu } from './ui/mainMenu.js';
 import { createNewsModal } from './ui/novedades.js';
+import { createRoomsPanel } from './ui/roomsPanel.js';
+import { roomFromSearch } from './net/roomChoice.js';
 import { createAccountPanel } from './ui/accountPanel.js';
 import { createGameMenu } from './ui/gameMenu.js';
 import { createScoreboard } from './ui/scoreboard.js';
@@ -279,7 +281,9 @@ const physicsReady = new URLSearchParams(window.location.search).get('fisica') =
     // La misma descarga que el dibujo de las edificaciones (cocoraAssets: una sola vez para los dos)
     loadAsset: (rel) => fetchCocoraModelBytes(rel)
   }).catch((err) => console.warn('[physics] Rapier no disponible, se usan los raycasts anteriores:', err));
-const nextSeedPromise = fetch('/api/next-seed')
+// (la sala de este navegador, ?sala=N: su próxima partida puede ser en otro mapa que la de la sala 1)
+const currentRoom = roomFromSearch(window.location.search);
+const nextSeedPromise = fetch(currentRoom > 1 ? `/api/next-seed?sala=${currentRoom}` : '/api/next-seed')
   .then((r) => (r.ok ? r.json() : null))
   .then((j) => ({
     seed: Number.isInteger(j?.seed) ? j.seed : DEFAULT_MAP_SEED,
@@ -3489,6 +3493,15 @@ const teamLobby = createTeamLobby({ root: document.getElementById('tm-root'), ne
 const resurgenceLobby = createTeamLobby({ root: document.getElementById('rs-root'), net, audio, getSelfId: () => net.selfId, mode: 'resurgence' });
 // Modo Carrera de armas: el mismo panel sin bandos (escenario, jugadores, tiempo límite, bots)
 const gunGameLobby = createTeamLobby({ root: document.getElementById('gg-root'), net, audio, getSelfId: () => net.selfId, mode: 'gungame' });
+// Salas del servidor: cambiar de sala o abrir una nueva; al entrar a una que ya está en partida, ofrece las demás
+const roomsPanel = createRoomsPanel({
+  audio,
+  room: currentRoom,
+  // (despedirse a propósito: si no, el servidor deja el cuerpo esperando medio minuto en la sala que se deja)
+  leave: () => net.socket.disconnect(),
+  isInMatch: () => localPlayer.active && localPlayer.state !== PLAYER_STATE.LOBBY
+});
+roomsPanel.checkOnEntry();
 const lobbyChat = createLobbyChat({ root: document.getElementById('lb-chat'), net, getSelfId: () => net.selfId });
 const teamHud = createTeamHud({ camera, getSelfId: () => net.selfId, localPlayer, net, getPlayers: () => lastSnapshotPlayers, getMap: () => world.mapData });
 // Disparo automático del móvil (opcional): ¿la mira pasa por un enemigo vivo a menos de `range` m y sin pared en medio?

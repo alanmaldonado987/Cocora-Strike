@@ -6,7 +6,8 @@
   "main": "desktop/client/main.js",
   "scripts": {
     "start": "node server/index.js",
-    "dev": "node --watch server/index.js",
+    "dev": "node tools/dev_server.mjs",
+    "dev:watch": "node --watch server/index.js",
     "cliente": "electron desktop/client/main.js",
     "servidor": "electron desktop/server/main.js",
     "dist:cliente": "electron-builder --config electron-builder.cliente.json",

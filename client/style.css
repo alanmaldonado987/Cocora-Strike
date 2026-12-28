@@ -1758,6 +1758,37 @@ select:disabled {
 }
 .lobby-v2 .lb-drawer-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .lobby-v2 .lb-drawer-head h2 { margin: 0; font-size: 20px; }
+/* Ventana de salas (ui/roomsPanel.js): fuera del menú, encima de cualquier pantalla */
+.rooms-overlay {
+  position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center;
+  background: rgba(2, 6, 23, 0.55); backdrop-filter: blur(3px); color: #e2e8f0; font-family: var(--game-font);
+}
+.rooms-overlay.hidden { display: none; }
+.rooms-overlay .rooms-box {
+  width: min(620px, 94vw); max-height: 88vh; overflow: auto; padding: 18px 20px; border-radius: 16px;
+  background: rgba(15, 23, 42, 0.96); border: 1px solid rgba(250, 204, 21, 0.3); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+.rooms-overlay .rooms-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.rooms-overlay .rooms-head h2 { margin: 0; font-size: 24px; text-transform: uppercase; letter-spacing: 0.04em; font-style: italic; }
+.rooms-overlay .btn { font-family: var(--game-font); text-transform: uppercase; letter-spacing: 0.06em; }
+.rooms-overlay .rooms-close {
+  width: 34px; height: 34px; border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(30, 41, 59, 0.8); color: #e2e8f0; cursor: pointer; font-size: 16px;
+}
+.rooms-overlay .lb-rooms-note { margin: 0 0 12px; color: #cbd5e1; font-size: 14px; line-height: 1.4; }
+.rooms-overlay .lb-rooms-list { display: flex; flex-direction: column; gap: 8px; }
+.rooms-overlay .lb-room-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 10px;
+  background: rgba(30, 41, 59, 0.75); border: 1px solid rgba(148, 163, 184, 0.25);
+}
+.rooms-overlay .lb-room-row.is-waiting { border-color: rgba(74, 222, 128, 0.45); }
+.rooms-overlay .lb-room-row.is-mine { border-color: rgba(250, 204, 21, 0.7); }
+.rooms-overlay .lb-room-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rooms-overlay .lb-room-info strong { font-size: 16px; }
+.rooms-overlay .lb-room-info span { color: #94a3b8; font-size: 13px; }
+.rooms-overlay .lb-room-go { flex: none; min-width: 120px; }
+.rooms-overlay .lb-room-go:disabled { opacity: 0.55; cursor: default; }
+.rooms-overlay .lb-rooms-foot { display: flex; justify-content: flex-end; margin-top: 14px; }
 .lobby-v2 .lb-drawer-close {
   width: 34px; height: 34px; border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.3);
   background: transparent; color: #f8fafc; font-size: 16px; cursor: pointer;

@@ -51,7 +51,7 @@ const NETWORK_DROPS = new Set(['transport close', 'transport error', 'ping timeo
 
 /**
  * Lo que la sala usa de Socket.IO (emit, to, except) limitado a quien entró en ella.
- * @param {import('socket.io').Server} io
+ * @param {import('socket.io').Server | import('socket.io').Namespace} io el servidor (sala 1) o el espacio de otra sala
  */
 export function createRoomIo(io) {
   return {
@@ -115,7 +115,7 @@ export class ResumeTokens {
 }
 
 /**
- * @param {import('socket.io').Server} io
+ * @param {import('socket.io').Server | import('socket.io').Namespace} io el servidor (sala 1) o el espacio de otra sala
  * @param {import('./gameRoom.js').GameRoom} room
  * @param {{ networkInfo?: () => any, maxHumans?: number, graceMs?: number, graceLobbyMs?: number, tokenOverlapMs?: number,
  *   accounts?: import('./accounts.js').AccountStore | null, ipOf?: (socket: import('socket.io').Socket) => string,
@@ -231,8 +231,10 @@ export function attachConnections(io, room, {
     return true;
   };
 
+  // (io puede ser el servidor o el espacio de una sala, server/rooms.js: el motor de conexiones es el del servidor)
+  const engine = () => /** @type {any} */ (io).engine || /** @type {any} */ (io).server?.engine;
   io.use((_socket, next) => {
-    if (io.engine.clientsCount > maxHumans + SPARE_CONNECTIONS) next(new Error('lleno'));
+    if ((engine()?.clientsCount ?? 0) > maxHumans + SPARE_CONNECTIONS) next(new Error('lleno'));
     else next();
   });
 

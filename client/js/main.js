@@ -101,6 +101,10 @@ import { VEHICLE_TYPES } from '/shared/vehicles.js';
 import { createTeamLobby } from './ui/teamLobby.js';
 import { createLobbyChat } from './ui/lobbyChat.js';
 import { createTeamHud } from './ui/teamHud.js';
+import { createZombieHud } from './ui/zombieHud.js';
+import { createZombieWorld, wallWeaponLabel } from './world/zombieWorld.js';
+import { ZOMBIE_CONFIG, ZOMBIE_LAYOUT, ZOMBIE_PERKS, ZOMBIE_POWERUPS, ZOMBIE_LIMBS, ZOMBIE_BOSSES, ZOMBIE_BOSS_SUFFIX, zombiePerkCost } from '/shared/zombieMode.js';
+import { applyZombiePose, ZOMBIE_SWIPE_MS } from './player/zombiePose.js';
 import { createSettingsMenu } from './ui/settingsMenu.js';
 import { onSettingsChange, renderKeyHints, keyHint, getSettings, updateSettings, mapKey, fovDegrees, FOV_FIRST_MIN, FOV_FIRST_MAX } from './core/settings.js';
 import { createConsoleCommands, runCommandLine } from './ui/consoleCommands.js';
@@ -524,12 +528,13 @@ function mapIsBuilt(seed, mapId) {
 /**
  * Arma el mapa de la partida con la pantalla de carga puesta, por pasos (la página no se congela). Ningún mapa se arma
  * al abrir el juego ni en la sala: esto corre al pulsar JUGAR o al recibir el inicio de la partida.
+ * @param {string | null} [theme] pantalla de carga propia del modo ('zombies'), o la del mapa
  * @returns {Promise<boolean>} false si otra construcción la reemplazó o falló
  */
-async function buildMatchMap(seed, mapId) {
+async function buildMatchMap(seed, mapId, theme = null) {
   if (mapIsBuilt(seed, mapId)) return true;
   const token = ++mapBuildToken;
-  await mapLoading.show(mapFullName(mapId), mapId); // la foto del mapa tiene que verse antes de ocupar el hilo
+  await mapLoading.show(mapFullName(mapId), mapId, theme); // la foto del mapa tiene que verse antes de ocupar el hilo
   if (token !== mapBuildToken) return false;
   let built = null;
   try {
@@ -1615,6 +1620,11 @@ const net = new NetworkManager(scene, {
     }
     // La sala solo anuncia el mapa y la semilla de la próxima partida: se arma al pulsar JUGAR (buildMatchMap), no aquí
     if (data.timeOfDay) world.timeOfDay = sanitizeTimeOfDay(data.timeOfDay);
+    // Tras el Modo Zombie (de noche), la sala vuelve a la hora que tenía elegida
+    if (zombieNight && data.phase === GAME_PHASE.LOBBY) {
+      zombieNight = false;
+      world.applyTimeOfDay(world.timeOfDay || 'day');
+    }
     if (data.cloudiness || data.timeOfDay) {
       world.applyCloudiness(data.cloudiness || world.cloudiness || 'auto', data.nextSeed);
     }
@@ -1637,7 +1647,7 @@ const net = new NetworkManager(scene, {
     // Sin el mapa de la partida armado (quien no es el anfitrión, o la semilla cambió): se arma ahora con la pantalla de
     // carga y la partida sigue al terminar (el avión espera ese aviso: rust/cocora-sala/src/vestibulo.rs)
     if (!mapIsBuilt(data.seed, sanitizeMapId(data.mapId))) {
-      buildMatchMap(data.seed, sanitizeMapId(data.mapId)).then((ok) => {
+      buildMatchMap(data.seed, sanitizeMapId(data.mapId), data.zombies ? 'zombies' : null).then((ok) => {
         if (ok && net.matchId === data.matchId) this.onGameStarted(data);
       });
       return;
@@ -1676,6 +1686,20 @@ const net = new NetworkManager(scene, {
     const me = data.players?.[net.selfId];
     // Modo Equipos: cada ronda empieza en tierra, en la base del bando (sin avión)
     teamMatch = data.teams || null;
+    // Modo Zombie: su marcador de ronda y puntos (ui/zombieHud.js)
+    if (data.zombies) {
+      zombieHud.start(data.zombies);
+      zombiePerks = new Set();
+      zombieUpgraded = new Set();
+      zombieLimbs.clear();
+      zombieWorld.sync(currentMap, data.zombies); // barreras y armas de pared (world/zombieWorld.js)
+      // Siempre de noche (shared/zombieMode.js); la hora de la sala vuelve al salir (onLobbyState)
+      zombieNight = true;
+      world.applyTimeOfDay(data.timeOfDay || 'night');
+    } else {
+      zombieHud.hide();
+      zombieWorld.clear();
+    }
     // Práctica y «Arsenal completo»: todas las armas a la vez (sin la regla de un arma por grupo)
     localPlayer.fullArsenal = practiceMatch || teamMatch?.config.weapons === 'all';
     releaseRevive();
@@ -1804,7 +1828,7 @@ const net = new NetworkManager(scene, {
   onJoinedMidgame(data) {
     noteReportMatch(data);
     if (!mapIsBuilt(data.seed, sanitizeMapId(data.mapId))) {
-      buildMatchMap(data.seed, sanitizeMapId(data.mapId)).then((ok) => {
+      buildMatchMap(data.seed, sanitizeMapId(data.mapId), data.zombies ? 'zombies' : null).then((ok) => {
         if (ok && net.matchId === data.matchId) this.onJoinedMidgame(data);
       });
       return;
@@ -2058,7 +2082,7 @@ const net = new NetworkManager(scene, {
       // Mira: va al inventario de accesorios y se monta sola en el arma compatible (el servidor ya la registró)
       if (data.sight) localPlayer.grantSight(data.sight);
       if (data.suppressor) localPlayer.grantSuppressor();
-      hud.showToast(`+ Recogido: ${lootItemLabel(data)}`);
+      if (!data.silent) hud.showToast(`+ Recogido: ${lootItemLabel(data)}`);
     }
   },
 
@@ -2264,6 +2288,8 @@ const net = new NetworkManager(scene, {
   },
 
   onPlayerDamaged(data) {
+    // Modo Zombie: el zombi herido se queja (no siempre: con ráfagas sería un coro)
+    if ((data.hp ?? 1) > 0 && String(data.targetId).startsWith('zombie_') && Math.random() < 0.35) zombieVoice(net.remotePlayers.get(data.targetId), 'hurt');
     if (data.attackerId === net.selfId && data.targetId !== net.selfId) {
       damageLog.addDealt(data, data.hpBefore ?? lastSnapshotPlayers?.[data.targetId]?.hp, performance.now());
       // Baja (o abatido): marca roja y su propio golpe; chaleco o escudo: marca gris azulada
@@ -2357,6 +2383,113 @@ const net = new NetworkManager(scene, {
     teamHud.resurgenceState(data);
   },
 
+  /** Modo Zombie: ronda, zombis que faltan y puntos de todos. */
+  onZombieState(data) {
+    zombieHud.state(data);
+    if (data?.limbs) for (const [id, mask] of Object.entries(data.limbs)) zombieLimbs.set(id, mask);
+    if (data && 'boss' in data) zombieHud.boss(data.boss);
+    if (data) zombieWorld.sync(currentMap, data);
+    for (const id of ['instaKill', 'doublePoints']) {
+      if (data?.effects) zombieHud.effect(id, ZOMBIE_POWERUPS[id].name, data.effects[id] || 0);
+    }
+  },
+
+  /** Modo Zombie: empieza una ronda o se acabó la anterior. */
+  onZombieRound(data) {
+    zombieHud.round(data);
+    if (!data.cleared) zombieLimbs.clear(); // ronda nueva: los zombis de la anterior ya no están
+    if (!data.cleared) audio.playSelect?.();
+  },
+
+  onZombiePoints(data) {
+    zombieHud.points(data);
+  },
+
+  /** Modo Zombie: un potenciador cae al suelo, se va o alguien lo recoge (vale para todos). */
+  onZombiePowerup(data) {
+    if (data.action === 'spawn') return zombieWorld.addPowerup(data);
+    zombieWorld.removePowerup(data.id);
+    if (data.action !== 'take') return;
+    const def = ZOMBIE_POWERUPS[data.type];
+    if (!def) return;
+    zombieHud.announce('Potenciador', def.name, 2200);
+    if (data.ms > 0) zombieHud.effect(data.type, def.name, data.ms);
+    audio.playSelect?.();
+  },
+
+  /** Modo Zombie: mis ventajas cambiaron (compré una, me levantó «Segundo Aire» o las perdí al caer). */
+  onZombiePerks(data) {
+    zombiePerks = new Set(data.perks || []);
+    zombieUpgraded = new Set(data.upgraded || []);
+    if (data.upgradedNow) hud.showToast(`${wallWeaponLabel(data.upgradedNow)} mejorada: daño ×${ZOMBIE_CONFIG.upgradeDamageMult}`);
+    zombieHud.perks([...zombiePerks].map((id) => ZOMBIE_PERKS[id]?.name || id));
+    if (Number.isFinite(data.maxHp)) localPlayer.maxHp = data.maxHp;
+    if (Number.isFinite(data.hp) && localPlayer.alive) localPlayer.hp = data.hp;
+    if (data.bought) hud.showToast(`${ZOMBIE_PERKS[data.bought].name}: ${ZOMBIE_PERKS[data.bought].desc}`);
+    if (data.revived) hud.showToast(`¡${ZOMBIE_PERKS.revive.name}! Te levantaste`);
+  },
+
+  /** Modo Zombie: alguien compró una barrera: se quita el muro y hay más pueblo por donde moverse. */
+  /** Modo Zombie: un zombi lanza su golpe (el zarpazo es el tajo del machete, sin machete). */
+  onZombieAttack(data) {
+    const entry = net.remotePlayers.get(data.zombieId);
+    entry?.avatar?.triggerFireEffect?.();
+    if (entry) entry.zombieAttackAt = performance.now();
+    zombieVoice(entry, Math.random() < 0.3 ? 'bite' : 'attack');
+  },
+
+  /** Modo Zombie: el jefe de la ronda llega, sale, pierde vida, usa lo suyo, tumba una casa o cae. */
+  onZombieBoss(data) {
+    const voice = (kind) => zombieVoice(net.remotePlayers.get(data.id), kind);
+    switch (data.action) {
+      case 'incoming':
+        zombieHud.announce('Se acerca un jefe', data.name, 3200);
+        break;
+      case 'spawn':
+        zombieHud.announce('Jefe', data.name, 2600);
+        zombieHud.boss(data);
+        voice('attack');
+        break;
+      case 'hp':
+        zombieHud.boss(data);
+        break;
+      case 'slam':
+      case 'leap':
+      case 'summon': {
+        const entry = net.remotePlayers.get(data.id);
+        if (entry) entry.zombieAttackAt = performance.now();
+        voice(data.action === 'summon' ? 'groan' : 'attack');
+        if (data.action === 'summon') hud.showToast('El jefe llama a los suyos');
+        break;
+      }
+      case 'raze':
+        zombieWorld.razeHouse(data.box);
+        break;
+      case 'dead':
+        zombieHud.boss(null);
+        zombieHud.announce('Jefe abatido', data.name, 2600);
+        break;
+      default:
+    }
+  },
+
+  /** Modo Zombie: un zombi pierde un brazo o una pierna (se le encoge el hueso en updateZombieAvatars). */
+  onZombieLimb(data) {
+    zombieLimbs.set(data.id, data.limbs);
+  },
+
+  onZombieBarrier(data) {
+    zombieWorld.openBarrier(data.id);
+    const def = ZOMBIE_LAYOUT.barriers.find((b) => b.id === data.id);
+    hud.showToast(`${data.by === net.selfId ? 'Abriste' : `${data.name} abrió`} la ${def?.name || 'barrera'}`);
+    audio.playSelect?.();
+  },
+
+  /** Modo Zombie: quien cayó vuelve al empezar la ronda (como en Resurgimiento). */
+  onZombieRespawn(data) {
+    this.onResurgenceRespawn(data);
+  },
+
   /** Modo Resurgimiento: alguien vuelve a la partida; si eres tú, de pie en tu punto con el arma inicial. */
   onResurgenceRespawn(data) {
     teamHud.respawned(data);
@@ -2435,7 +2568,9 @@ const net = new NetworkManager(scene, {
   },
 
   onPlayerEliminated(data) {
-    killfeed.add(data.killerName, data.victimName, data.reason);
+    // Modo Zombie: cada zombi abatido no se anuncia (son decenas por ronda)
+    if (!data.zombie) killfeed.add(data.killerName, data.victimName, data.reason);
+    else zombieVoice(net.remotePlayers.get(data.victimId), 'death');
     if (data.victimId === net.selfId) {
       localPlayer.alive = false;
       localPlayer.downed = 0;
@@ -2666,6 +2801,8 @@ const net = new NetworkManager(scene, {
     const iWon = data.teams && data.teams.kind !== 'gungame' ? Boolean(data.teams.winner) && myRow?.team === data.teams.winner : data.winnerId === net.selfId;
     const isNew = isNewMatchEnd(data); // al volver de un corte llega otra vez: ni se cuenta ni suena de nuevo
     if (iWon && isNew && !leftMatch) audio.playVictory();
+    zombieHud.hide();
+    zombieWorld.clear();
     teamMatch = null;
     releaseRevive();
     teamHud.hide();
@@ -2698,6 +2835,8 @@ const net = new NetworkManager(scene, {
     scoreboard.hide();
     resetDeathSummary();
     teamMatch = null;
+    zombieHud.hide();
+    zombieWorld.clear();
     releaseRevive();
     teamHud.hide();
     hud.setTeamMode(null);
@@ -2850,6 +2989,8 @@ let playAgainPending = false;
 let lastSnapshotPlayers = {};
 // Modo Equipos: resumen de la partida (null en Battle Royale y práctica)
 let teamMatch = null;
+/** El Modo Zombie puso la noche: al volver a la sala se repone la hora elegida. */
+let zombieNight = false;
 /** Datos del modo Equipos para el letrero de la zona del HUD. */
 function teamHudMode(tm) {
   return { round: tm.round, unlimited: tm.config.roundTimeSec === 0, closing: tm.config.stormCloseSec > 0, resurgence: tm.kind === 'resurgence' || tm.kind === 'gungame' };
@@ -3259,7 +3400,7 @@ function leaveMatchToLobby({ ended = false } = {}) {
   ui.stormVignette.style.opacity = '0';
   ui.lobbyScreen.classList.remove('hidden');
   // No se puede iniciar otra partida mientras esta sigue: el servidor devuelve a todos a la sala al terminar
-  for (const b of [ui.btnStartSolo, ui.btnStartMatch, ui.btnStartPractice, ui.btnStartTeams, ui.btnStartResurgence, ui.btnStartGunGame]) if (b) b.disabled = true;
+  for (const b of [ui.btnStartSolo, ui.btnStartMatch, ui.btnStartPractice, ui.btnStartTeams, ui.btnStartResurgence, ui.btnStartZombies, ui.btnStartGunGame]) if (b) b.disabled = true;
   mainMenu.syncPlayState();
   if (ui.lobbyCountdown) {
     ui.lobbyCountdown.textContent = ended
@@ -3537,6 +3678,113 @@ const resurgenceLobby = createTeamLobby({ root: document.getElementById('rs-root
 // Modo Carrera de armas: el mismo panel sin bandos (escenario, jugadores, tiempo límite, bots)
 const gunGameLobby = createTeamLobby({ root: document.getElementById('gg-root'), net, audio, getSelfId: () => net.selfId, mode: 'gungame' });
 const lobbyChat = createLobbyChat({ root: document.getElementById('lb-chat'), net, getSelfId: () => net.selfId });
+const zombieHud = createZombieHud({ getSelfId: () => net.selfId });
+const zombieWorld = createZombieWorld({ scene });
+// Modo Zombie: de pie junto a una barrera o un arma de pared sale el aviso, y E la compra (el servidor cobra y decide)
+/** @type {{ kind: 'weapon' | 'barrier' | 'box' | 'perk', id: string, def: any } | null} */
+let zombieBuyTarget = null;
+/** Ventajas que tiene el jugador (ZOMBIE_PERKS): no se compran dos veces. */
+let zombiePerks = new Set();
+/** Armas que el jugador ya mejoró en la máquina. */
+let zombieUpgraded = new Set();
+/** Lo que cuesta y lo que dice el aviso de una compra; `cost` null si no se puede (ventaja que ya se tiene). */
+function zombieBuyInfo(t) {
+  if (t.kind === 'barrier') return { cost: t.def.cost, text: `Abrir la ${t.def.name}` };
+  if (t.kind === 'upgrade') {
+    const eq = localPlayer.equipped;
+    if (!eq || eq === 'fists' || eq === 'throwable') return { cost: null, text: 'Saca un arma para mejorarla' };
+    if (zombieUpgraded.has(eq)) return { cost: null, text: 'Esta arma ya está mejorada' };
+    return { cost: ZOMBIE_CONFIG.costs.upgrade, text: `Mejorar ${wallWeaponLabel(eq)} (daño ×${ZOMBIE_CONFIG.upgradeDamageMult})` };
+  }
+  if (t.kind === 'box') return { cost: ZOMBIE_CONFIG.costs.mysteryBox, text: 'Caja de armas: un arma al azar' };
+  if (t.kind === 'grenade') {
+    if ((localPlayer.throwableCount?.() ?? 0) >= ZOMBIE_CONFIG.grenadeMax) return { cost: null, text: `Ya llevas ${ZOMBIE_CONFIG.grenadeMax} granadas` };
+    return { cost: ZOMBIE_CONFIG.costs.grenades, text: `Comprar ${ZOMBIE_CONFIG.grenadePack} granadas` };
+  }
+  if (t.kind === 'perk') {
+    const perk = ZOMBIE_PERKS[t.def.perk];
+    if (zombiePerks.has(t.def.perk)) return { cost: null, text: `Ya tienes ${perk.name}` };
+    return { cost: zombiePerkCost(t.def.perk, zombieHud.getPlayerCount()), text: `${perk.name} (${perk.desc})` };
+  }
+  const owned = localPlayer.weapons?.[t.def.weapon]?.unlocked;
+  return { cost: owned ? t.def.ammoCost : t.def.cost, text: `${owned ? 'Munición de' : 'Comprar'} ${wallWeaponLabel(t.def.weapon)}` };
+}
+/** Extremidades que le faltan a cada zombi: id → máscara de ZOMBIE_LIMBS (la manda el servidor). */
+const zombieLimbs = new Map();
+/** Hueso que se encoge por cada extremidad: de la rodilla o del codo para abajo. */
+const ZOMBIE_LIMB_BONES = Object.freeze({ armL: 'LeftForeArm', armR: 'RightForeArm', legL: 'LeftLeg', legR: 'RightLeg' });
+/**
+ * En cada fotograma, tras animar, los avatares de los zombis: sin machete en la mano (su «arma» es `fists`, que en los
+ * jugadores es el machete) y con los huesos de las extremidades perdidas encogidos.
+ */
+/** Voz de un zombi en su sitio (audio.playZombieVoice): 'groan', 'attack', 'bite', 'hurt' o 'death'. */
+function zombieVoice(entry, kind) {
+  const p = entry?.avatar?.root?.position;
+  if (!p) return;
+  audio.playZombieVoice?.(kind, Math.hypot(p.x - localPlayer.x, p.z - localPlayer.z), { x: p.x, y: p.y + 1.5, z: p.z });
+}
+
+function updateZombieAvatars() {
+  const nowMs = performance.now();
+  for (const [id, entry] of net.remotePlayers) {
+    if (!String(id).startsWith('zombie_')) continue;
+    // Gruñidos sueltos: cada zombi vivo lleva su propio reloj (3 a 9 s) para que no suenen a la vez
+    if (entry.hp > 0 && nowMs >= (entry.zombieGroanAt ?? 0)) {
+      if (entry.zombieGroanAt) zombieVoice(entry, 'groan');
+      entry.zombieGroanAt = nowMs + 3000 + Math.random() * 6000;
+    }
+    const blade = entry.avatar?.weapons?.fists;
+    if (blade) blade.visible = false;
+    const mask = zombieLimbs.get(id);
+    const root = entry.avatar?.root;
+    if (!root) continue;
+    // El jefe de la ronda (`zombie_<ronda>_jefe`) es más grande que los demás
+    if (id.endsWith(ZOMBIE_BOSS_SUFFIX)) {
+      const round = Number(id.split('_')[1]) || 1;
+      root.scale.setScalar(ZOMBIE_BOSSES[(round - 1) % ZOMBIE_BOSSES.length].scale);
+    }
+    // Andan y golpean como zombis, no con la guardia del machete (player/zombiePose.js). Sin piernas se arrastran con
+    // su clip, y el que cae, con el de la muerte
+    const legless = (mask & ZOMBIE_LIMBS.legL) && (mask & ZOMBIE_LIMBS.legR);
+    const p = root.position;
+    if (!legless && entry.alive !== false && (entry.hp ?? 1) > 0 && Math.hypot(p.x - localPlayer.x, p.z - localPlayer.z) < 90) {
+      const swipe = entry.zombieAttackAt ? (nowMs - entry.zombieAttackAt) / ZOMBIE_SWIPE_MS : -1;
+      applyZombiePose(root, { time: nowMs / 1000, seed: (entry.zombieSeed ??= Math.random() * 100), swipe });
+    }
+    if (!mask) continue;
+    // Los huesos se buscan una vez por avatar (si se rehace, el nuevo no los trae guardados)
+    let bones = root.userData.zombieLimbBones;
+    if (!bones) {
+      bones = {};
+      root.traverse((o) => {
+        if (!o.isBone) return;
+        for (const key of Object.keys(ZOMBIE_LIMB_BONES)) if (o.name === ZOMBIE_LIMB_BONES[key]) bones[key] = o;
+      });
+      root.userData.zombieLimbBones = bones;
+    }
+    for (const key of Object.keys(bones)) if (mask & ZOMBIE_LIMBS[key]) bones[key].scale.setScalar(0.001);
+  }
+}
+setInterval(() => {
+  if (!zombieHud.isActive()) return;
+  const t = localPlayer.alive && inGameView() ? zombieWorld.nearest(localPlayer.x, localPlayer.z) : null;
+  zombieBuyTarget = t;
+  if (!t) return zombieHud.prompt(null);
+  const { cost, text } = zombieBuyInfo(t);
+  if (cost === null) return zombieHud.prompt(text);
+  zombieHud.prompt(`E · ${text} · ${cost} puntos`, zombieHud.getPoints() < cost);
+}, 150);
+window.addEventListener('keydown', (e) => {
+  if (e.repeat || !zombieHud.isActive() || !zombieBuyTarget || !inGameView() || !localPlayer.alive) return;
+  if (mapKey(e.code) !== 'KeyE' || settingsMenu.isOpen() || gameMenu.isOpen()) return;
+  const { cost } = zombieBuyInfo(zombieBuyTarget);
+  if (cost === null) return;
+  if (zombieHud.getPoints() < cost) {
+    hud.showToast(`Te faltan ${cost - zombieHud.getPoints()} puntos`);
+    return;
+  }
+  net.zombieBuy(zombieBuyTarget.kind, zombieBuyTarget.id);
+});
 const teamHud = createTeamHud({ camera, getSelfId: () => net.selfId, localPlayer, net, getPlayers: () => lastSnapshotPlayers, getMap: () => world.mapData });
 // Disparo automático del móvil (opcional): ¿la mira pasa por un enemigo vivo a menos de `range` m y sin pared en medio?
 // Cuerpo aproximado por tres esferas (piernas, pecho y cabeza) sobre la posición dibujada; sin asignaciones salvo el
@@ -4234,6 +4482,7 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
   // Los vehículos antes que los jugadores remotos: los conductores agarran el volante o el manubrio de este fotograma
   vehicleView.update(dt, net.serverClock.renderTime(performance.now()));
   net.updateInterpolation(dt, world, planeState, currentMap, camera);
+  if (zombieHud.isActive()) updateZombieAvatars(); // tras animar: los clips devuelven la escala de los huesos
   remoteFootprints.update(net.remotePlayers, camera.position, currentMap);
   recordReplayFrame();
   // Repetición al morir: tapa la cámara del espectador; los jugadores de verdad no se ven (están donde están ahora;
@@ -4430,13 +4679,14 @@ net.startGame = (options = {}) => {
     return;
   }
   // Resurgimiento se juega en su escenario, no en el mapa del selector
-  const scenarioId = options?.resurgence ? lobbyNextMap.scenarioId : options?.gunGame ? lobbyNextMap.gunGameScenarioId : null;
+  // (y el Modo Zombie, siempre en el suyo, con su propia pantalla de carga)
+  const scenarioId = options?.zombies ? ZOMBIE_CONFIG.mapId : options?.resurgence ? lobbyNextMap.scenarioId : options?.gunGame ? lobbyNextMap.gunGameScenarioId : null;
   const mapId = sanitizeMapId(scenarioId ?? options?.mapId ?? lobbyNextMap.mapId);
   const seed = lobbyNextMap.seed;
   // Otro mapa que el anunciado (el selector cambió y la sala aún no contestó): lo arma el inicio de la partida
   const prebuild = mapId === (scenarioId ?? lobbyNextMap.mapId) && Number.isInteger(seed);
   startingMatch = true;
-  (prebuild ? buildMatchMap(seed, mapId) : Promise.resolve(true)).then((ok) => {
+  (prebuild ? buildMatchMap(seed, mapId, options?.zombies ? 'zombies' : null) : Promise.resolve(true)).then((ok) => {
     startingMatch = false;
     if (!ok) return;
     const before = net.matchId;

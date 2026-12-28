@@ -45,8 +45,9 @@ fn fila_partida(s: &Sala) -> Value {
                 let niveles = c.niveles.iter().map(|(id, &n)| (id.as_str(), n as f64));
                 (Some("gungame"), por_id(muertes), por_id(niveles))
             }
+            Tipo::Zombis(_) => (Some("zombies"), json!([]), json!([])),
         };
-        json!({
+        let mut fila = json!({
             "kind": kind,
             "round": bits(p.ronda()),
             "roundState": if p.peleando() { "fighting" } else { "intermission" },
@@ -54,7 +55,11 @@ fn fila_partida(s: &Sala) -> Value {
             "deaths": muertes,
             "levels": niveles,
             "respawnAt": por_id(p.reaparecen.iter().map(|(id, &t)| (id.as_str(), t))),
-        })
+        });
+        if let Tipo::Zombis(z) = &p.tipo {
+            fila["zombies"] = z.resumen();
+        }
+        fila
     });
     let t = s.tormenta;
     json!({

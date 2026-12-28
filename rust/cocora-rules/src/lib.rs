@@ -27,6 +27,9 @@ pub mod recarga;
 pub mod resurgimiento;
 pub mod revivir;
 pub mod vuelo;
+pub mod zombis;
+#[rustfmt::skip]
+pub mod zombis_datos;
 
 /// `x || otro` de JS: 0, −0 y NaN cuentan como falsos.
 pub(crate) fn o(x: f64, otro: f64) -> f64 {

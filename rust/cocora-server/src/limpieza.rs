@@ -127,7 +127,7 @@ const fn cuenta(ev: &'static str, limite: f64) -> Mensaje {
 const SIN_LIMITE: f64 = 0.0;
 
 /// Todos los de `C2S`, menos `perf_report` y `channel_offer`: de esos se encargan `informe` y `canal`.
-pub const MENSAJES: [Mensaje; 60] = [
+pub const MENSAJES: [Mensaje; 61] = [
     m("player_input", 40.0),
     m("world_resync", 2.0),
     m("map_loading", 2.0),
@@ -185,6 +185,7 @@ pub const MENSAJES: [Mensaje; 60] = [
     anfitrion("set_resurgence_config", 8.0),
     anfitrion("set_gun_game_config", 8.0),
     de_pie("team_revive", 8.0),
+    de_pie("zombie_buy", 8.0),
     m("test_field_cmd", 8.0),
     de_pie("player_interact_attraction", SIN_LIMITE),
     m("set_time_of_day", SIN_LIMITE),
@@ -375,6 +376,7 @@ fn limpiar_inicio(p: &Value) -> Value {
         "teams",
         "resurgence",
         "gunGame",
+        "zombies",
         "testField",
     ];
     let modos = modos.map(|k| (k.to_string(), json!(es_si(&p[k]))));
@@ -677,6 +679,12 @@ pub fn limpiar(ev: &str, p: &Value) -> Option<Value> {
             (!texto.is_empty()).then(|| json!({ "text": texto }))
         }
         "player_pickup" => solo_id(p, "lootId"),
+        // Modo Zombie: una barrera, un arma de pared, la caja de armas, la mejora, una ventaja o granadas
+        "zombie_buy" => {
+            let clases = ["barrier", "weapon", "box", "perk", "upgrade", "grenade"];
+            let cual = id(&p["id"])?;
+            Some(json!({ "kind": uno_de(&p["kind"], &clases)?, "id": cual }))
+        }
         "vehicle_enter" | "vehicle_flip" => solo_id(p, "vehicleId"),
         "player_interact_door" => solo_id(p, "doorId"),
         "player_break_window" => solo_id(p, "windowId"),

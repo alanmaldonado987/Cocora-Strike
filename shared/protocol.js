@@ -73,6 +73,7 @@ export const C2S = Object.freeze({
   // Modo Carrera de armas (shared/gunGameMode.js): opciones del anfitrión
   SET_GUN_GAME_CONFIG: 'set_gun_game_config',
   TEAM_REVIVE: 'team_revive',
+  ZOMBIE_BUY: 'zombie_buy',
   // Drones (rust/cocora-sala/src/drones.rs): J/K { type } despliega o entra/sale de su cámara; mando del Atlas { mx, mz, up, yaw,
   // pitch } y del Halcón { ax, az, lock, trigger }; disparo del Halcón { weapon, salvo, dx, dz } (la torreta .50 va con
   // trigger y cada bala llega en SHOT_FIRED con droneId)
@@ -202,6 +203,24 @@ export const S2C = Object.freeze({
   // Modo Resurgimiento: marcador/reloj/reapariciones pendientes y un jugador que vuelve a la partida
   RESURGENCE_STATE: 'resurgence_state',
   RESURGENCE_RESPAWN: 'resurgence_respawn',
+  // Modo Zombie (server/room/zombies.js): resumen de la ronda, cambio de ronda, puntos propios, un jugador que vuelve
+  // y el golpe de un zombi
+  ZOMBIE_STATE: 'zombie_state',
+  ZOMBIE_ROUND: 'zombie_round',
+  ZOMBIE_POINTS: 'zombie_points',
+  ZOMBIE_RESPAWN: 'zombie_respawn',
+  ZOMBIE_ATTACK: 'zombie_attack',
+  ZOMBIE_BARRIER: 'zombie_barrier',
+  /** Un zombi pierde una extremidad: { id, limbs } (máscara de ZOMBIE_LIMBS, shared/zombieMode.js). */
+  ZOMBIE_LIMB: 'zombie_limb',
+  /**
+   * El jefe de la ronda (rust/cocora-sala/src/zombis.rs), según `action`: 'incoming' { name, inMs }, 'spawn' { id, name,
+   * ability, scale, hp, maxHp, x, y, z }, 'hp' { id, hp, maxHp }, 'slam' | 'leap' | 'summon' { id, x, y, z },
+   * 'raze' { box: [minX, maxX, minZ, maxZ] } (tumbó una casa) y 'dead' { id, name }.
+   */
+  ZOMBIE_BOSS: 'zombie_boss',
+  ZOMBIE_PERKS: 'zombie_perks',
+  ZOMBIE_POWERUP: 'zombie_powerup',
   // Modo Carrera de armas: orden, niveles, muertes y reloj; alguien subió de nivel { playerId, level, weapon, total, loadout? }
   // (la reaparición es la de Resurgimiento)
   GUN_GAME_STATE: 'gun_game_state',

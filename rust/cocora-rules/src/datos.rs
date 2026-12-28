@@ -397,7 +397,7 @@ pub const CARRERA_DE_FABRICA: ConfigCarrera = ConfigCarrera { players: 8.0, dura
 /// `TRANSPORT_AIRCRAFT_TYPES`
 pub const AVIONES: [&str; 3] = ["auto", "ac130", "ch47"];
 /// `CHARACTER_OPTIONS`: sus ids
-pub const PERSONAJES: [&str; 21] = ["auto", "base", "selva", "oficial", "montana", "paisa", "guerrillero", "Abelardo", "Petro", "Uribe", "garra", "bollo", "neblina", "cunado", "maga", "drifter", "pibe", "scout", "ejecutiva", "novia", "operadora"];
+pub const PERSONAJES: [&str; 24] = ["auto", "base", "selva", "oficial", "montana", "paisa", "guerrillero", "Abelardo", "Petro", "Uribe", "garra", "bollo", "neblina", "cunado", "maga", "drifter", "pibe", "scout", "ejecutiva", "novia", "operadora", "juan", "andres", "eduard"];
 /// Los personajes que se reparten entre los bots (`randomCharacter`)
 pub const PERSONAJES_DE_BOTS: [&str; 6] = ["base", "selva", "oficial", "montana", "paisa", "guerrillero"];
 /// `PARACHUTE_OPTIONS`: sus ids, con `auto` primero

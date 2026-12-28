@@ -195,6 +195,21 @@ impl MundoRayos {
         }
     }
 
+    /// Un colisionador que se registró en el mapa después de armar el mundo (el muro de una barrera del Modo Zombie).
+    /// Después de agregarlos todos, `refrescar`.
+    pub fn agregar(&mut self, idx: &IndiceColisiones, id: usize) {
+        if self.asas.len() <= id {
+            self.asas.resize(id + 1, None);
+        }
+        if self.asas[id].is_some() {
+            return;
+        }
+        if let Some(forma) = construir(idx.colisionador(id)) {
+            let forma = forma.user_data(id as u128).build();
+            self.asas[id] = Some(self.mundo.insert_collider(forma, None));
+        }
+    }
+
     /// `physics.refresh()`: pone al día la estructura de las consultas.
     pub fn refrescar(&mut self) {
         self.mundo.step();

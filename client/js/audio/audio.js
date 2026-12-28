@@ -101,7 +101,7 @@ const SFX_CATEGORY_METHODS = {
   explosions: ['playExplosion', 'playSmokeGrenade', 'playMolotov', 'playGrenadeBounce'],
   player: ['playFootstep', 'playJump', 'playVault', 'playSlide', 'playFallImpact', 'playDamage', 'playStunRing', 'playHeartbeat', 'playEarRing',
     'playParachuteOpen', 'playParachuteClose', 'playBandagingStart', 'playHealAt', 'playSwimStroke', 'playDrowning', 'playSplash'],
-  world: ['playDoorToggle', 'playDoorBreak', 'playGlassBreak', 'playGiftOpen', 'playAnimalAlert', 'playVehicleCrash', 'playSkid', 'playPedal',
+  world: ['playDoorToggle', 'playDoorBreak', 'playGlassBreak', 'playGiftOpen', 'playAnimalAlert', 'playZombieVoice', 'playVehicleCrash', 'playSkid', 'playPedal',
     'playInteractSound', 'playInteractCues'],
   ui: ['playHitmarker', 'playKillConfirm', 'playArmorBreak', 'playPickup', 'playVictory']
 };
@@ -1546,6 +1546,17 @@ export class SoundEngine {
     const opts = { distance, sourcePos };
     this.playFilteredNoise(0.62, 1350, 320, 0.36 * atten, opts);
     this._playPunchOsc('triangle', 140, 52, 0.35, 0.18 * atten, opts);
+  }
+
+  /**
+   * Voz de un zombi (Modo Zombie): 'groan' (gruñido suelto), 'attack', 'bite', 'hurt' o 'death'. Muestras `zombie_*`
+   * (tools/build_zombie_sounds.mjs); el tono varía para que cada zombi suene distinto.
+   */
+  playZombieVoice(kind = 'groan', distance = 0, sourcePos = null) {
+    const maxHear = kind === 'groan' ? 45 : 60;
+    if (!this.ctx || this.muted || distance > maxHear) return false;
+    const volume = kind === 'groan' ? 0.55 : kind === 'hurt' ? 0.6 : 0.9;
+    return this.playSample(`zombie_${kind}`, { volume, pitch: 0.9 + Math.random() * 0.25, distance, maxHear, sourcePos, jitter: 0.08 });
   }
 
   playAnimalAlert(species = 'bear', distance = 0, sourcePos = null) {

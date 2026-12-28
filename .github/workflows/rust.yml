@@ -120,6 +120,8 @@ jobs:
       # Y las armas, los explosivos, el botín y los modos horneados en cocora-rules. Sus vectores se comprueban más abajo:
       # los rayos de Node piden Rapier, que llega con npm ci
       - run: node ../tools/rust/hornearReglas.mjs --comprobar
+      # Los ajustes del Modo Zombie (shared/zombieMode.js)
+      - run: node ../tools/rust/hornearZombis.mjs --comprobar
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked

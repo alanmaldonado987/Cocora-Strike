@@ -1,13 +1,8 @@
-// Bebidas (shared/drinks.js, server/room/drinks.js): se lleva una de cada una, se toma al instante la elegida y su efecto dura unos segundos.
+// Bebidas en el cliente (shared/drinks.js); el servidor las prueba rust/cocora-sala/src/bebidas.rs.
 // Agua de panela: la zona no quita vida. Chicha: menos daño. Lulada: cura poco a poco.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DRINKS, DRINK_IDS, DRINK_LOOT_TYPE, activeDrink, drinkDamage, drinkOf, pickDrink } from '../shared/drinks.js';
-import { LOOT_TYPES } from '../shared/mapData.js';
-import { S2C, C2S } from '../shared/protocol.js';
-import { PLAYER_PRIVATE_FIELDS } from '../shared/snapshotCodec.js';
-
-const used = (sent) => sent.filter((m) => m.ev === S2C.DRINK_USED).map((m) => m.data);
+import { DRINKS, drinkDamage } from '../shared/drinks.js';
 
 test('drinkDamage: la zona no quita con agua de panela, la chicha rebaja lo demás y nunca deja en cero', () => {
   const { aguapanela, chicha, lulada } = DRINKS;

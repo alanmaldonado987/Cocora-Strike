@@ -22,6 +22,13 @@ Traído de la rama `feat/texturas-casas-ventanas-puertas-paracaidas`.
 - Navegador: barra, mochila en rueda (`ui/backpackPanel.js`) y brillo de quien la toma.
 - Se rehicieron las partidas congeladas que cambiaron por el botín.
 
+## Modo Zombie: el servidor ya no se cae con más de 48 zombis (28 de diciembre de 2026)
+
+La multitud de Detour de los bots (`rust/cocora-bots/src/multitud.rs`) tiene sitio para 48 (`MAX_AGENTES`), y el Modo Zombie llega a 72 vivos con varios jugadores (`maxAliveCap`). Al pedir sitio para el 49, `guiar` abortaba con «más bots que agentes» y la sala perdía ese tick entero; en la sesión de la LAN de hoy se repitió muchas veces. Ahora el que no cabe sigue con su ruta de siempre (`guiar` devuelve `None`, como fuera de la malla) y vuelve a pedir sitio el tick siguiente.
+
+- Prueba: `rust/cocora-bots/tests/multitud_llena.rs` (60 bots en el Pueblo atómico). Las de paridad de la navegación y las 85 partidas congeladas siguen iguales.
+- **Pendiente:** los zombis que no caben no esquivan a los demás con la multitud; si se nota que se amontonan, se puede subir `MAX_AGENTES` (cambia la malla de proximidad de Detour: revisar `nav.txt`).
+
 ## Pueblo de Salento, casas más amplias y parcelas de café, en el servidor de Rust (28 de diciembre de 2026)
 
 Traído de la rama `feat/texturas-casas-ventanas-puertas-paracaidas`.

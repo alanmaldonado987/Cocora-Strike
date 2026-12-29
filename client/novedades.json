@@ -1,11 +1,19 @@
 [
   {
-    "id": 17,
+    "id": 18,
     "fecha": "2026-12-29",
     "titulo": "Bebidas y mochila en rueda",
     "cambios": [
       "Hay bebidas en el mapa: agua de panela (la zona no te quita vida), chicha (recibes menos daño) y lulada (te cura poco a poco). Se toman con L y con 6 cambias de una a otra.",
       "La mochila es ahora una rueda para elegir armas, bebidas, curas y arrojadizas."
+    ]
+  },
+  {
+    "id": 17,
+    "fecha": "2026-12-29",
+    "titulo": "Arreglo del Modo Zombie",
+    "cambios": [
+      "Con muchos zombis a la vez (varios jugadores en rondas altas) la partida ya no se traba ni da saltos."
     ]
   },
   {

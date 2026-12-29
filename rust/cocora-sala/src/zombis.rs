@@ -28,9 +28,9 @@ use cocora_rules::grupos::{arma_del_grupo, Inventario, Mapa};
 use cocora_rules::rayos::V3;
 use cocora_rules::zombis::{
     brazos_perdidos, costo_de_ventaja, escala_por_jugadores, extremidad_golpeada,
-    intervalo_de_aparicion, jefe_de_la_ronda, piernas_perdidas, puntos_por_baja,
-    rapidez_de_la_ronda, se_llega, sitios_de_aparicion, talla_de_la_manada, vida_de_la_ronda,
-    zombis_de_la_ronda, Escala,
+    golpe_de_la_ronda, intervalo_de_aparicion, jefe_de_la_ronda, piernas_perdidas, puntos_por_baja,
+    rapidez_de_la_ronda, se_llega, sitios_de_aparicion, talla_de_la_manada, trepan_en_la_ronda,
+    vida_de_la_ronda, zombis_de_la_oleada, zombis_de_la_ronda, Escala,
 };
 use cocora_rules::zombis_datos as cfg;
 use cocora_sim::config_datos::move_mode;
@@ -77,9 +77,26 @@ pub struct Zombi {
     herido_en: f64,
     embiste_hasta: f64,
     embiste_yaw: f64,
+    /// El jefe: cuándo vuelve a arrojar algo y hasta cuándo se queda quieto arrojándolo (`zombis_lanzar.rs`).
+    pub(crate) lanza_en: f64,
+    pub(crate) lanza_hasta: f64,
+    /// Trepan los zombis de su ronda (`climbFromRound`), y si va trepando ahora.
+    trepa: bool,
+    trepando: bool,
 }
 
 impl Zombi {
+    /// Su rapidez (m/s) y su golpe.
+    #[cfg(test)]
+    pub(crate) fn rapidez(&self) -> f64 {
+        self.rapidez
+    }
+
+    #[cfg(test)]
+    pub(crate) fn golpe(&self) -> f64 {
+        self.golpe
+    }
+
     /// ¿Es el jefe de la ronda?
     pub fn es_jefe(&self) -> bool {
         !self.habilidad.is_empty()
@@ -153,6 +170,13 @@ pub struct Zombis {
     personas: f64,
     /// Las casas que tumbó un jefe: la huella `[minX, maxX, minZ, maxZ]` de cada una.
     pub casas_caidas: Vec<[f64; 4]>,
+    /// La oleada de la ronda (1..`wavesPerRound`) y si alguien pagó el cartel de revivir: los caídos vuelven al empezar
+    /// la siguiente oleada.
+    pub oleada: f64,
+    pub revivir: bool,
+    /// Lo que arrojaron los jefes y sigue en la mano o en el aire (`zombis_lanzar.rs`).
+    pub(crate) lanzados: Vec<crate::zombis_lanzar::Lanzado>,
+    pub(crate) serie_lanzados: u32,
 }
 
 impl Zombis {
@@ -161,7 +185,7 @@ impl Zombis {
         self.siguiente_en += ms;
     }
 
-    fn pedir(&mut self) -> f64 {
+    pub(crate) fn pedir(&mut self) -> f64 {
         self.azar.next_f64()
     }
 
@@ -198,6 +222,9 @@ impl Zombis {
             "points": puntos,
             "boss": self.jefe,
             "razed": self.casas_caidas.len(),
+            "thrown": self.lanzados.len(),
+            "wave": self.oleada,
+            "revive": self.revivir,
         })
     }
 }
@@ -240,7 +267,7 @@ fn municion_propia(a: &Arma) -> f64 {
 
 impl Sala {
     /// El modo, si la partida en curso es de zombis y no ha terminado.
-    fn zm(&mut self) -> Option<&mut Zombis> {
+    pub(crate) fn zm(&mut self) -> Option<&mut Zombis> {
         let p = self.partida.as_mut().filter(|p| !p.acabada)?;
         p.zombis_mut()
     }
@@ -303,6 +330,10 @@ impl Sala {
             llamado: None,
             personas: 1.0,
             casas_caidas: Vec::new(),
+            lanzados: Vec::new(),
+            serie_lanzados: 0,
+            oleada: 0.0,
+            revivir: false,
         };
         let config = ConfigEquipos {
             plane_drop: false,
@@ -402,39 +433,62 @@ impl Sala {
 
     // ---------------------------------------------------------------- Rondas
 
-    /// `startZombieRound(round, now)`: cuántos zombis trae y a quién hay que devolver a la partida.
-    pub(crate) fn empezar_ronda_de_zombis(&mut self, ronda: f64) {
-        let ahora = self.ahora;
-        let personas: Vec<usize> = (0..self.jugadores.len())
+    /// Las personas que juegan (ni bots ni quien solo mira o ya se fue), por su lugar.
+    fn personas_que_juegan(&self) -> Vec<usize> {
+        (0..self.jugadores.len())
             .filter(|&i| {
                 let p = &self.jugadores[i];
                 !p.es_bot && !p.mirando && !p.se_fue
             })
-            .collect();
-        let cuantas = personas.len() as f64;
+            .collect()
+    }
+
+    /// `startZombieRound(round, now)`: cuántos zombis trae; llegan en `wavesPerRound` oleadas.
+    pub(crate) fn empezar_ronda_de_zombis(&mut self, ronda: f64) {
+        let cuantas = self.personas_que_juegan().len() as f64;
         let Some(z) = self.zm() else {
             return;
         };
         z.ronda = ronda;
-        z.peleando = true;
         // Más personas: más zombis, con más vida, más rápidos y más seguidos
         z.escala = escala_por_jugadores(cuantas);
         z.total = zombis_de_la_ronda(ronda, cuantas);
-        z.por_salir = z.total;
-        z.aparece_en = ahora;
         z.potenciadores_en_ronda = 0.0;
         z.jefe_en = None;
         z.jefe = None;
         z.llamado = None;
         z.personas = js::max(1.0, cuantas);
-        let total = z.total;
-        // Quien cayó en la ronda anterior vuelve con el equipo inicial (conserva sus puntos)
-        for i in personas {
-            if !self.jugadores[i].vivo {
-                self.volver_a_los_zombis(i);
+        self.empezar_oleada(1.0);
+    }
+
+    /// Una oleada de la ronda: su parte de los zombis y, si alguien pagó el cartel, la vuelta de los caídos.
+    pub(crate) fn empezar_oleada(&mut self, oleada: f64) {
+        let ahora = self.ahora;
+        let personas = self.personas_que_juegan();
+        let Some(z) = self.zm() else {
+            return;
+        };
+        z.oleada = oleada;
+        z.peleando = true;
+        z.por_salir = zombis_de_la_oleada(z.total, oleada, cfg::WAVES_PER_ROUND);
+        z.aparece_en = ahora;
+        let (ronda, total, cuantos) = (z.ronda, z.total, z.por_salir);
+        // Quien cayó solo vuelve si alguien pagó el cartel de revivir, con el equipo inicial (conserva sus puntos)
+        if std::mem::take(&mut z.revivir) {
+            for i in personas {
+                if !self.jugadores[i].vivo {
+                    self.volver_a_los_zombis(i);
+                }
             }
         }
-        self.emitir("zombie_round", json!({ "round": ronda, "total": total }));
+        let datos = json!({
+            "round": ronda,
+            "total": total,
+            "wave": oleada,
+            "waves": cfg::WAVES_PER_ROUND,
+            "waveTotal": cuantos,
+        });
+        self.emitir("zombie_round", datos);
         self.avisar_zombis();
     }
 
@@ -460,14 +514,20 @@ impl Sala {
                 m.quitar(&id);
             }
         }
+        self.avanzar_lanzados();
 
         let Some(z) = self.zm() else {
             return;
         };
         if !z.peleando {
+            // Tras la pausa: la siguiente oleada o, si fue la última (y su jefe), la ronda siguiente
             if ahora >= z.siguiente_en {
-                let ronda = z.ronda + 1.0;
-                self.empezar_ronda_de_zombis(ronda);
+                let (ronda, oleada) = (z.ronda, z.oleada);
+                if ronda > 0.0 && oleada < cfg::WAVES_PER_ROUND {
+                    self.empezar_oleada(oleada + 1.0);
+                } else {
+                    self.empezar_ronda_de_zombis(ronda + 1.0);
+                }
             }
         } else {
             let escala = z.escala;
@@ -493,7 +553,20 @@ impl Sala {
                 return;
             };
             let limpio = z.por_salir <= 0.0 && vivos == 0.0;
-            if limpio && z.jefe.is_none() {
+            if limpio && z.oleada < cfg::WAVES_PER_ROUND {
+                // Cayó la oleada: pausa para comprar antes de la siguiente
+                z.peleando = false;
+                z.siguiente_en = ahora + cfg::WAVE_BREAK_MS;
+                let datos = json!({
+                    "round": z.ronda,
+                    "wave": z.oleada,
+                    "waves": cfg::WAVES_PER_ROUND,
+                    "waveCleared": true,
+                    "nextInMs": cfg::WAVE_BREAK_MS,
+                });
+                self.emitir("zombie_round", datos);
+                self.avisar_zombis();
+            } else if limpio && z.jefe.is_none() {
                 // Cayó el último zombi: viene el jefe de la ronda
                 match z.jefe_en {
                     None => {
@@ -514,6 +587,8 @@ impl Sala {
                 z.siguiente_en = ahora + cfg::ROUND_BREAK_MS;
                 let datos = json!({
                     "round": z.ronda,
+                    "wave": z.oleada,
+                    "waves": cfg::WAVES_PER_ROUND,
                     "cleared": true,
                     "nextInMs": cfg::ROUND_BREAK_MS,
                 });
@@ -571,6 +646,13 @@ impl Sala {
         }
     }
 
+    /// ¿Está `x` en una franja a la que ya se llega (sin barrera cerrada de por medio)?
+    fn en_lo_abierto(&mut self, x: f64) -> bool {
+        // Medio cuerpo de margen: pegado a la barrera, el zombi la tocaría desde el otro lado
+        let lado = if x >= 0.0 { x + 0.5 } else { x - 0.5 };
+        self.zm().is_some_and(|z| se_llega(lado, |b| z.abierta(b)))
+    }
+
     /// ¿Cabe un zombi de pie en ese punto? Nada que choque a la altura de su cuerpo.
     fn sitio_libre(&mut self, x: f64, z: f64) -> bool {
         const R: f64 = RADIO_AL_NACER;
@@ -612,17 +694,19 @@ impl Sala {
         let (Some([min_x, max_x, min_z, max_z]), false) = (limites, personas.is_empty()) else {
             return self.sitio_para_zombi();
         };
-        // Solo en las franjas a las que ya se llega (barreras compradas)
+        // Solo en las franjas a las que ya se llega (barreras compradas), y tan lejos de una barrera cerrada que la manada
+        // entera, que se reparte alrededor, nazca de este lado
         let z = self.zm()?;
         let (mut desde, mut hasta) = (min_x + 2.0, max_x - 2.0);
+        let margen = cfg::PACK_RADIUS + 1.5;
         for (id, x, _) in cfg::BARRIERS {
             if z.abierta(id) {
                 continue;
             }
             if x > 0.0 {
-                hasta = js::min(hasta, x - 1.5);
+                hasta = js::min(hasta, x - margen);
             } else {
-                desde = js::max(desde, x + 1.5);
+                desde = js::max(desde, x + margen);
             }
         }
         for _ in 0..INTENTOS_DE_SITIO {
@@ -646,7 +730,7 @@ impl Sala {
 
     /// Una manada: hasta `cupo` zombis juntos, alrededor de un sitio al azar o de `junto_a` (la que llama un jefe).
     /// Devuelve cuántos salieron.
-    fn aparecer_manada(&mut self, cupo: f64, junto_a: Option<[f64; 2]>) -> f64 {
+    pub(crate) fn aparecer_manada(&mut self, cupo: f64, junto_a: Option<[f64; 2]>) -> f64 {
         let Some([cx, cz]) = junto_a.or_else(|| self.sitio_para_manada()) else {
             return 0.0;
         };
@@ -668,7 +752,7 @@ impl Sala {
                     0.9 + z.pedir() * (cfg::PACK_RADIUS - 0.9),
                 );
                 let [x, z] = [cx + js::cos(a) * r, cz + js::sin(a) * r];
-                if self.sitio_libre(x, z) {
+                if self.en_lo_abierto(x) && self.sitio_libre(x, z) {
                     sitio = [x, z];
                     break;
                 }
@@ -742,12 +826,19 @@ impl Sala {
         p.bot_de_equipo = true; // se va con la partida
         p.zombi = Some(Box::new(Zombi {
             rapidez: rapidez_de_la_ronda(ronda + escala.pace_rounds, suerte) * escala.speed,
-            golpe: cfg::HIT_DAMAGE * escala.hit_damage,
+            golpe: golpe_de_la_ronda(ronda) * escala.hit_damage,
+            trepa: trepan_en_la_ronda(ronda),
             ..Zombi::default()
         }));
         let i = self.jugadores.insert_full(id, p).0;
+        // Sin pasar a una franja cerrada por correrlo
+        let corrido = x + js::cos(a) * 0.8;
         let sitio = Salida {
-            x: x + js::cos(a) * 0.8,
+            x: if self.en_lo_abierto(corrido) {
+                corrido
+            } else {
+                x
+            },
             z: z + js::sin(a) * 0.8,
             yaw: 0.0,
         };
@@ -785,6 +876,9 @@ impl Sala {
             talla: jefe.talla,
             // No la usa nada más salir
             habilidad_en: ahora + cfg::BOSS_LEAP_EVERY_MS,
+            // Ni arroja nada más salir
+            lanza_en: ahora + cfg::BOSS_THROW_EVERY_MS,
+            trepa: true,
             ..Zombi::default()
         }));
         let i = self.jugadores.insert_full(id.clone(), p).0;
@@ -1037,6 +1131,9 @@ impl Sala {
         let (paso_suyo, golpe_suyo, pega_en) = (zombi.rapidez, zombi.golpe, zombi.pega_en);
         let (jefe, embiste) = (zombi.es_jefe(), ahora < zombi.embiste_hasta);
         let embiste_yaw = zombi.embiste_yaw;
+        let (trepa, trepaba) = (zombi.trepa && piernas < 2, zombi.trepando);
+        let mut lanza = ahora < zombi.lanza_hasta;
+        let mut trepando = false;
         let alcance = if jefe {
             cfg::BOSS_HIT_RANGE
         } else {
@@ -1052,10 +1149,25 @@ impl Sala {
             let alcanza = d <= alcance && js::abs(t[1] - y) < alto;
             yaw = js::atan2(t[0] - x, t[2] - z);
             if jefe {
-                // Tumba la casa que toca y usa lo suyo
+                // Tumba la casa que toca, usa lo suyo y, si su presa no está ni encima ni lejísimos, le arroja algo
                 self.tumbar_casas([x, y, z], cfg::BOSS_BREAK_RADIUS);
-                self.habilidad_del_jefe(i, d, yaw);
+                if !lanza {
+                    self.habilidad_del_jefe(i, d, yaw);
+                }
+                let embiste =
+                    { self.jugadores[i].zombi.as_deref() }.is_some_and(|z| ahora < z.embiste_hasta);
+                if !lanza && !embiste && !alcanza {
+                    lanza = self.lanzar_del_jefe(i, k, d);
+                }
             }
+            // Trepa por lo que tenga delante (un árbol, una pared) si su presa está en alto y cerca, hasta pasar su altura
+            let sobre = t[1] - y;
+            trepando = trepa
+                && if trepaba {
+                    sobre > -0.3 && d < cfg::CLIMB_REACH + 1.0
+                } else {
+                    sobre > cfg::CLIMB_MIN_HEIGHT && d < cfg::CLIMB_REACH
+                };
             if alcanza {
                 // Rodeada por la manada, a una persona no le pegan todos a la vez
                 let presa = &self.jugadores[k].id;
@@ -1067,6 +1179,8 @@ impl Sala {
                 if ahora >= pega_en && !respiro {
                     self.golpe_de_zombi(i, k, golpe_suyo, brazos);
                 }
+            } else if lanza || trepando {
+                // Quieto, de cara a su presa, mientras levanta lo que arroja; o trepando (más abajo)
             } else if embiste {
                 // La embestida: en línea recta hacia donde estaba su presa al saltar
                 yaw = embiste_yaw;
@@ -1092,7 +1206,16 @@ impl Sala {
         if !self.jugadores[i].vivo {
             return;
         }
+        if trepando && !lanza {
+            // Contra el tronco o la pared, hacia su presa: sube a ritmo fijo (pegando si ya la alcanza) y, al pasar su
+            // altura, se le echa encima
+            rapidez = js::min(paso_suyo, cfg::JOG_SPEED);
+            self.jugadores[i].brincar(cfg::CLIMB_SPEED);
+        }
         self.jugadores[i].cuerpo.yaw = yaw;
+        if let Some(z) = self.jugadores[i].zombi.as_deref_mut() {
+            z.trepando = trepando;
+        }
 
         let paso = Paso {
             yaw,
@@ -1112,6 +1235,7 @@ impl Sala {
         c.move_mode = match (se_arrastra, camino) {
             (true, true) => move_mode::PRONE_CRAWL,
             (true, false) => move_mode::PRONE_IDLE,
+            _ if trepando => move_mode::VAULT_CLIMB,
             _ if !c.on_ground => move_mode::FALL,
             (_, true) if rapidez > 5.0 => move_mode::SPRINT,
             (_, true) => move_mode::WALK,
@@ -1763,6 +1887,27 @@ impl Sala {
                 self.avisar_ventajas(i, json!({ "upgradedNow": a.id }));
                 true
             }
+            "revive" => {
+                // Todos los aliados caídos vuelven al empezar la siguiente oleada (o la ronda siguiente si era la última)
+                let caidos = { self.jugadores.values() }
+                    .any(|q| q.zombi.is_none() && !q.es_bot && !q.vivo && !q.mirando && !q.se_fue);
+                let pagado = self.zm().is_some_and(|z| z.revivir);
+                if !junto_a(cfg::REVIVE_STATION)
+                    || !caidos
+                    || pagado
+                    || !self.gastar_puntos(id, cfg::COSTS_REVIVE)
+                {
+                    return false;
+                }
+                if let Some(z) = self.zm() {
+                    z.revivir = true;
+                }
+                let p = &self.jugadores[i];
+                let datos = json!({ "by": p.id, "name": p.nombre });
+                self.emitir("zombie_revive", datos);
+                self.avisar_zombis();
+                true
+            }
             "perk" => {
                 let puesto = cfg::PERK_STATIONS.iter().find(|s| s.0 == cual);
                 let Some(&(_, ventaja, sitio)) = puesto else {
@@ -1909,6 +2054,9 @@ impl Sala {
             .map(|(id, pu)| json!({ "id": id, "type": pu.tipo, "x": pu.x, "y": pu.y, "z": pu.z }));
         Some(json!({
             "round": z.ronda,
+            "wave": z.oleada,
+            "waves": cfg::WAVES_PER_ROUND,
+            "revive": z.revivir,
             "state": if z.peleando { "fighting" } else { "break" },
             "nextInMs": falta,
             "remaining": z.por_salir + vivos,

@@ -70,6 +70,7 @@ function generar() {
     `pub const MYSTERY_BOX: [f64; 2] = ${xz(l.mysteryBox)};`,
     `pub const UPGRADE_STATION: [f64; 2] = ${xz(l.upgradeStation)};`,
     `pub const GRENADE_STATION: [f64; 2] = ${xz(l.grenadeStation)};`,
+    `pub const REVIVE_STATION: [f64; 2] = ${xz(l.reviveStation)};`,
     '/// `layout.perkStations`: id, ventaja y [x, z]',
     `pub const PERK_STATIONS: [(&str, &str, [f64; 2]); ${l.perkStations.length}] = [${l.perkStations.map((s) => `(${t(s.id)}, ${t(s.perk)}, ${xz(s)})`).join(', ')}];`,
     `pub const START_SPOTS: [[f64; 2]; ${l.startSpots.length}] = [${l.startSpots.map(xz).join(', ')}];`,

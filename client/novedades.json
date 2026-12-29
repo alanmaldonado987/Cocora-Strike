@@ -1,5 +1,20 @@
 [
   {
+    "id": 18,
+    "fecha": "2026-12-29",
+    "titulo": "Modo Zombie: oleadas, jefes y revivir",
+    "cambios": [
+      "Cada ronda llega en tres oleadas, con una pausa entre ellas para comprar armas y munición, y un descanso más largo después del jefe.",
+      "Las primeras rondas son más fáciles: los zombis caminan y pegan flojo. Con cada ronda salen más, aguantan más, corren más y pegan más fuerte.",
+      "Desde la ronda 4 los zombis trepan: subirse a un árbol o a un techo ya no te salva.",
+      "Los jefes se paran y te arrojan piedras, terrones o pedazos de las casas que tumbaron. Si te dan, duele; si caen cerca, también.",
+      "Quien cae ya no vuelve solo: un compañero tiene que pagar el cartel de revivir y vuelve al empezar la siguiente oleada.",
+      "Los zombis ya no aparecen detrás de las barreras que no se han comprado.",
+      "Los avisos grandes de ronda y oleada salen en una sola línea, centrados en la pantalla.",
+      "Los potenciadores ya no son rombos: la munición es una caja con balas, el tiro mortal una calavera, los puntos dobles dos monedas con «×2» y la dinamita tres tacos con la mecha encendida."
+    ]
+  },
+  {
     "id": 17,
     "fecha": "2026-12-29",
     "titulo": "Arreglo del Modo Zombie",

@@ -60,6 +60,7 @@ pub mod tormenta;
 pub mod vehiculos;
 pub mod vestibulo;
 pub mod zombis;
+mod zombis_lanzar;
 
 pub use aviso::{Aviso, Para};
 pub use sala::{NoEntra, Sala};

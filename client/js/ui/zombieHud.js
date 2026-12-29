@@ -1,7 +1,7 @@
 // client/js/ui/zombieHud.js
-// HUD del Modo Zombie (server/room/zombies.js): la ronda en números romanos abajo a la izquierda, los puntos propios
-// con las ganancias que suben y se apagan (+10, +60, +100), los zombis que faltan, el aviso de cambio de ronda y el de
-// compra (barreras y armas de pared).
+// HUD del Modo Zombie (rust/cocora-sala/src/zombis.rs): la ronda en números romanos abajo a la izquierda, los puntos
+// propios con las ganancias que suben y se apagan (+10, +60, +100), la oleada y los zombis que faltan o, en la pausa, la
+// cuenta atrás para la siguiente oleada o ronda, los avisos de cambio y el de compra (barreras y armas de pared).
 // Arma su propio DOM dentro de #hud; los estilos están en hud.css (.zh-*).
 
 import { romanNumeral } from '/shared/zombieMode.js';
@@ -35,6 +35,20 @@ export function createZombieHud({ getSelfId }) {
   let active = false;
   let bannerTimer = 0;
   let shownRound = -1;
+  /** Fin de la pausa (performance.now) y lo que viene después («Oleada 2 de 3», «Ronda IV»). */
+  let breakUntil = 0;
+  let breakNext = '';
+
+  /** En el descanso, cuánto falta para la siguiente oleada. */
+  function drawBreak() {
+    const s = Math.ceil((breakUntil - performance.now()) / 1000);
+    if (s <= 0) return false;
+    leftEl.textContent = `${breakNext} en ${s} s · compra armas y munición`;
+    return true;
+  }
+  setInterval(() => {
+    if (active && breakUntil) drawBreak();
+  }, 250);
 
   function showBanner(kicker, title, ms = BANNER_MS) {
     el('.zh-banner-kicker').textContent = kicker;
@@ -71,7 +85,14 @@ export function createZombieHud({ getSelfId }) {
     if (!data) return;
     if (!active) start(data);
     setRound(data.round);
-    leftEl.textContent = data.state === 'fighting' ? `Zombis: ${data.remaining}` : '';
+    if (data.state === 'fighting') {
+      breakUntil = 0;
+      leftEl.textContent = `${data.waves ? `Oleada ${data.wave} de ${data.waves} · ` : ''}Zombis: ${data.remaining}`;
+    } else {
+      // Quien entra en plena pausa (o al empezar la partida) también ve la cuenta atrás
+      if (data.nextInMs > 0) setBreak(data.nextInMs, data.round, data.wave, data.waves);
+      if (!drawBreak()) leftEl.textContent = '';
+    }
     playerCount = Math.max(1, Object.keys(data.points || {}).length);
     const mine = data.points?.[getSelfId()];
     if (Number.isFinite(mine)) {
@@ -147,6 +168,7 @@ export function createZombieHud({ getSelfId }) {
   }
 
   function hide() {
+    breakUntil = 0;
     active = false;
     clearTimeout(bannerTimer);
     banner.classList.add('hidden');
@@ -156,13 +178,32 @@ export function createZombieHud({ getSelfId }) {
     document.body.classList.remove('zombie-mode');
   }
 
-  /** Cambio de ronda: empieza una ({ round, total }) o se acabó ({ round, cleared, nextInMs }). */
+  /** Pausa de `ms` tras la oleada `wave` de `waves` de la ronda `round`: lo que viene es otra oleada o la ronda siguiente. */
+  function setBreak(ms, round, wave, waves) {
+    breakUntil = performance.now() + ms;
+    breakNext = waves && wave > 0 && wave < waves ? `Oleada ${wave + 1} de ${waves}` : `Ronda ${romanNumeral((round || 0) + 1)}`;
+  }
+
+  /**
+   * Empieza una oleada ({ round, wave, waves, waveTotal }; la 1 abre la ronda), se acabó una oleada ({ waveCleared,
+   * nextInMs }) o la ronda entera, jefe incluido ({ cleared, nextInMs }).
+   */
   function round(data) {
     if (!active) return;
-    if (data.cleared) showBanner(`Ronda ${romanNumeral(data.round)} superada`, 'Prepárate', data.nextInMs || BANNER_MS);
-    else {
+    const ms = data.nextInMs || BANNER_MS;
+    if (data.waveCleared) {
+      setBreak(data.nextInMs || 0, data.round, data.wave, data.waves);
+      drawBreak();
+      showBanner(`Oleada ${data.wave} de ${data.waves} superada`, 'Compra armas y munición', Math.min(ms, 4000));
+    } else if (data.cleared) {
+      setBreak(data.nextInMs || 0, data.round, data.waves, data.waves);
+      drawBreak();
+      showBanner(`Ronda ${romanNumeral(data.round)} superada`, 'Compra armas y munición', Math.min(ms, 4500));
+    } else {
+      breakUntil = 0;
       setRound(data.round);
-      showBanner('Ronda', romanNumeral(data.round));
+      if ((data.wave ?? 1) <= 1) showBanner(data.waves ? `Oleada 1 de ${data.waves}` : 'Ronda', `Ronda ${romanNumeral(data.round)}`);
+      else showBanner(`Ronda ${romanNumeral(data.round)}`, `Oleada ${data.wave} de ${data.waves}`);
     }
   }
 

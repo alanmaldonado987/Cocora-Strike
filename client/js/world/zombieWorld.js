@@ -4,12 +4,14 @@
 //     el servidor (addZombieBarriers) en el mapa del cliente; al comprarla se apaga la caja y se quita el muro.
 //   - Armas de pared: un poste con un tablero que dice el arma y lo que cuesta.
 //   - Caja de armas (un cajón con su tablero) y puestos de ventajas (tablero con el nombre y lo que hace).
-//   - Máquina de mejora (tablero morado) y potenciadores: rombos de color que giran donde cayó el zombi.
+//   - Máquina de mejora (tablero morado), cartel de revivir aliados (rojo) y potenciadores: un modelo por cada uno que
+//     gira donde cayó el zombi (zombiePowerups.js).
 // `nearest` dice qué se puede comprar desde donde está el jugador (main.js muestra el aviso y manda la compra con E).
 
 import * as THREE from 'three';
 import { LOOT_TYPES } from '/shared/mapData.js';
 import { ZOMBIE_CONFIG, ZOMBIE_LAYOUT, ZOMBIE_PERKS, ZOMBIE_POWERUPS, addZombieBarriers } from '/shared/zombieMode.js';
+import { animatePowerupModel, createPowerupModel, disposePowerupModels } from './zombiePowerups.js';
 
 /** Largo (m) de cada repetición de la textura del muro: un precio cada tantos metros. */
 const WALL_TILE_M = 8;
@@ -159,6 +161,7 @@ export function createZombieWorld({ scene }) {
     for (const st of layout.perkStations) addBoard(st.x, st.z, ZOMBIE_PERKS[st.perk].name, ZOMBIE_PERKS[st.perk].desc, '#4ade80');
     if (layout.upgradeStation) addBoard(layout.upgradeStation.x, layout.upgradeStation.z, 'Mejorar arma', ZOMBIE_CONFIG.costs.upgrade, '#c084fc');
     if (layout.grenadeStation) addBoard(layout.grenadeStation.x, layout.grenadeStation.z, `Granadas ×${ZOMBIE_CONFIG.grenadePack}`, ZOMBIE_CONFIG.costs.grenades, '#fb923c');
+    if (layout.reviveStation) addBoard(layout.reviveStation.x, layout.reviveStation.z, 'Revivir aliados', ZOMBIE_CONFIG.costs.revive, '#f87171');
     if (layout.mysteryBox) {
       const { x, z } = layout.mysteryBox;
       const y = addBoard(x, z - 0.6, 'Caja de armas', ZOMBIE_CONFIG.costs.mysteryBox, '#60a5fa');
@@ -172,25 +175,18 @@ export function createZombieWorld({ scene }) {
     scene.add(group);
   }
 
-  // Potenciadores en el suelo: un rombo de color por cada uno, girando y subiendo y bajando
-  /** @type {Map<string, import('three').Mesh>} */
+  // Potenciadores en el suelo: el modelo de cada uno, girando y subiendo y bajando
+  /** @type {Map<string, import('three').Object3D>} */
   const powerups = new Map();
-  const puGeo = new THREE.OctahedronGeometry(0.38);
-  /** @type {Record<string, import('three').Material>} */
-  const puMats = {};
   let spinTimer = 0;
   function spin() {
     const t = performance.now() / 1000;
-    for (const mesh of powerups.values()) {
-      mesh.rotation.y = t * 2.4;
-      mesh.position.y = mesh.userData.baseY + Math.sin(t * 3) * 0.12;
-    }
+    for (const mesh of powerups.values()) animatePowerupModel(mesh, t);
   }
   function addPowerup(pu) {
     if (!group || powerups.has(pu.id) || !ZOMBIE_POWERUPS[pu.type]) return;
-    puMats[pu.type] ??= new THREE.MeshBasicMaterial({ color: ZOMBIE_POWERUPS[pu.type].color });
-    const mesh = new THREE.Mesh(puGeo, puMats[pu.type]);
-    mesh.userData.baseY = pu.y + 1;
+    const mesh = createPowerupModel(pu.type);
+    if (!mesh) return;
     mesh.position.set(pu.x, pu.y + 1, pu.z);
     group.add(mesh);
     powerups.set(pu.id, mesh);
@@ -214,6 +210,7 @@ export function createZombieWorld({ scene }) {
     restoreHouses();
     map.physics?.refresh?.();
     for (const id of [...powerups.keys()]) removePowerup(id);
+    disposePowerupModels();
     if (group) scene.remove(group);
     for (const d of disposables.splice(0)) d.dispose();
     walls.clear();
@@ -344,6 +341,7 @@ export function createZombieWorld({ scene }) {
     if (layout.mysteryBox) spot('box', 'box', layout.mysteryBox);
     if (layout.upgradeStation) spot('upgrade', 'upgrade', layout.upgradeStation);
     if (layout.grenadeStation) spot('grenade', 'grenade', layout.grenadeStation);
+    if (layout.reviveStation) spot('revive', 'revive', layout.reviveStation);
     if (best) return best;
     for (const def of layout.barriers) {
       if (opened.has(def.id)) continue;

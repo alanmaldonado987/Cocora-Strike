@@ -46,7 +46,7 @@ pub fn escala_por_jugadores(jugadores: f64) -> Escala {
 /// `zombiesForRound(round, players)`
 pub fn zombis_de_la_ronda(ronda: f64, jugadores: f64) -> f64 {
     let r = js::max(1.0, js::floor(ronda));
-    let base = 6.0 + r * 3.0 + 0.35 * r * r;
+    let base = 8.0 + r * 3.5 + 0.4 * r * r;
     js::round(base * escala_por_jugadores(jugadores).count)
 }
 
@@ -231,35 +231,35 @@ mod pruebas {
     // Las mismas de `test/zombieMode.test.js`
     #[test]
     fn cantidad_vida_paso_y_puntos_por_ronda() {
-        assert_eq!(zombis_de_la_ronda(1.0, 1.0), 9.0);
-        assert_eq!(zombis_de_la_ronda(5.0, 1.0), 30.0);
-        assert!(zombis_de_la_ronda(10.0, 1.0) >= 70.0);
+        assert_eq!(zombis_de_la_ronda(1.0, 1.0), 12.0);
+        assert_eq!(zombis_de_la_ronda(5.0, 1.0), 36.0);
+        assert_eq!(zombis_de_la_ronda(10.0, 1.0), 83.0);
         for r in 2..=30 {
             let r = f64::from(r);
             assert!(zombis_de_la_ronda(r, 1.0) > zombis_de_la_ronda(r - 1.0, 1.0));
         }
         assert!(zombis_de_la_ronda(5.0, 4.0) > zombis_de_la_ronda(5.0, 1.0));
-        assert_eq!(vida_de_la_ronda(1.0), 130.0);
-        assert_eq!(vida_de_la_ronda(2.0), 240.0);
-        assert_eq!(vida_de_la_ronda(9.0), 1010.0);
-        assert_eq!(vida_de_la_ronda(10.0), js::round(1010.0 * 1.12));
-        // Caminan en las dos primeras, trotan desde la 3 y corren desde la 6 (en la primera de cada paso, un tercio va
-        // al anterior); corriendo, cada ronda algo más rápido hasta el tope
+        assert_eq!(vida_de_la_ronda(1.0), 160.0);
+        assert_eq!(vida_de_la_ronda(2.0), 285.0);
+        assert_eq!(vida_de_la_ronda(9.0), 1160.0);
+        assert_eq!(vida_de_la_ronda(10.0), js::round(1160.0 * 1.12));
+        // Caminan en la primera, trotan desde la 2 y corren desde la 5 (en la primera de cada paso, un tercio va al
+        // anterior); corriendo, cada ronda algo más rápido hasta el tope
         assert_eq!(rapidez_de_la_ronda(1.0, 0.9), cfg::WALK_SPEED);
-        assert_eq!(rapidez_de_la_ronda(3.0, 0.9), cfg::JOG_SPEED);
-        assert_eq!(rapidez_de_la_ronda(3.0, 0.0), cfg::WALK_SPEED);
-        assert_eq!(rapidez_de_la_ronda(6.0, 0.0), cfg::JOG_SPEED);
-        assert_eq!(rapidez_de_la_ronda(6.0, 0.9), cfg::SPRINT_SPEED);
+        assert_eq!(rapidez_de_la_ronda(2.0, 0.9), cfg::JOG_SPEED);
+        assert_eq!(rapidez_de_la_ronda(2.0, 0.0), cfg::WALK_SPEED);
+        assert_eq!(rapidez_de_la_ronda(5.0, 0.0), cfg::JOG_SPEED);
+        assert_eq!(rapidez_de_la_ronda(5.0, 0.9), cfg::SPRINT_SPEED);
         assert!(rapidez_de_la_ronda(9.0, 0.0) > cfg::SPRINT_SPEED);
         assert_eq!(rapidez_de_la_ronda(60.0, 0.0), cfg::SPRINT_SPEED_MAX);
-        // Golpe: 15 en la primera, 5 más por ronda, y 45 desde la 7
-        let golpes: Vec<f64> = [1.0, 2.0, 4.0, 7.0, 20.0].map(golpe_de_la_ronda).to_vec();
-        assert_eq!(golpes, [15.0, 20.0, 30.0, 45.0, 45.0]);
-        assert!(!trepan_en_la_ronda(3.0) && trepan_en_la_ronda(4.0));
+        // Golpe: 20 en la primera, 6 más por ronda, y 50 desde la 6
+        let golpes: Vec<f64> = [1.0, 2.0, 4.0, 6.0, 20.0].map(golpe_de_la_ronda).to_vec();
+        assert_eq!(golpes, [20.0, 26.0, 38.0, 50.0, 50.0]);
+        assert!(!trepan_en_la_ronda(2.0) && trepan_en_la_ronda(3.0));
         // Tres oleadas por ronda, que suman lo de la ronda
         let oleadas =
             |t: f64| [1.0, 2.0, 3.0].map(|w| zombis_de_la_oleada(t, w, cfg::WAVES_PER_ROUND));
-        assert_eq!(oleadas(9.0), [2.0, 3.0, 4.0]);
+        assert_eq!(oleadas(12.0), [3.0, 4.0, 5.0]);
         assert_eq!(oleadas(71.0), [19.0, 24.0, 28.0]);
         for t in 1..=200 {
             assert_eq!(oleadas(t as f64).iter().sum::<f64>(), t as f64);

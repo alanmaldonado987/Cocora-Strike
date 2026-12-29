@@ -1004,7 +1004,7 @@ fn un_arbol(s: &mut Sala) -> ([f64; 4], f64) {
 }
 
 #[test]
-fn desde_la_ronda_4_los_zombis_trepan_al_arbol_donde_se_subio_la_persona() {
+fn desde_su_ronda_los_zombis_trepan_al_arbol_donde_se_subio_la_persona() {
     for (ronda, sube) in [(1.0, false), (cfg::CLIMB_FROM_ROUND, true)] {
         let mut s = partida(1);
         s.empezar_ronda_de_zombis(ronda);

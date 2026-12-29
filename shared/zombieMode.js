@@ -175,9 +175,9 @@ export const ZOMBIE_CONFIG = Object.freeze({
   /** Zombis vivos a la vez; el resto de la ronda espera en cola. */
   maxAlive: 36,
   /** Tiempo entre una manada y la siguiente (ms): baja con la ronda hasta el mínimo. */
-  spawnIntervalMs: 4200,
+  spawnIntervalMs: 3600,
   spawnIntervalDecay: 0.92,
-  spawnIntervalMinMs: 1100,
+  spawnIntervalMinMs: 1000,
   /** Una manada nace entre estas distancias del jugador más cercano (m): ni encima ni a un minuto de camino. */
   spawnMinDist: 15,
   spawnMaxDist: 46,
@@ -187,31 +187,31 @@ export const ZOMBIE_CONFIG = Object.freeze({
 
   // ---- Zombis ----
   /** Vida: baseHp en la ronda 1, +hpPerRound por ronda hasta hpLinearUntil; después ×hpGrowth por ronda. */
-  baseHp: 130,
-  hpPerRound: 110,
+  baseHp: 160,
+  hpPerRound: 125,
   hpLinearUntil: 9,
   hpGrowth: 1.12,
   /** Velocidad (m/s): caminan, trotan (desde jogFromRound) y corren (desde sprintFromRound). Corriendo ganan
    *  sprintSpeedPerRound por ronda hasta sprintSpeedMax. */
-  walkSpeed: 3.2,
-  jogSpeed: 5.2,
-  sprintSpeed: 7.2,
-  jogFromRound: 3,
-  sprintFromRound: 6,
+  walkSpeed: 3.6,
+  jogSpeed: 5.6,
+  sprintSpeed: 7.4,
+  jogFromRound: 2,
+  sprintFromRound: 5,
   sprintSpeedPerRound: 0.1,
-  sprintSpeedMax: 8.2,
+  sprintSpeedMax: 8.4,
   /** Golpe: hitDamageStart en la ronda 1 y hitDamagePerRound más por ronda, hasta hitDamage. Alcance (m) y tiempo
-   *  entre golpes (ms). Con 100 de vida, al principio aguantas siete golpes; desde la ronda 7, tres. */
-  hitDamageStart: 15,
-  hitDamagePerRound: 5,
-  hitDamage: 45,
+   *  entre golpes (ms). Con 100 de vida, al principio aguantas cinco golpes; desde la ronda 6, dos. */
+  hitDamageStart: 20,
+  hitDamagePerRound: 6,
+  hitDamage: 50,
   hitRange: 1.3,
   hitCooldownMs: 650,
   /** Respiro de quien recibe un golpe (ms): rodeado por la manada, no le pegan todos a la vez (al jefe no lo frena). */
   hitGraceMs: 400,
   /** Trepan desde climbFromRound: si su presa está a más de climbMinHeight m por encima y a menos de climbReach m,
    *  suben por lo que tengan delante (un árbol, una pared) a climbSpeed m/s. */
-  climbFromRound: 4,
+  climbFromRound: 3,
   climbMinHeight: 1.3,
   climbReach: 3,
   climbSpeed: 4.2,
@@ -341,7 +341,7 @@ export const ZOMBIE_CONFIG = Object.freeze({
      *  arco con gravedad `throwGravity`. Vuela `throwFlightBaseS` más `throwFlightPerM` por metro (hasta
      *  `throwFlightMaxS`). Hace `throwDamage` a quien toque (a menos de `throwHitRadius` m) y, al caer, hasta
      *  `throwSplashDamage` a quien esté a menos de `throwSplashRadius` m. Apunta a donde va a estar su presa. */
-    throwEveryMs: 4200,
+    throwEveryMs: 3600,
     throwMin: 7,
     throwMax: 40,
     throwWindupMs: 750,
@@ -349,7 +349,7 @@ export const ZOMBIE_CONFIG = Object.freeze({
     throwFlightBaseS: 0.55,
     throwFlightPerM: 0.03,
     throwFlightMaxS: 1.6,
-    throwDamage: 38,
+    throwDamage: 42,
     throwHitRadius: 1.1,
     throwSplashRadius: 3,
     throwSplashDamage: 18,
@@ -368,14 +368,14 @@ export const ZOMBIE_CONFIG = Object.freeze({
 });
 
 /**
- * Zombis de una ronda: nueve en la primera y muchas manadas desde la 10. Crece con el cuadrado de la ronda y
+ * Zombis de una ronda: doce en la primera y muchas manadas desde la 10. Crece con el cuadrado de la ronda y
  * con los jugadores.
  * @param {number} round
  * @param {number} [players]
  */
 export function zombiesForRound(round, players = 1) {
   const r = Math.max(1, Math.floor(round));
-  const base = 6 + r * 3 + 0.35 * r * r;
+  const base = 8 + r * 3.5 + 0.4 * r * r;
   return Math.round(base * zombieCrowdScale(players).count);
 }
 
@@ -431,7 +431,7 @@ export function zombieSpeedForRound(round, roll = 0, cfg = ZOMBIE_CONFIG) {
 }
 
 /**
- * Daño del golpe de un zombi en la ronda: flojo al principio, completo desde la ronda 7.
+ * Daño del golpe de un zombi en la ronda: flojo al principio, completo desde la ronda 6.
  * @param {number} round
  * @param {typeof ZOMBIE_CONFIG} [cfg]
  */

@@ -1219,7 +1219,34 @@ kbd {
 
 .medkit-chip { color: #fda4af; }
 .bandage-chip { color: #fde68a; }
-.grenade-chip { color: #bef264; }
+.drink-chip { color: #fcd34d; }
+.drink-chip.drink-active { border-color: currentColor; }
+.drone-chip { color: #7dd3fc; }
+.drone-chip.q-live { border-color: #22c55e; color: #86efac; }
+
+/* Casilla de la barra rápida: tecla, icono, nombre y cantidad. Sin nada que usar se ve apagada, pero sigue ahí:
+   así se sabe qué falta por recoger */
+.consumables-row { pointer-events: auto; gap: 4px; align-self: center; width: max-content; max-width: 96vw; }
+.q-slot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  white-space: nowrap;
+}
+.q-slot .ico { width: 14px; height: 14px; flex: none; }
+.q-slot i { display: flex; }
+.q-slot kbd { font-size: 0.62rem; padding: 1px 4px; }
+.q-slot.q-empty, .q-slot.drink-empty { opacity: 0.45; }
+.q-slot.q-empty .q-name, .q-slot.drink-empty .q-name { color: #cbd5e1; }
+.slot-count { color: #bef264; }
+.slot-count:empty { display: none; }
+/* Pantalla mediana o angosta (la fila llegaría a las ranuras de armas): el icono ya dice qué es; el nombre solo queda en la bebida (dice cuál es la elegida) */
+@media (max-width: 1100px) {
+  /* Lo que no cabe a la izquierda de las ranuras de armas baja a otra fila (con una bebida elegida y los dos drones) */
+  .consumables-row { align-self: flex-start; flex-wrap: wrap; max-width: 100%; justify-content: flex-start; }
+  .q-slot .q-name:not(#drink-text) { display: none; }
+}
 
 /* Pantallas medianas: la fila de ranuras de armas (abajo a la derecha, hasta ~520 px de ancho) llega bajo el panel
    central de vida y consumibles; el panel sube por encima de esa fila. En pantallas angostas además se alinea a la

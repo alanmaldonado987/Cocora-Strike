@@ -13,6 +13,15 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Bebidas y mochila en rueda (29 de diciembre de 2026)
+
+Traído de la rama `feat/texturas-casas-ventanas-puertas-paracaidas`.
+
+- Agua de panela (la zona no quita vida), chicha (35 % menos daño) y lulada (cura 5 por segundo). Se lleva una de cada una; `L` toma la elegida y `6` cambia.
+- Sala: `rust/cocora-sala/src/bebidas.rs` (con sus pruebas), botín, cofres del bar, mensaje `player_drink` y aviso `drink_used`; `drinks` es un campo privado de la instantánea.
+- Navegador: barra, mochila en rueda (`ui/backpackPanel.js`) y brillo de quien la toma.
+- Se rehicieron las partidas congeladas que cambiaron por el botín.
+
 ## Pueblo de Salento, casas más amplias y parcelas de café, en el servidor de Rust (28 de diciembre de 2026)
 
 Traído de la rama `feat/texturas-casas-ventanas-puertas-paracaidas`.

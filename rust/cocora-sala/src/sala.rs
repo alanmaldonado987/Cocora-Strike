@@ -390,6 +390,7 @@ impl Sala {
             "player_detonate" => self.apretar_detonador(id),
             "player_reload" => self.recargar(id),
             "player_heal" => self.curar(id, texto("itemType").unwrap_or("medkit")),
+            "player_drink" => self.tomar_bebida(id, texto("drink").unwrap_or("")),
             "player_cancel_heal" => self.cancelar_cura_de(id),
             "player_interact_door" => self.usar_puerta(id, texto("doorId").unwrap_or("")),
             "player_break_window" => self.romper_vidrio(id, texto("windowId").unwrap_or("")),
@@ -553,6 +554,7 @@ impl Sala {
         self.estrenar_munecos(i);
         self.terminar_cura(i);
         self.avanzar_recarga(i);
+        self.avanzar_bebida(i);
         self.recoger_al_pasar(i);
         if self.jugadores[i].zombi.is_some() {
             self.mover_zombi(i);

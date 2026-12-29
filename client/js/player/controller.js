@@ -26,6 +26,7 @@ import {
   DEPLOY_CONFIG
 } from '/shared/mapData.js';
 import { createWeaponInventory } from '/shared/weapons.js';
+import { drinkToTake, nextDrink } from '/shared/drinks.js';
 import { classifyFootstepSurface } from '/shared/footstepSurface.js';
 import { capturePredictionCarry } from '/shared/physics/reconcile.js';
 import { getSettings } from '../core/settings.js';
@@ -340,6 +341,15 @@ export class LocalPlayerController {
     this.onReloadRequest = null;
     this.onSwitchWeaponRequest = null;
     this.onHealRequest = null;
+    this.onDrinkRequest = null;
+    // Bebidas que lleva (una de cada una), la elegida para tomar (tecla 6), la que le hace efecto y cuándo se acaba
+    // (performance.now(); shared/drinks.js)
+    /** @type {string[]} */
+    this.drinks = [];
+    this.drinkSel = '';
+    this.onDrinkSelected = null;
+    this.drinkEffect = '';
+    this.drinkEffectEnd = 0;
     this.onCancelHealRequest = null;
     this.onHealCancelledLocal = null;
     this.onSpawnHealParticles = null;
@@ -403,6 +413,27 @@ export class LocalPlayerController {
     this.reloading = false;
     this.audio?.cancelReload?.();
     this.onHealRequest?.(preferredType);
+  }
+
+  /** La bebida que tomaría ahora: la elegida si aún la lleva; si no, la primera ('' sin ninguna). */
+  selectedDrink() {
+    return drinkToTake(this.drinks, this.drinkSel);
+  }
+
+  /** Toma la bebida elegida (shared/drinks.js): el servidor decide; aquí solo se pide. */
+  tryDrink() {
+    const id = this.selectedDrink();
+    if (!this.alive || this.downed || this.state !== PLAYER_STATE.GROUND || !id) return;
+    this.onDrinkRequest?.(id);
+  }
+
+  /** Elige la bebida siguiente de las que lleva (tecla 6). Solo cambia cuál toma la L: el servidor no se entera. */
+  cycleDrink() {
+    const next = nextDrink(this.drinks, this.selectedDrink());
+    if (!next || next === this.selectedDrink()) return;
+    this.drinkSel = next;
+    this.audio?.playSelect?.();
+    this.onDrinkSelected?.(next);
   }
 
   beginClientHeal(itemType = 'medkit', durationMs = healDurationMs(itemType)) {

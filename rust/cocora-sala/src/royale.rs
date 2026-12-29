@@ -288,6 +288,8 @@ impl Jugador {
         self.fuego.acumulado = 0.0;
         self.fuego.hasta = 0.0;
         self.accesorios.clear();
+        self.bebidas.clear();
+        self.efecto = None;
         let l = &mut self.lleva;
         l.equipped = "fists";
         l.armas = Inventario::default();

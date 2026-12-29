@@ -17,6 +17,7 @@ pub mod aviso;
 pub mod balas;
 mod bandera;
 pub mod bases;
+pub mod bebidas;
 pub mod botin;
 pub mod bots;
 mod bots_agua;

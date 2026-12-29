@@ -35,6 +35,8 @@ import {
 } from '/shared/mapData.js';
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
 import { HALCON_GUN } from '/shared/drones.js';
+import { drinkOf, carriedDrinks } from '/shared/drinks.js';
+import { setDrinkAura, clearDrinkAura, clearAllDrinkAuras } from './world/drinkAura.js';
 import { getWaterProfileAt } from '/shared/math.js';
 import { RESPAWN_DELAY_MS } from '/shared/resurgenceMode.js';
 import { SoundEngine } from './audio/audio.js';
@@ -93,6 +95,8 @@ import { createDevConsole } from './ui/devConsole.js';
 import { createEmoteWheel } from './ui/emoteWheel.js';
 import { updateJavelinHud } from './ui/javelinHud.js';
 import { createCratePanel } from './ui/cratePanel.js';
+import { createBackpackPanel } from './ui/backpackPanel.js';
+import { buildWheel, wheelFootnote } from './ui/backpackModel.js';
 import { createAirdropFx } from './world/airdrops.js';
 import { createVehicleView } from './world/vehicles.js';
 import { createVehicleProxies } from './world/vehicleProxies.js';
@@ -1790,6 +1794,11 @@ const net = new NetworkManager(scene, {
     gunFx.clear();
     localPlayer.medkits = me ? me.medkits : 0;
     localPlayer.bandages = me ? me.bandages : 1;
+    localPlayer.drinks = carriedDrinks(me?.drinks);
+    localPlayer.drinkSel = '';
+    localPlayer.drinkEffect = '';
+    localPlayer.drinkEffectEnd = 0;
+    clearAllDrinkAuras();
     localPlayer.grenadeCookStart = null;
     localPlayer.grenadeReturnWeapon = null;
     localPlayer.isHealing = false;
@@ -1954,6 +1963,7 @@ const net = new NetworkManager(scene, {
       localPlayer.kills = me.kills;
       localPlayer.medkits = me.medkits;
       localPlayer.bandages = me.bandages ?? localPlayer.bandages;
+      if (Array.isArray(me.drinks)) localPlayer.drinks = carriedDrinks(me.drinks);
       localPlayer.reserveAmmo = me.reserveAmmo;
       // Aliento autoritativo del servidor; sonido de burbujas mientras se ahoga
       if (typeof me.breath === 'number') {
@@ -2813,6 +2823,23 @@ const net = new NetworkManager(scene, {
     hud.showToast(msg, data.itemType === 'bandage' ? 'bandage' : 'briefcase-medical');
   },
 
+  /** Alguien tomó una bebida (shared/drinks.js): la propia enciende su efecto en el HUD; la de otro, su brillo. */
+  onDrinkUsed(data) {
+    const drink = drinkOf(data.drink);
+    const until = drink ? performance.now() + data.durationMs : 0;
+    const self = data.playerId === net.selfId;
+    const root = self ? localPlayer.avatar?.root : net.remotePlayers.get(data.playerId)?.avatar?.root;
+    if (drink) setDrinkAura(data.playerId, root, drink.color, data.durationMs);
+    else clearDrinkAura(data.playerId);
+    if (!self) return;
+    localPlayer.drinkEffect = drink ? drink.id : '';
+    localPlayer.drinkEffectEnd = until;
+    if (!drink) return;
+    audio.playPickup();
+    hud.flashDamage(`${drink.color}55`);
+    hud.showToast(`${drink.label}: ${drink.hint} (${Math.round(data.durationMs / 1000)} s)`, 'cup-soda');
+  },
+
   onGameOver(data) {
     finishReport(); // (Equipos y Resurgimiento: solo al acabar la partida, no en cada ronda)
     killcam.stop();
@@ -3070,6 +3097,7 @@ function applyLootedInventory(data) {
   if (data.shield !== undefined) localPlayer.shield = data.shield;
   localPlayer.medkits = data.medkits;
   localPlayer.bandages = data.bandages ?? localPlayer.bandages;
+  if (Array.isArray(data.drinks)) localPlayer.drinks = carriedDrinks(data.drinks);
   localPlayer.equipped = data.equipped;
   localPlayer.weapons = data.weapons;
   localPlayer.reserveAmmo = data.reserveAmmo;
@@ -3085,6 +3113,51 @@ const cratePanel = createCratePanel({
   onClose: () => {
     if (inGameView() && localPlayer.alive && !gameMenu.isOpen() && !isMobileMode()) renderer.domElement.requestPointerLock?.();
   }
+});
+
+// Mochila (ui/backpackPanel.js): rueda de ocho sectores con lo que se usa. Tecla I (reasignable) o tocar la barra rápida.
+// Suelta el ratón mientras está abierta; al cerrarla se vuelve a capturar para seguir jugando
+const backpackPanel = createBackpackPanel({
+  getSectors: () => buildWheel(localPlayer, droneControl),
+  getFootnote: () => wheelFootnote(localPlayer),
+  keyLabel: () => keyHint('backpack'),
+  // La rueda ya se cerró cuando llega aquí: lo elegido se hace con el juego de vuelta
+  onAction({ type, id }) {
+    if (type === 'weapon') localPlayer.trySwitchWeapon(id);
+    else if (type === 'throwable') {
+      localPlayer.setWeaponSkins({ ...localPlayer.weaponSkins, throwable: id });
+      net.selectThrowable(id);
+      localPlayer.trySwitchWeapon('throwable');
+    } else if (type === 'drink') {
+      localPlayer.drinkSel = id;
+      localPlayer.onDrinkSelected?.(id);
+    } else if (type === 'heal') localPlayer.tryRequestHeal(id);
+    else if (type === 'drone') net.droneUse(id);
+  },
+  onOpen() {
+    scoreboard.hide();
+    if (document.pointerLockElement) document.exitPointerLock?.();
+  },
+  onClose() {
+    if (inGameView() && localPlayer.alive && !gameMenu.isOpen() && !settingsMenu.isOpen() && !cratePanel.isOpen() && !isMobileMode()) {
+      requestRawPointerLock(renderer.domElement);
+    }
+  }
+});
+/** ¿Se puede abrir la mochila ahora? En partida, vivo y sin otro menú encima. */
+const canOpenBackpack = () =>
+  inGameView() && localPlayer.alive && !settingsMenu.isOpen() && !gameMenu.isOpen() && !practiceArsenal.isOpen() && !testFieldPanel.isOpen() &&
+  !cratePanel.isOpen() && !devConsole.isOpen() && !droneControl?.isControlling?.();
+window.addEventListener('keydown', (e) => {
+  if (e.repeat || mapKey(e.code) !== 'KeyI' || e.ctrlKey || e.metaKey || settingsMenu.isCapturing()) return;
+  const el = document.activeElement;
+  if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT')) return;
+  if (backpackPanel.isOpen()) backpackPanel.close();
+  else if (canOpenBackpack()) backpackPanel.open();
+});
+// En pantalla táctil (o con el ratón suelto) tocar la barra rápida abre la mochila
+document.querySelector('.consumables-row')?.addEventListener('click', () => {
+  if (!backpackPanel.isOpen() && canOpenBackpack()) backpackPanel.open();
 });
 
 const practiceArsenal = createPracticeArsenal({
@@ -3310,7 +3383,7 @@ window.addEventListener('blur', () => scoreboard.hide());
 document.addEventListener('pointerlockchange', () => {
   // Clic en el juego con la consola abierta: vuelve el ratón, la consola se cierra (si no, las teclas irían al jugador)
   if (document.pointerLockElement && devConsole.isOpen()) devConsole.close();
-  if (!document.pointerLockElement && inGameView() && !settingsMenu.isOpen() && !cratePanel.isOpen() && !devConsole.isOpen() && !testFieldPanel.isOpen()) gameMenu.open();
+  if (!document.pointerLockElement && inGameView() && !settingsMenu.isOpen() && !cratePanel.isOpen() && !backpackPanel.isOpen() && !devConsole.isOpen() && !testFieldPanel.isOpen()) gameMenu.open();
 });
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'Escape' || document.pointerLockElement || settingsMenu.isOpen() || !inGameView()) return;
@@ -3350,6 +3423,8 @@ document.addEventListener('pointerlockchange', () => {
 });
 // Caja militar abierta: se cierra al alejarse, al morir o si la caja desapareció
 setInterval(() => {
+  // La mochila se cierra al morir, al caer abatido o al salir de la partida
+  if (backpackPanel.isOpen() && (!localPlayer.alive || localPlayer.downed || !inGameView())) backpackPanel.close();
   if (!cratePanel.isOpen()) return;
   const item = world.lootItemsData.get(cratePanel.openId());
   const far = !item || Math.hypot(item.x - localPlayer.x, item.z - localPlayer.z) > 3.6 || Math.abs(item.y - localPlayer.y) > 2.2;
@@ -3523,6 +3598,11 @@ localPlayer.getSpectateTargets = () => {
   return out;
 };
 localPlayer.onHealRequest = (itemType) => net.requestHeal(itemType);
+localPlayer.onDrinkRequest = (id) => net.requestDrink(id);
+localPlayer.onDrinkSelected = (id) => {
+  const drink = drinkOf(id);
+  if (drink) hud.showToast(`Bebida elegida: ${drink.label} (${drink.hint})`, 'cup-soda');
+};
 localPlayer.onGrenadePin = () => audio.playGrenadePin(localPlayer.weaponSkins?.throwable);
 localPlayer.onCancelHealRequest = () => net.cancelHeal();
 localPlayer.onHealCancelledLocal = () => hud.showToast('Curación cancelada', 'circle-x');
@@ -3864,7 +3944,7 @@ const touchControls = isMobileMode()
       world,
       droneControl,
       isBlocked: () =>
-        !inGameView() || settingsMenu.isOpen() || gameMenu.isOpen() || cratePanel.isOpen() || practiceArsenal.isOpen() || testFieldPanel.isOpen(),
+        !inGameView() || settingsMenu.isOpen() || gameMenu.isOpen() || cratePanel.isOpen() || backpackPanel.isOpen() || practiceArsenal.isOpen() || testFieldPanel.isOpen(),
       openPause: () => gameMenu.open(),
       openEmotes: () =>
         emoteWheel.openPicker((id) => {

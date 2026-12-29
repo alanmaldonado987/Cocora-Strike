@@ -335,6 +335,8 @@ impl Sala {
         let p = &mut self.jugadores[i];
         p.blindaje = 0.0;
         p.accesorios.clear();
+        p.bebidas.clear();
+        p.efecto = None;
         let l = &mut p.lleva;
         l.armas = Inventario::default();
         l.throwables = Mapa::default();

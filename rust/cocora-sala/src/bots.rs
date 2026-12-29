@@ -613,7 +613,10 @@ impl Sala {
             if d >= mejor.map_or(85.0, |(_, d)| d) || ia.desistio(&o.id, ahora) {
                 continue;
             }
-            if es_arma_de_fuego(o.tipo) && !puede_cargar(l, o.tipo) {
+            // (las bebidas no las recogen: ir por una es quedarse parado encima)
+            if o.tipo == crate::bebidas::BEBIDA
+                || (es_arma_de_fuego(o.tipo) && !puede_cargar(l, o.tipo))
+            {
                 continue;
             }
             let sirve = (sin_arma && hay_dentro(o, |t| puede_cargar(l, t)))

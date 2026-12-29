@@ -128,7 +128,7 @@ const fn cuenta(ev: &'static str, limite: f64) -> Mensaje {
 const SIN_LIMITE: f64 = 0.0;
 
 /// Todos los de `C2S`, menos `perf_report` y `channel_offer`: de esos se encargan `informe` y `canal`.
-pub const MENSAJES: [Mensaje; 62] = [
+pub const MENSAJES: [Mensaje; 63] = [
     m("player_input", 40.0),
     m("world_resync", 2.0),
     m("map_loading", 2.0),
@@ -143,6 +143,7 @@ pub const MENSAJES: [Mensaje; 62] = [
     de_pie("player_jump", 6.0),
     de_pie("player_reload", 6.0),
     de_pie("player_switch_weapon", 12.0),
+    de_pie("player_drink", 4.0),
     de_pie("player_heal", 6.0),
     m("player_cancel_heal", 6.0),
     de_pie("player_pickup", 15.0),
@@ -673,6 +674,13 @@ pub fn limpiar(ev: &str, p: &Value) -> Option<Value> {
             let arma = p["weapon"].as_str()?;
             let existe = arma == "fists" || ARMAS.iter().any(|a| a.id == arma);
             existe.then(|| json!({ "weapon": arma }))
+        }
+        // Cuál de las bebidas que lleva; la sala comprueba que la lleve
+        "player_drink" => {
+            let cual = p["drink"]
+                .as_str()
+                .filter(|d| d.encode_utf16().count() <= 24);
+            Some(json!({ "drink": cual.unwrap_or("") }))
         }
         "player_heal" => {
             let cual = uno_de(&p["itemType"], &["bandage"]).unwrap_or("medkit");

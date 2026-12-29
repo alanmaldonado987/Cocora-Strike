@@ -412,6 +412,11 @@ export class NetworkManager {
       this.callbacks.onPlayerHealed?.(data);
     });
 
+    // Alguien tomó una bebida (shared/drinks.js); drink '' = se le acabó antes de tiempo (murió)
+    s.on(S2C.DRINK_USED, (data) => {
+      this.callbacks.onDrinkUsed?.(data);
+    });
+
     // Explosivos: estallido, áreas de humo/fuego y aturdimiento propio
     s.on(S2C.VEHICLE_DESTROYED, (data) => {
       this.callbacks.onVehicleDestroyed?.(data);
@@ -1396,6 +1401,11 @@ export class NetworkManager {
 
   requestHeal(itemType = 'medkit') {
     this.socket.emit(C2S.PLAYER_HEAL, { itemType });
+  }
+
+  /** Toma esa de las bebidas que lleva. */
+  requestDrink(drink = '') {
+    this.socket.emit(C2S.PLAYER_DRINK, { drink });
   }
 
   cancelHeal() {

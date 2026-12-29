@@ -110,7 +110,8 @@ import { createZombieHud } from './ui/zombieHud.js';
 import { createZombieWorld, wallWeaponLabel } from './world/zombieWorld.js';
 import { createCtfFlags } from './world/ctfFlags.js';
 import { ZOMBIE_CONFIG, ZOMBIE_LAYOUT, ZOMBIE_PERKS, ZOMBIE_POWERUPS, ZOMBIE_LIMBS, ZOMBIE_BOSSES, ZOMBIE_BOSS_SUFFIX, zombiePerkCost, isZombieId } from '/shared/zombieMode.js';
-import { applyZombiePose, ZOMBIE_SWIPE_MS } from './player/zombiePose.js';
+import { applyZombiePose, zombieHandsPosition, ZOMBIE_SWIPE_MS } from './player/zombiePose.js';
+import { createZombieThrows } from './world/zombieThrows.js';
 import { createSettingsMenu } from './ui/settingsMenu.js';
 import { onSettingsChange, renderKeyHints, keyHint, getSettings, updateSettings, mapKey, fovDegrees, FOV_FIRST_MIN, FOV_FIRST_MAX } from './core/settings.js';
 import { createConsoleCommands, runCommandLine } from './ui/consoleCommands.js';
@@ -1712,6 +1713,7 @@ const net = new NetworkManager(scene, {
     } else {
       zombieHud.hide();
       zombieWorld.clear();
+      zombieThrows.clear();
     }
     // Práctica y «Arsenal completo»: todas las armas a la vez (sin la regla de un arma por grupo)
     localPlayer.fullArsenal = practiceMatch || teamMatch?.config.weapons === 'all';
@@ -2428,16 +2430,26 @@ const net = new NetworkManager(scene, {
     if (data?.limbs) for (const [id, mask] of Object.entries(data.limbs)) zombieLimbs.set(id, mask);
     if (data && 'boss' in data) zombieHud.boss(data.boss);
     if (data) zombieWorld.sync(currentMap, data);
+    zombieRevivePaid = Boolean(data?.revive);
     for (const id of ['instaKill', 'doublePoints']) {
       if (data?.effects) zombieHud.effect(id, ZOMBIE_POWERUPS[id].name, data.effects[id] || 0);
     }
   },
 
-  /** Modo Zombie: empieza una ronda o se acabó la anterior. */
+  /** Modo Zombie: empieza una oleada (la primera abre la ronda), o se acabó una oleada o la ronda entera. */
   onZombieRound(data) {
     zombieHud.round(data);
-    if (!data.cleared) zombieLimbs.clear(); // ronda nueva: los zombis de la anterior ya no están
-    if (!data.cleared) audio.playSelect?.();
+    const starts = !data.cleared && !data.waveCleared;
+    if (starts) zombieLimbs.clear(); // oleada nueva: los zombis de la anterior ya no están
+    if (starts) audio.playSelect?.();
+  },
+
+  /** Modo Zombie: alguien pagó el cartel de revivir: los caídos vuelven al empezar la siguiente oleada. */
+  onZombieRevive(data) {
+    zombieRevivePaid = true;
+    const who = data.by === net.selfId ? 'Pagaste' : `${data.name} pagó`;
+    hud.showToast(`${who} el cartel: los caídos vuelven en la siguiente oleada`);
+    audio.playSelect?.();
   },
 
   onZombiePoints(data) {
@@ -2510,6 +2522,22 @@ const net = new NetworkManager(scene, {
         break;
       default:
     }
+  },
+
+  /** Modo Zombie: un jefe levanta algo para arrojarlo: lo sube sobre la cabeza (zombiePose.js) y lo suelta en arco. */
+  onZombieThrow(data) {
+    const now = performance.now();
+    zombieThrows.add(data, now);
+    const entry = net.remotePlayers.get(data.bossId);
+    if (!entry) return;
+    entry.zombieThrowAt = now;
+    entry.zombieThrowMs = data.releaseInMs || 600;
+    zombieVoice(entry, 'attack');
+  },
+
+  /** Modo Zombie: cae lo que arrojó un jefe (polvo y golpe), o se le cayó de las manos. */
+  onZombieThrowHit(data) {
+    zombieThrows.land(data, performance.now());
   },
 
   /** Modo Zombie: un zombi pierde un brazo o una pierna (se le encoge el hueso en updateZombieAvatars). */
@@ -2859,6 +2887,7 @@ const net = new NetworkManager(scene, {
     if (iWon && isNew && !leftMatch) audio.playVictory();
     zombieHud.hide();
     zombieWorld.clear();
+    zombieThrows.clear();
     ctfFlags.clear();
     teamMatch = null;
     releaseRevive();
@@ -3802,6 +3831,27 @@ const ctfLobby = createTeamLobby({ root: document.getElementById('ctf-root'), ne
 const lobbyChat = createLobbyChat({ root: document.getElementById('lb-chat'), net, getSelfId: () => net.selfId });
 const zombieHud = createZombieHud({ getSelfId: () => net.selfId });
 const zombieWorld = createZombieWorld({ scene });
+/** Material del polvo y las astillas de lo que arroja un jefe al caer (gunFx.js). */
+const ZOMBIE_THROW_DUST = Object.freeze({ rock: 'stone', dirt: 'dirt', debris: 'wood' });
+// Modo Zombie: piedras, terrones y trozos de casa que arrojan los jefes (world/zombieThrows.js)
+const zombieThrows = createZombieThrows(scene, {
+  getHands: (id, out) => {
+    const root = net.remotePlayers.get(id)?.avatar?.root;
+    return !!root?.visible && zombieHandsPosition(root, out);
+  },
+  onLand: (kind, p) => {
+    // Un estallido de polvo y astillas hacia arriba y hacia los lados, y el golpe sordo
+    const material = ZOMBIE_THROW_DUST[kind] || 'dirt';
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      gunFx.emitImpact({ x: p.x, y: p.y + 0.15, z: p.z }, { x: p.x + Math.cos(a), y: p.y + 1.4, z: p.z + Math.sin(a) }, false, material);
+    }
+    if (kind === 'debris') gunFx.emitImpact({ x: p.x, y: p.y + 0.2, z: p.z }, { x: p.x, y: p.y + 2, z: p.z }, false, 'stone');
+    const d = Math.hypot(p.x - localPlayer.x, p.y - localPlayer.y, p.z - localPlayer.z);
+    audio.playVehicleCrash?.(kind === 'debris' ? 14 : 9, d, p);
+    if (d < 9 && localPlayer.alive) localPlayer.triggerCameraShake(0.22 * (1 - d / 9) + 0.05, 0.3);
+  }
+});
 // Modo Captura la bandera: las dos banderas y los aros de sus bases
 const ctfFlags = createCtfFlags({ scene });
 // Modo Zombie: de pie junto a una barrera o un arma de pared sale el aviso, y E la compra (el servidor cobra y decide)
@@ -3809,6 +3859,13 @@ const ctfFlags = createCtfFlags({ scene });
 let zombieBuyTarget = null;
 /** Ventajas que tiene el jugador (ZOMBIE_PERKS): no se compran dos veces. */
 let zombiePerks = new Set();
+/** Ya se pagó el cartel de revivir para la siguiente oleada (lo dice zombie_state). */
+let zombieRevivePaid = false;
+/** ¿Hay algún aliado caído (que no sea zombi)? */
+function zombieFallenAllies() {
+  for (const [id, e] of net.remotePlayers) if (!isZombieId(id) && e.alive === false) return true;
+  return false;
+}
 /** Armas que el jugador ya mejoró en la máquina. */
 let zombieUpgraded = new Set();
 /** Lo que cuesta y lo que dice el aviso de una compra; `cost` null si no se puede (ventaja que ya se tiene). */
@@ -3821,6 +3878,11 @@ function zombieBuyInfo(t) {
     return { cost: ZOMBIE_CONFIG.costs.upgrade, text: `Mejorar ${wallWeaponLabel(eq)} (daño ×${ZOMBIE_CONFIG.upgradeDamageMult})` };
   }
   if (t.kind === 'box') return { cost: ZOMBIE_CONFIG.costs.mysteryBox, text: 'Caja de armas: un arma al azar' };
+  if (t.kind === 'revive') {
+    if (zombieRevivePaid) return { cost: null, text: 'Pagado: los caídos vuelven en la siguiente oleada' };
+    if (!zombieFallenAllies()) return { cost: null, text: 'Revivir aliados: no hay nadie caído' };
+    return { cost: ZOMBIE_CONFIG.costs.revive, text: 'Revivir aliados (vuelven en la siguiente oleada)' };
+  }
   if (t.kind === 'grenade') {
     if ((localPlayer.throwableCount?.() ?? 0) >= ZOMBIE_CONFIG.grenadeMax) return { cost: null, text: `Ya llevas ${ZOMBIE_CONFIG.grenadeMax} granadas` };
     return { cost: ZOMBIE_CONFIG.costs.grenades, text: `Comprar ${ZOMBIE_CONFIG.grenadePack} granadas` };
@@ -3873,7 +3935,10 @@ function updateZombieAvatars() {
     const p = root.position;
     if (!legless && entry.alive !== false && (entry.hp ?? 1) > 0 && Math.hypot(p.x - localPlayer.x, p.z - localPlayer.z) < 90) {
       const swipe = entry.zombieAttackAt ? (nowMs - entry.zombieAttackAt) / ZOMBIE_SWIPE_MS : -1;
-      applyZombiePose(root, { time: nowMs / 1000, seed: (entry.zombieSeed ??= Math.random() * 100), swipe });
+      // El jefe que arroja algo: la preparación dura lo que tarda en soltarlo (zombie_throw)
+      const throwT = entry.zombieThrowAt ? (nowMs - entry.zombieThrowAt) / entry.zombieThrowMs : -1;
+      const climb = entry.moveMode === MOVE_MODE.VAULT_CLIMB;
+      applyZombiePose(root, { time: nowMs / 1000, seed: (entry.zombieSeed ??= Math.random() * 100), swipe, throwT, climb });
     }
     if (!mask) continue;
     // Los huesos se buscan una vez por avatar (si se rehace, el nuevo no los trae guardados)
@@ -4608,7 +4673,10 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
   // Los vehículos antes que los jugadores remotos: los conductores agarran el volante o el manubrio de este fotograma
   vehicleView.update(dt, net.serverClock.renderTime(performance.now()));
   net.updateInterpolation(dt, world, planeState, currentMap, camera);
-  if (zombieHud.isActive()) updateZombieAvatars(); // tras animar: los clips devuelven la escala de los huesos
+  if (zombieHud.isActive()) {
+    updateZombieAvatars(); // tras animar: los clips devuelven la escala de los huesos
+    zombieThrows.update(performance.now(), dt); // después: va en las manos del jefe ya puesto en su postura
+  }
   remoteFootprints.update(net.remotePlayers, camera.position, currentMap);
   recordReplayFrame();
   // Repetición al morir: tapa la cámara del espectador; los jugadores de verdad no se ven (están donde están ahora;

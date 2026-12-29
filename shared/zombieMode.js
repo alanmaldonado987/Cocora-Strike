@@ -19,6 +19,7 @@ export const ZOMBIE_MAP_IDS = Object.freeze(['pueblo_atomico', 'carguero']);
  *  - perkStations: puestos donde se compra una ventaja de ZOMBIE_PERKS.
  *  - upgradeStation: la máquina que mejora el arma que se lleva en la mano (`costs.upgrade`).
  *  - grenadeStation: donde se compran las granadas (`costs.grenades`).
+ *  - reviveStation: el cartel donde se paga (`costs.revive`) para que los aliados caídos vuelvan en la siguiente oleada.
  *  - startSpots: donde empiezan los jugadores (franja del centro).
  *  - spawnZ / spawnX: los bordes norte y sur. Los zombis nacen en manada en cualquier sitio libre de las franjas
  *    abiertas (el servidor lo sortea); estos puntos solo se usan si no encuentra ninguno.
@@ -52,6 +53,8 @@ export const ZOMBIE_LAYOUT = Object.freeze({
   upgradeStation: Object.freeze({ x: 64, z: 30.4 }),
   /** Puesto de granadas, en la franja del centro. */
   grenadeStation: Object.freeze({ x: -10, z: 30.4 }),
+  /** Cartel para revivir aliados, en la franja del centro. */
+  reviveStation: Object.freeze({ x: 10, z: -30.4 }),
   startSpots: Object.freeze([
     Object.freeze({ x: -3, z: -24 }),
     Object.freeze({ x: 3, z: -24 }),
@@ -161,17 +164,20 @@ export const ZOMBIE_CONFIG = Object.freeze({
   /** Hora de la partida: de noche, con la niebla y la luz tenue del modo. */
   timeOfDay: 'night',
 
-  // ---- Rondas ----
-  /** Pausa entre el último zombi de una ronda y el comienzo de la siguiente (ms). */
-  roundBreakMs: 5000,
+  // ---- Rondas y oleadas ----
+  /** Cada ronda llega en `wavesPerRound` oleadas; tras la última sale el jefe. Entre oleadas hay `waveBreakMs` para
+   *  comprar y, tras el jefe, `roundBreakMs` (ms). Quien cae solo vuelve si un aliado paga el cartel de revivir. */
+  wavesPerRound: 3,
+  waveBreakMs: 12000,
+  roundBreakMs: 25000,
   /** Espera al empezar la partida antes de la ronda 1 (ms). */
-  firstRoundDelayMs: 6000,
+  firstRoundDelayMs: 10000,
   /** Zombis vivos a la vez; el resto de la ronda espera en cola. */
   maxAlive: 36,
   /** Tiempo entre una manada y la siguiente (ms): baja con la ronda hasta el mínimo. */
-  spawnIntervalMs: 4200,
+  spawnIntervalMs: 3600,
   spawnIntervalDecay: 0.92,
-  spawnIntervalMinMs: 1100,
+  spawnIntervalMinMs: 1000,
   /** Una manada nace entre estas distancias del jugador más cercano (m): ni encima ni a un minuto de camino. */
   spawnMinDist: 15,
   spawnMaxDist: 46,
@@ -181,22 +187,34 @@ export const ZOMBIE_CONFIG = Object.freeze({
 
   // ---- Zombis ----
   /** Vida: baseHp en la ronda 1, +hpPerRound por ronda hasta hpLinearUntil; después ×hpGrowth por ronda. */
-  baseHp: 180,
-  hpPerRound: 130,
+  baseHp: 160,
+  hpPerRound: 125,
   hpLinearUntil: 9,
   hpGrowth: 1.12,
-  /** Velocidad (m/s): caminan, trotan (desde jogFromRound) y corren (desde sprintFromRound). */
-  walkSpeed: 3.2,
-  jogSpeed: 5.2,
-  sprintSpeed: 7.2,
-  jogFromRound: 1,
-  sprintFromRound: 2,
-  /** Golpe: daño, alcance (m) y tiempo entre golpes (ms). Con 100 de vida, tres golpes tumban. */
-  hitDamage: 45,
+  /** Velocidad (m/s): caminan, trotan (desde jogFromRound) y corren (desde sprintFromRound). Corriendo ganan
+   *  sprintSpeedPerRound por ronda hasta sprintSpeedMax. */
+  walkSpeed: 3.6,
+  jogSpeed: 5.6,
+  sprintSpeed: 7.4,
+  jogFromRound: 2,
+  sprintFromRound: 5,
+  sprintSpeedPerRound: 0.1,
+  sprintSpeedMax: 8.4,
+  /** Golpe: hitDamageStart en la ronda 1 y hitDamagePerRound más por ronda, hasta hitDamage. Alcance (m) y tiempo
+   *  entre golpes (ms). Con 100 de vida, al principio aguantas cinco golpes; desde la ronda 6, dos. */
+  hitDamageStart: 20,
+  hitDamagePerRound: 6,
+  hitDamage: 50,
   hitRange: 1.3,
   hitCooldownMs: 650,
   /** Respiro de quien recibe un golpe (ms): rodeado por la manada, no le pegan todos a la vez (al jefe no lo frena). */
   hitGraceMs: 400,
+  /** Trepan desde climbFromRound: si su presa está a más de climbMinHeight m por encima y a menos de climbReach m,
+   *  suben por lo que tengan delante (un árbol, una pared) a climbSpeed m/s. */
+  climbFromRound: 3,
+  climbMinHeight: 1.3,
+  climbReach: 3,
+  climbSpeed: 4.2,
   /** Personajes con que se dibujan los zombis (shared/loadout.js). */
   characters: Object.freeze(['zombi1', 'zombi2', 'zombi3', 'zombi4', 'zombi5', 'zombi6', 'zombi7']),
 
@@ -317,27 +335,62 @@ export const ZOMBIE_CONFIG = Object.freeze({
     summonCount: 4,
     /** Se cura esta parte de su vida por segundo si lleva `regenDelayMs` sin recibir daño. */
     regenPerSec: 0.03,
-    regenDelayMs: 3000
+    regenDelayMs: 3000,
+    /** Lanzamiento (todos los jefes, además de lo suyo): cada `throwEveryMs`, si su presa está entre `throwMin` y
+     *  `throwMax` m, se para, levanta una piedra, un terrón o un trozo de casa caída (`throwWindupMs`) y lo arroja en
+     *  arco con gravedad `throwGravity`. Vuela `throwFlightBaseS` más `throwFlightPerM` por metro (hasta
+     *  `throwFlightMaxS`). Hace `throwDamage` a quien toque (a menos de `throwHitRadius` m) y, al caer, hasta
+     *  `throwSplashDamage` a quien esté a menos de `throwSplashRadius` m. Apunta a donde va a estar su presa. */
+    throwEveryMs: 3600,
+    throwMin: 7,
+    throwMax: 40,
+    throwWindupMs: 750,
+    throwGravity: 18,
+    throwFlightBaseS: 0.55,
+    throwFlightPerM: 0.03,
+    throwFlightMaxS: 1.6,
+    throwDamage: 42,
+    throwHitRadius: 1.1,
+    throwSplashRadius: 3,
+    throwSplashDamage: 18,
+    /** Arroja un trozo de casa si hay una casa caída a menos de esto (m) de él. */
+    throwDebrisNear: 25
   }),
 
   // ---- Costos: la caja de armas y la máquina de mejora ----
   costs: Object.freeze({
     mysteryBox: 950,
     upgrade: 5000,
-    grenades: 400
+    grenades: 400,
+    /** Revivir a todos los aliados caídos (vuelven al empezar la siguiente oleada). */
+    revive: 2500
   })
 });
 
 /**
- * Zombis de una ronda: una docena en la primera y muchas manadas desde la 10. Crece con el cuadrado de la ronda y
+ * Zombis de una ronda: doce en la primera y muchas manadas desde la 10. Crece con el cuadrado de la ronda y
  * con los jugadores.
  * @param {number} round
  * @param {number} [players]
  */
 export function zombiesForRound(round, players = 1) {
   const r = Math.max(1, Math.floor(round));
-  const base = 8 + r * 4 + 0.3 * r * r;
+  const base = 8 + r * 3.5 + 0.4 * r * r;
   return Math.round(base * zombieCrowdScale(players).count);
+}
+
+/**
+ * Zombis de la oleada `wave` (1..waves) de una ronda de `total`: cada oleada trae algo más que la anterior (pesos
+ * waves + 1, waves + 2…) y entre todas suman `total`.
+ * @param {number} total
+ * @param {number} wave
+ * @param {number} [waves]
+ */
+export function zombiesForWave(total, wave, waves = ZOMBIE_CONFIG.wavesPerRound) {
+  const w = Math.max(1, Math.min(waves, Math.floor(wave)));
+  const sum = waves * waves + (waves * (waves + 1)) / 2;
+  const upTo = (k) => k * waves + (k * (k + 1)) / 2;
+  return Math.round((total * upTo(w)) / sum) - Math.round((total * upTo(w - 1)) / sum);
 }
 
 /**
@@ -373,8 +426,26 @@ export function zombieSpeedForRound(round, roll = 0, cfg = ZOMBIE_CONFIG) {
   // La primera ronda de cada paso mezcla: un tercio sigue al paso anterior
   const first = round === cfg.jogFromRound || round === cfg.sprintFromRound;
   if (pace === 'jog') return first && roll < 0.34 ? cfg.walkSpeed : cfg.jogSpeed;
-  return first && roll < 0.34 ? cfg.jogSpeed : cfg.sprintSpeed;
+  if (first && roll < 0.34) return cfg.jogSpeed;
+  return Math.min(cfg.sprintSpeedMax, cfg.sprintSpeed + cfg.sprintSpeedPerRound * (Math.floor(round) - cfg.sprintFromRound));
 }
+
+/**
+ * Daño del golpe de un zombi en la ronda: flojo al principio, completo desde la ronda 6.
+ * @param {number} round
+ * @param {typeof ZOMBIE_CONFIG} [cfg]
+ */
+export function zombieHitForRound(round, cfg = ZOMBIE_CONFIG) {
+  const r = Math.max(1, Math.floor(round));
+  return Math.min(cfg.hitDamage, cfg.hitDamageStart + cfg.hitDamagePerRound * (r - 1));
+}
+
+/**
+ * ¿Trepan los zombis de esta ronda?
+ * @param {number} round
+ * @param {typeof ZOMBIE_CONFIG} [cfg]
+ */
+export const zombiesClimbInRound = (round, cfg = ZOMBIE_CONFIG) => round >= cfg.climbFromRound;
 
 /**
  * Tiempo entre zombis en la ronda (ms).

@@ -1,17 +1,18 @@
 //! El Modo Zombie (`zombis.rs`): las pruebas de sala de `test/zombieMode.test.js` del commit 26bb48ad, que iban contra el
 //! servidor de Node.
 
-use super::{avisos, jugando, lugar, mapa, pedir, poner_en, ticks};
+use super::{avisos, jugando, lugar, mapa, pedir, poner, poner_en, ticks};
 use crate::combate::{Atacante, Dano};
 use crate::equipos::Tipo;
 use crate::jugador::Punto;
 use crate::sala::Fase;
 use crate::zombis::Zombis;
 use crate::Sala;
+use cocora_math::js;
 use cocora_rules::arma::{arma, Zona};
 use cocora_rules::zombis::{
-    escala_por_jugadores, vida_de_la_ronda, zombis_de_la_ronda, BRAZO_DER, BRAZO_IZQ, PIERNA_DER,
-    PIERNA_IZQ,
+    escala_por_jugadores, golpe_de_la_ronda, vida_de_la_ronda, zombis_de_la_oleada,
+    zombis_de_la_ronda, BRAZO_DER, BRAZO_IZQ, PIERNA_DER, PIERNA_IZQ,
 };
 use cocora_rules::zombis_datos as cfg;
 use cocora_sim::config_datos::move_mode;
@@ -153,19 +154,24 @@ fn las_rondas_traen_manadas_en_sitios_al_azar_y_al_matarlas_sale_el_jefe_y_luego
     assert_eq!(zm(&s).ronda, 1.0);
     assert!(zm(&s).peleando);
     let total = zombis_de_la_ronda(1.0, 1.0);
+    let olas = cfg::WAVES_PER_ROUND;
+    let primera = zombis_de_la_oleada(total, 1.0, olas);
+    assert!(primera < total);
     let ronda = avisos(&mut s, "zombie_round")
         .pop()
         .expect("avisó la ronda");
-    assert_eq!(ronda, json!({ "round": 1.0, "total": total }));
+    let aviso =
+        json!({ "round": 1.0, "total": total, "wave": 1.0, "waves": olas, "waveTotal": primera });
+    assert_eq!(ronda, aviso);
 
     // La primera manada: de 4 a 7, todos juntos, lejos de los bordes fijos de antes y a tiro de la persona
     let manada = zombis_vivos(&s);
     let cuantos = manada.len() as f64;
     assert!(
-        (cfg::PACK_MIN..=cfg::PACK_MAX).contains(&cuantos),
+        cuantos <= cfg::PACK_MAX && (cuantos >= cfg::PACK_MIN || cuantos == primera),
         "{cuantos}"
     );
-    assert_eq!(zm(&s).por_salir, total - cuantos);
+    assert_eq!(zm(&s).por_salir, primera - cuantos);
     let sitios: Vec<[f64; 2]> = { manada.iter() }
         .map(|&i| [s.jugadores[i].cuerpo.x, s.jugadores[i].cuerpo.z])
         .collect();
@@ -189,7 +195,7 @@ fn las_rondas_traen_manadas_en_sitios_al_azar_y_al_matarlas_sale_el_jefe_y_luego
         vueltas += 1;
     }
     assert_eq!(zm(&s).por_salir, 0.0);
-    assert_eq!(zombis_vivos(&s).len(), total as usize);
+    assert_eq!(zombis_vivos(&s).len(), primera as usize);
     for i in zombis_vivos(&s) {
         let z = &s.jugadores[i];
         assert!(z.id.starts_with("zombie_1_"), "{}", z.id);
@@ -198,11 +204,41 @@ fn las_rondas_traen_manadas_en_sitios_al_azar_y_al_matarlas_sale_el_jefe_y_luego
         assert_eq!(z.lleva.equipped, "fists");
     }
 
-    // Mueren todos: la ronda no acaba, viene el jefe
-    for i in zombis_vivos(&s) {
-        let id = s.jugadores[i].id.clone();
-        golpe(&mut s, &id, "p1", 99_999.0, con("pistol"));
+    // Mueren todos: cae la primera oleada y viene una pausa para comprar; luego las otras dos
+    let matar_a_todos = |s: &mut Sala| {
+        for i in zombis_vivos(s) {
+            let id = s.jugadores[i].id.clone();
+            golpe(s, &id, "p1", 99_999.0, con("pistol"));
+        }
+    };
+    matar_a_todos(&mut s);
+    assert_eq!(zm(&s).bajas, primera);
+    s.sacar_avisos();
+    ticks(&mut s, 1);
+    assert!(!zm(&s).peleando);
+    let pausa = avisos(&mut s, "zombie_round");
+    let aviso = json!({ "round": 1.0, "wave": 1.0, "waves": olas, "waveCleared": true, "nextInMs": cfg::WAVE_BREAK_MS });
+    assert_eq!(pausa, vec![aviso]);
+    let espera = (cfg::WAVE_BREAK_MS / super::TICK) as usize;
+    ticks(&mut s, espera - 2);
+    assert_eq!((zm(&s).oleada, zm(&s).peleando), (1.0, false));
+    for oleada in 2..=(olas as usize) {
+        ticks(&mut s, if oleada == 2 { 3 } else { espera + 1 });
+        assert_eq!((zm(&s).oleada, zm(&s).peleando), (oleada as f64, true));
+        let mut vueltas = 0;
+        while zm(&s).por_salir > 0.0 && vueltas < 2000 {
+            ticks(&mut s, 1);
+            vueltas += 1;
+        }
+        let suyos = zombis_de_la_oleada(total, oleada as f64, olas);
+        assert_eq!(zombis_vivos(&s).len(), suyos as usize, "oleada {oleada}");
+        matar_a_todos(&mut s);
+        if oleada < olas as usize {
+            ticks(&mut s, 1);
+            assert!(!zm(&s).peleando);
+        }
     }
+    // Tras la última, la ronda no acaba: viene el jefe
     assert_eq!(zm(&s).bajas, total);
     s.sacar_avisos();
     ticks(&mut s, 1);
@@ -388,10 +424,11 @@ fn rodeada_por_la_manada_a_una_persona_no_le_pegan_todos_a_la_vez() {
     let respiro = (cfg::HIT_GRACE_MS / super::TICK) as usize;
     ticks(&mut s, respiro - 1);
     assert_eq!(avisos(&mut s, "zombie_attack").len(), 1);
-    assert_eq!(hp(&s, "p1"), cfg::PLAYER_HP - cfg::HIT_DAMAGE);
+    let golpe = golpe_de_la_ronda(1.0);
+    assert_eq!(hp(&s, "p1"), cfg::PLAYER_HP - golpe);
     ticks(&mut s, 2);
     assert_eq!(avisos(&mut s, "zombie_attack").len(), 1);
-    assert_eq!(hp(&s, "p1"), cfg::PLAYER_HP - 2.0 * cfg::HIT_DAMAGE);
+    assert_eq!(hp(&s, "p1"), cfg::PLAYER_HP - 2.0 * golpe);
 }
 
 #[test]
@@ -409,19 +446,23 @@ fn un_zombi_llega_hasta_la_persona_y_la_golpea_y_sin_nadie_en_pie_termina_la_par
         ticks(&mut s, 1);
         tardo += 1;
     }
-    assert_eq!(hp(&s, "p1"), cfg::PLAYER_HP - cfg::HIT_DAMAGE);
+    // En la primera oleada pegan flojo
+    let golpe = golpe_de_la_ronda(1.0);
+    assert!(golpe < cfg::HIT_DAMAGE / 2.0);
+    assert_eq!(hp(&s, "p1"), cfg::PLAYER_HP - golpe);
     let c = &s.jugadores[&z].cuerpo;
     assert!(js_hypot(c.x - x, c.z - zz) < cfg::HIT_RANGE + 0.5);
     let zarpazos = avisos(&mut s, "zombie_attack");
     assert_eq!(zarpazos, vec![json!({ "zombieId": z, "targetId": "p1" })]);
-    // El segundo golpe llega tras hitCooldownMs, y el tercero la tumba
+    // El segundo golpe llega tras hitCooldownMs, y siguen hasta tumbarla
     let espera = (cfg::HIT_COOLDOWN_MS / super::TICK) as usize;
     ticks(&mut s, espera - 2);
-    assert_eq!(hp(&s, "p1"), cfg::PLAYER_HP - cfg::HIT_DAMAGE);
+    assert_eq!(hp(&s, "p1"), cfg::PLAYER_HP - golpe);
     ticks(&mut s, 4);
-    assert_eq!(hp(&s, "p1"), cfg::PLAYER_HP - 2.0 * cfg::HIT_DAMAGE);
+    assert_eq!(hp(&s, "p1"), cfg::PLAYER_HP - 2.0 * golpe);
     assert!(s.jugadores["p1"].vivo);
-    ticks(&mut s, espera + 2);
+    let faltan = js::ceil(cfg::PLAYER_HP / golpe) as usize - 2;
+    ticks(&mut s, (espera + 1) * faltan);
     assert!(!s.jugadores["p1"].vivo);
     assert_eq!(s.fase, Fase::Terminada);
     let fin = avisos(&mut s, "game_over").pop().expect("hubo final");
@@ -458,7 +499,7 @@ fn la_vida_vuelve_sola_y_quien_cae_vuelve_en_la_ronda_siguiente() {
     ticks(&mut s, 60);
     assert_eq!(hp(&s, "p1"), cfg::PLAYER_HP);
 
-    // Cae p2: la partida sigue y vuelve al empezar la ronda, con el equipo inicial y sus puntos
+    // Cae p2: la partida sigue, pero no vuelve sola, ni en la siguiente ronda
     let z = zombi_nuevo(&mut s);
     dar_puntos(&mut s, "p2", 1234.0);
     golpe(&mut s, "p2", &z, 999.0, con("zombie"));
@@ -466,6 +507,20 @@ fn la_vida_vuelve_sola_y_quien_cae_vuelve_en_la_ronda_siguiente() {
     assert_eq!(s.fase, Fase::Jugando);
     s.sacar_avisos();
     s.empezar_ronda_de_zombis(2.0);
+    assert!(!s.jugadores["p2"].vivo, "sin el cartel no vuelve");
+    assert!(avisos(&mut s, "zombie_respawn").is_empty());
+
+    // p1 paga el cartel de revivir: lejos de él no se puede, y vuelve al empezar la siguiente oleada
+    dar_puntos(&mut s, "p1", cfg::COSTS_REVIVE + 100.0);
+    assert!(!comprar(&mut s, "revive", "revive"), "lejos del cartel");
+    llevar_a(&mut s, "p1", cfg::REVIVE_STATION);
+    assert!(comprar(&mut s, "revive", "revive"));
+    assert_eq!(puntos(&s, "p1"), 100.0);
+    assert_eq!(avisos(&mut s, "zombie_revive")[0]["by"], "p1");
+    dar_puntos(&mut s, "p1", 9_000.0);
+    assert!(!comprar(&mut s, "revive", "revive"), "ya está pagado");
+    assert!(!s.jugadores["p2"].vivo, "no vuelve ya");
+    s.empezar_oleada(2.0);
     let p2 = &s.jugadores["p2"];
     assert!(p2.vivo);
     assert_eq!(p2.hp, cfg::PLAYER_HP);
@@ -474,6 +529,35 @@ fn la_vida_vuelve_sola_y_quien_cae_vuelve_en_la_ronda_siguiente() {
     let vuelve = avisos(&mut s, "zombie_respawn").pop().expect("avisó");
     assert_eq!(vuelve["playerId"], "p2");
     assert_eq!(vuelve["loadout"]["equipped"], cfg::START_WEAPON);
+    // Sin nadie caído, el cartel no cobra
+    assert!(!comprar(&mut s, "revive", "revive"));
+    assert_eq!(puntos(&s, "p1"), 9_000.0);
+}
+
+#[test]
+fn sin_barreras_compradas_los_zombis_solo_nacen_en_la_franja_del_centro() {
+    let mut s = partida(1);
+    let p1 = lugar(&s, "p1");
+    s.jugadores[p1].dios = true;
+    s.empezar_ronda_de_zombis(12.0);
+    sin_cola(&mut s);
+    // Manadas alrededor de un punto pegado a la barrera cerrada del este (como la que llama un jefe a su lado): se
+    // reparten hasta 3,5 m, pero ninguna nace del otro lado
+    let borde = { cfg::BARRIERS.iter() }
+        .map(|b| b.1.abs())
+        .fold(f64::INFINITY, f64::min);
+    let mut vistos = 0;
+    for k in 0..40 {
+        let z = -40.0 + 2.0 * k as f64;
+        s.aparecer_manada(cfg::PACK_MAX_SIZE, Some([borde - 0.8, z]));
+        for i in zombis_vivos(&s) {
+            let x = s.jugadores[i].cuerpo.x;
+            assert!(x < borde, "{} nació en x = {x}", s.jugadores[i].id);
+            s.jugadores[i].vivo = false;
+            vistos += 1;
+        }
+    }
+    assert!(vistos > 100, "{vistos}");
 }
 
 #[test]
@@ -853,7 +937,7 @@ fn las_extremidades_se_pierden_por_el_lado_del_disparo() {
     ticks(&mut s, 1);
     assert_eq!(
         hp(&s, "p1"),
-        cfg::PLAYER_HP - cfg::HIT_DAMAGE * cfg::LIMBS_NO_ARMS_DAMAGE
+        cfg::PLAYER_HP - golpe_de_la_ronda(1.0) * cfg::LIMBS_NO_ARMS_DAMAGE
     );
 }
 
@@ -881,8 +965,234 @@ fn con_mas_personas_hay_mas_zombis_con_mas_vida_y_pegan_mas() {
         .expect("golpeó a alguien");
     assert_eq!(
         hp(&s, golpeada),
-        cfg::PLAYER_HP - cfg::HIT_DAMAGE * escala.hit_damage
+        cfg::PLAYER_HP - golpe_de_la_ronda(1.0) * escala.hit_damage
     );
+}
+
+#[test]
+fn en_las_primeras_oleadas_caminan_y_pegan_flojo_y_luego_corren_y_pegan_fuerte() {
+    let mut s = partida(1);
+    let p1 = lugar(&s, "p1");
+    s.jugadores[p1].dios = true;
+    let de_la_ronda = |s: &mut Sala, ronda: f64| {
+        s.empezar_ronda_de_zombis(ronda);
+        let z = zombi_nuevo(s);
+        let zombi = s.jugadores[&z].zombi.as_deref().expect("es zombi").clone();
+        (zombi.rapidez(), zombi.golpe())
+    };
+    let (rapidez, golpe) = de_la_ronda(&mut s, 1.0);
+    assert_eq!((rapidez, golpe), (cfg::WALK_SPEED, golpe_de_la_ronda(1.0)));
+    let (rapidez, golpe) = de_la_ronda(&mut s, 12.0);
+    assert!(rapidez > cfg::SPRINT_SPEED, "{rapidez}");
+    assert_eq!(golpe, cfg::HIT_DAMAGE);
+}
+
+/// Un árbol grande del pueblo (tronco de 1 m y 7,7 m de alto): su caja.
+fn un_arbol(s: &mut Sala) -> ([f64; 4], f64) {
+    let todos = mapa(s).colisionadores().todos();
+    let arbol = { todos.iter() }
+        .find(|c| {
+            let [a, b, c2, d] = c.xz();
+            c.enabled
+                && b - a < 1.1
+                && d - c2 < 1.1
+                && c.max_y() - c.min_y() > 7.0
+                && a.abs() < 60.0
+        })
+        .expect("hay árboles");
+    (arbol.xz(), arbol.max_y())
+}
+
+#[test]
+fn desde_su_ronda_los_zombis_trepan_al_arbol_donde_se_subio_la_persona() {
+    for (ronda, sube) in [(1.0, false), (cfg::CLIMB_FROM_ROUND, true)] {
+        let mut s = partida(1);
+        s.empezar_ronda_de_zombis(ronda);
+        sin_cola(&mut s);
+        for i in zombis_vivos(&s) {
+            s.jugadores[i].vivo = false;
+        }
+        let p1 = lugar(&s, "p1");
+        s.jugadores[p1].dios = true;
+        let (caja, alto) = un_arbol(&mut s);
+        let centro = [(caja[0] + caja[1]) / 2.0, (caja[2] + caja[3]) / 2.0];
+        poner(&mut s, p1, [centro[0], alto, centro[1]]);
+        let z = zombi_nuevo(&mut s);
+        llevar_a(&mut s, &z, [centro[0] + 2.5, centro[1]]);
+        let mut trepo = false;
+        for _ in 0..120 {
+            ticks(&mut s, 1);
+            trepo |= s.jugadores[&z].cuerpo.move_mode == move_mode::VAULT_CLIMB;
+            if s.jugadores[&z].cuerpo.y > alto - 0.3 {
+                break;
+            }
+        }
+        let y = s.jugadores[&z].cuerpo.y;
+        assert_eq!(y > alto - 0.3, sube, "ronda {ronda}: llegó a {y} de {alto}");
+        assert_eq!(trepo, sube, "ronda {ronda}");
+        if sube {
+            // Arriba, se le echa encima y la golpea
+            ticks(&mut s, 40);
+            let zarpazos = avisos(&mut s, "zombie_attack");
+            assert!(!zarpazos.is_empty(), "no la alcanzó arriba");
+        }
+    }
+}
+
+/// Una jardinera del pueblo (caja de 4 × 3 m y 1,77 m de alto): `(caja xz, alto)`.
+fn una_jardinera(s: &mut Sala) -> ([f64; 4], f64) {
+    let todos = mapa(s).colisionadores().todos();
+    let jardinera = { todos.iter() }
+        .find(|c| {
+            let [a, b, c2, d] = c.xz();
+            let (ancho, largo) = (b - a, d - c2);
+            c.enabled
+                && (c.max_y() - c.min_y() - 1.771).abs() < 0.05
+                && ((ancho - 4.0).abs() < 0.05 && (largo - 3.0).abs() < 0.05
+                    || (ancho - 3.0).abs() < 0.05 && (largo - 4.0).abs() < 0.05)
+                && a.abs() < 60.0
+        })
+        .expect("hay jardineras");
+    (jardinera.xz(), jardinera.max_y())
+}
+
+#[test]
+fn desde_la_ronda_1_suben_a_la_jardinera_y_pegan_hacia_arriba() {
+    let mut s = partida(1);
+    s.empezar_ronda_de_zombis(1.0);
+    sin_cola(&mut s);
+    for i in zombis_vivos(&s) {
+        s.jugadores[i].vivo = false;
+    }
+    let p1 = lugar(&s, "p1");
+    s.jugadores[p1].dios = true;
+    let (caja, alto) = una_jardinera(&mut s);
+    let centro = [(caja[0] + caja[1]) / 2.0, (caja[2] + caja[3]) / 2.0];
+    // En el centro, lejos de cualquier borde: abajo nadie la alcanza
+    poner(&mut s, p1, [centro[0], alto, centro[1]]);
+    let z = zombi_nuevo(&mut s);
+    let lado = if caja[1] - caja[0] < caja[3] - caja[2] {
+        [1.0, 0.0]
+    } else {
+        [0.0, 1.0]
+    };
+    let fuera = (if lado[0] > 0.0 {
+        caja[1] - caja[0]
+    } else {
+        caja[3] - caja[2]
+    }) / 2.0
+        + 0.6;
+    llevar_a(
+        &mut s,
+        &z,
+        [centro[0] + lado[0] * fuera, centro[1] + lado[1] * fuera],
+    );
+    let mut subio = false;
+    for _ in 0..120 {
+        ticks(&mut s, 1);
+        if s.jugadores[&z].cuerpo.y > alto - 0.3 {
+            subio = true;
+            break;
+        }
+    }
+    let y = s.jugadores[&z].cuerpo.y;
+    assert!(
+        subio,
+        "en la ronda 1 no subió a la jardinera: llegó a {y} de {alto}"
+    );
+    ticks(&mut s, 40);
+    assert!(
+        !avisos(&mut s, "zombie_attack").is_empty(),
+        "arriba no la alcanzó"
+    );
+
+    // Al borde, el de abajo le pega con los brazos estirados sin tener que subir
+    let mut s = partida(1);
+    s.empezar_ronda_de_zombis(1.0);
+    sin_cola(&mut s);
+    for i in zombis_vivos(&s) {
+        s.jugadores[i].vivo = false;
+    }
+    let p1 = lugar(&s, "p1");
+    s.jugadores[p1].dios = true;
+    let borde = fuera - 0.6 - 0.3;
+    poner(
+        &mut s,
+        p1,
+        [
+            centro[0] + lado[0] * borde,
+            alto,
+            centro[1] + lado[1] * borde,
+        ],
+    );
+    let z = zombi_nuevo(&mut s);
+    llevar_a(
+        &mut s,
+        &z,
+        [centro[0] + lado[0] * fuera, centro[1] + lado[1] * fuera],
+    );
+    avisos(&mut s, "zombie_attack");
+    let mut pego_abajo = false;
+    for _ in 0..30 {
+        ticks(&mut s, 1);
+        let abajo = s.jugadores[&z].cuerpo.y < alto - 1.0;
+        pego_abajo |= abajo && !avisos(&mut s, "zombie_attack").is_empty();
+    }
+    assert!(pego_abajo, "desde abajo no le pegó a quien está al borde");
+}
+
+#[test]
+fn el_jefe_se_para_y_le_arroja_algo_a_quien_esta_lejos_y_le_hace_dano_al_caer() {
+    let mut s = en_la_primera_ronda(1);
+    sin_cola(&mut s);
+    for i in zombis_vivos(&s) {
+        s.jugadores[i].vivo = false;
+    }
+    s.aparecer_jefe();
+    let jefe = format!("zombie_1{}", cfg::BOSS_SUFFIX);
+    let c = &s.jugadores["p1"].cuerpo;
+    let (x, z) = (c.x, c.z);
+    llevar_a(&mut s, &jefe, [x + 15.0, z]);
+    s.sacar_avisos();
+    // Todavía no le toca: no arroja nada nada más salir
+    ticks(&mut s, 1);
+    assert!(avisos(&mut s, "zombie_throw").is_empty());
+    llevar_a(&mut s, &jefe, [x + 15.0, z]);
+    s.jugadores[&jefe]
+        .zombi
+        .as_deref_mut()
+        .expect("es zombi")
+        .lanza_en = 0.0;
+    ticks(&mut s, 1);
+    let lanza = avisos(&mut s, "zombie_throw");
+    assert_eq!(lanza.len(), 1, "no arrojó nada");
+    let l = &lanza[0];
+    assert_eq!(l["bossId"], jefe.as_str());
+    assert!(
+        ["rock", "dirt"].contains(&l["kind"].as_str().expect("tipo")),
+        "{l}"
+    );
+    assert_eq!(l["releaseInMs"], cfg::BOSS_THROW_WINDUP_MS);
+    assert_eq!(l["g"], cfg::BOSS_THROW_GRAVITY);
+    assert!(l["vy"].as_f64().expect("vy") > 0.0, "sale hacia arriba");
+    // Quieto mientras lo levanta
+    let antes = s.jugadores[&jefe].pies();
+    ticks(&mut s, 5);
+    let ahora = s.jugadores[&jefe].pies();
+    assert!(js_hypot(ahora[0] - antes[0], ahora[2] - antes[2]) < 0.05);
+    // Cae sobre la persona quieta
+    let mut cae = Vec::new();
+    for _ in 0..60 {
+        ticks(&mut s, 1);
+        cae = avisos(&mut s, "zombie_throw_hit");
+        if !cae.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(cae.len(), 1, "no cayó");
+    assert_eq!(cae[0]["targetId"], "p1", "{}", cae[0]);
+    assert_eq!(hp(&s, "p1"), cfg::PLAYER_HP - cfg::BOSS_THROW_DAMAGE);
+    assert_eq!(zm(&s).lanzados.len(), 0);
 }
 
 #[test]

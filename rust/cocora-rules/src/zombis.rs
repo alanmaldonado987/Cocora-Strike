@@ -46,7 +46,7 @@ pub fn escala_por_jugadores(jugadores: f64) -> Escala {
 /// `zombiesForRound(round, players)`
 pub fn zombis_de_la_ronda(ronda: f64, jugadores: f64) -> f64 {
     let r = js::max(1.0, js::floor(ronda));
-    let base = 8.0 + r * 4.0 + 0.3 * r * r;
+    let base = 8.0 + r * 3.5 + 0.4 * r * r;
     js::round(base * escala_por_jugadores(jugadores).count)
 }
 
@@ -122,10 +122,35 @@ pub fn rapidez_de_la_ronda(ronda: f64, suerte: f64) -> f64 {
         };
     }
     if lento {
-        cfg::JOG_SPEED
-    } else {
-        cfg::SPRINT_SPEED
+        return cfg::JOG_SPEED;
     }
+    js::min(
+        cfg::SPRINT_SPEED_MAX,
+        cfg::SPRINT_SPEED
+            + cfg::SPRINT_SPEED_PER_ROUND * (js::floor(ronda) - cfg::SPRINT_FROM_ROUND),
+    )
+}
+
+/// `zombieHitForRound(round)`: flojo al principio, completo desde la ronda 7.
+pub fn golpe_de_la_ronda(ronda: f64) -> f64 {
+    let r = js::max(1.0, js::floor(ronda));
+    js::min(
+        cfg::HIT_DAMAGE,
+        cfg::HIT_DAMAGE_START + cfg::HIT_DAMAGE_PER_ROUND * (r - 1.0),
+    )
+}
+
+/// `zombiesForWave(total, wave, waves)`: los de una oleada; cada una algo mayor, y entre todas suman `total`.
+pub fn zombis_de_la_oleada(total: f64, oleada: f64, oleadas: f64) -> f64 {
+    let w = js::max(1.0, js::min(oleadas, js::floor(oleada)));
+    let suma = oleadas * oleadas + (oleadas * (oleadas + 1.0)) / 2.0;
+    let hasta = |k: f64| k * oleadas + (k * (k + 1.0)) / 2.0;
+    js::round((total * hasta(w)) / suma) - js::round((total * hasta(w - 1.0)) / suma)
+}
+
+/// `zombiesClimbInRound(round)`
+pub fn trepan_en_la_ronda(ronda: f64) -> bool {
+    ronda >= cfg::CLIMB_FROM_ROUND
 }
 
 /// `spawnIntervalForRound(round)`
@@ -208,22 +233,37 @@ mod pruebas {
     fn cantidad_vida_paso_y_puntos_por_ronda() {
         assert_eq!(zombis_de_la_ronda(1.0, 1.0), 12.0);
         assert_eq!(zombis_de_la_ronda(5.0, 1.0), 36.0);
-        assert!(zombis_de_la_ronda(10.0, 1.0) >= 70.0);
+        assert_eq!(zombis_de_la_ronda(10.0, 1.0), 83.0);
         for r in 2..=30 {
             let r = f64::from(r);
             assert!(zombis_de_la_ronda(r, 1.0) > zombis_de_la_ronda(r - 1.0, 1.0));
         }
         assert!(zombis_de_la_ronda(5.0, 4.0) > zombis_de_la_ronda(5.0, 1.0));
-        assert_eq!(vida_de_la_ronda(1.0), 180.0);
-        assert_eq!(vida_de_la_ronda(2.0), 310.0);
-        assert_eq!(vida_de_la_ronda(9.0), 1220.0);
-        assert_eq!(vida_de_la_ronda(10.0), js::round(1220.0 * 1.12));
-        // Trotan en la ronda 1 y corren desde la 2 (en la primera de cada paso, un tercio va al anterior)
-        assert_eq!(rapidez_de_la_ronda(1.0, 0.9), cfg::JOG_SPEED);
-        assert_eq!(rapidez_de_la_ronda(1.0, 0.0), cfg::WALK_SPEED);
-        assert_eq!(rapidez_de_la_ronda(2.0, 0.0), cfg::JOG_SPEED);
-        assert_eq!(rapidez_de_la_ronda(2.0, 0.9), cfg::SPRINT_SPEED);
-        assert_eq!(rapidez_de_la_ronda(3.0, 0.0), cfg::SPRINT_SPEED);
+        assert_eq!(vida_de_la_ronda(1.0), 160.0);
+        assert_eq!(vida_de_la_ronda(2.0), 285.0);
+        assert_eq!(vida_de_la_ronda(9.0), 1160.0);
+        assert_eq!(vida_de_la_ronda(10.0), js::round(1160.0 * 1.12));
+        // Caminan en la primera, trotan desde la 2 y corren desde la 5 (en la primera de cada paso, un tercio va al
+        // anterior); corriendo, cada ronda algo más rápido hasta el tope
+        assert_eq!(rapidez_de_la_ronda(1.0, 0.9), cfg::WALK_SPEED);
+        assert_eq!(rapidez_de_la_ronda(2.0, 0.9), cfg::JOG_SPEED);
+        assert_eq!(rapidez_de_la_ronda(2.0, 0.0), cfg::WALK_SPEED);
+        assert_eq!(rapidez_de_la_ronda(5.0, 0.0), cfg::JOG_SPEED);
+        assert_eq!(rapidez_de_la_ronda(5.0, 0.9), cfg::SPRINT_SPEED);
+        assert!(rapidez_de_la_ronda(9.0, 0.0) > cfg::SPRINT_SPEED);
+        assert_eq!(rapidez_de_la_ronda(60.0, 0.0), cfg::SPRINT_SPEED_MAX);
+        // Golpe: 20 en la primera, 6 más por ronda, y 50 desde la 6
+        let golpes: Vec<f64> = [1.0, 2.0, 4.0, 6.0, 20.0].map(golpe_de_la_ronda).to_vec();
+        assert_eq!(golpes, [20.0, 26.0, 38.0, 50.0, 50.0]);
+        assert!(!trepan_en_la_ronda(2.0) && trepan_en_la_ronda(3.0));
+        // Tres oleadas por ronda, que suman lo de la ronda
+        let oleadas =
+            |t: f64| [1.0, 2.0, 3.0].map(|w| zombis_de_la_oleada(t, w, cfg::WAVES_PER_ROUND));
+        assert_eq!(oleadas(12.0), [3.0, 4.0, 5.0]);
+        assert_eq!(oleadas(71.0), [19.0, 24.0, 28.0]);
+        for t in 1..=200 {
+            assert_eq!(oleadas(t as f64).iter().sum::<f64>(), t as f64);
+        }
         // Manadas: de 4 a 7 en la ronda 1, más grandes con las rondas, hasta el tope
         assert_eq!(talla_de_la_manada(1.0, 0.0), 4.0);
         assert_eq!(talla_de_la_manada(1.0, 0.99), 7.0);

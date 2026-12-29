@@ -5,6 +5,9 @@
 // más alto, y los dos meciéndose) y las manos caídas. El zarpazo sube los brazos y los descarga. Las piernas siguen
 // con el clip (andar, trotar, correr).
 //
+// El jefe que arroja algo (`throwT`) lo sube con las dos manos por encima de la cabeza, arqueando la espalda, y lo
+// descarga hacia delante; el zombi que trepa (`climb`) estira los brazos hacia arriba, uno y otro, pegado al tronco.
+//
 // Cada hueso se apunta en coordenadas del mundo (hacia dónde debe ir su hijo), así no depende de cómo venga orientado
 // el esqueleto de cada cuerpo.
 import * as THREE from 'three';
@@ -12,6 +15,8 @@ import * as THREE from 'three';
 const NAMES = ['Spine1', 'Head', 'LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand'];
 /** Lo que dura el zarpazo (ms). */
 export const ZOMBIE_SWIPE_MS = 480;
+/** Lo que dura la descarga del lanzamiento después de soltar, en fracciones de la preparación. */
+export const ZOMBIE_THROW_FOLLOW = 0.45;
 
 const _from = new THREE.Vector3();
 const _to = new THREE.Vector3();
@@ -54,18 +59,62 @@ function aim(bone, child, want) {
   turn(bone, _q.setFromUnitVectors(_dir.normalize(), want.normalize()));
 }
 
+/** Deja en `out` el punto entre las manos (donde va lo que arroja el jefe). false si el avatar no tiene manos. */
+export function zombieHandsPosition(root, out) {
+  const b = bonesOf(root);
+  if (!b.LeftHand || !b.RightHand) return false;
+  b.LeftHand.getWorldPosition(out);
+  b.RightHand.getWorldPosition(_to);
+  out.add(_to).multiplyScalar(0.5);
+  return true;
+}
+
+/** Brazos y tronco del lanzamiento: `t` de 0 a 1 levanta, de 1 a 1 + ZOMBIE_THROW_FOLLOW descarga. */
+function throwPose(b, t) {
+  const up = t <= 1 ? Math.sin(Math.min(1, t * 1.6) * Math.PI * 0.5) : 0;
+  const swing = t > 1 ? Math.min(1, (t - 1) / ZOMBIE_THROW_FOLLOW) : 0;
+  // Espalda arqueada hacia atrás al levantar, doblada hacia delante al descargar
+  const lean = -0.32 * up * (1 - swing) + 0.45 * Math.sin(swing * Math.PI * 0.75);
+  if (b.Spine1) turn(b.Spine1, _q.setFromAxisAngle(_left, lean));
+  const arm = (side, upper, fore, hand) => {
+    // Arriba y algo atrás con las manos juntas sobre la cabeza; en la descarga, hacia delante y abajo
+    const back = -0.35 * up * (1 - swing) + 1.1 * swing;
+    const high = 1.25 * up * (1 - swing) + (0.15 - 0.6 * swing) * swing;
+    aim(upper, fore, _want.copy(_fwd).multiplyScalar(back).addScaledVector(_left, 0.22 * side).addScaledVector(UP, high + 0.05));
+    aim(fore, hand, _want.copy(_fwd).multiplyScalar(back + 0.15).addScaledVector(_left, -0.18 * side).addScaledVector(UP, high + 0.25));
+  };
+  arm(1, b.LeftArm, b.LeftForeArm, b.LeftHand);
+  arm(-1, b.RightArm, b.RightForeArm, b.RightHand);
+}
+
+/** Brazos que trepan: uno arriba agarrado y el otro buscando más arriba, y cambian. */
+function climbPose(b, time) {
+  if (b.Spine1) turn(b.Spine1, _q.setFromAxisAngle(_left, 0.28));
+  const k = Math.sin(time * 7);
+  const arm = (side, upper, fore, hand, reach) => {
+    aim(upper, fore, _want.copy(_fwd).multiplyScalar(0.35).addScaledVector(_left, 0.2 * side).addScaledVector(UP, 0.7 + 0.5 * reach));
+    aim(fore, hand, _want.copy(_fwd).multiplyScalar(0.45).addScaledVector(_left, 0.05 * side).addScaledVector(UP, 0.8 + 0.4 * reach));
+  };
+  arm(1, b.LeftArm, b.LeftForeArm, b.LeftHand, k);
+  arm(-1, b.RightArm, b.RightForeArm, b.RightHand, -k);
+}
+
 /**
  * Pone la postura de zombi. Llamar tras `avatar.animate`.
  * @param {THREE.Object3D} root raíz del avatar (su `rotation.y` es hacia dónde mira; 0 = +Z)
- * @param {{ time: number, seed?: number, swipe?: number }} o `time` en segundos; `seed`, un número propio de cada zombi
- *   (para que no se mezan a la vez); `swipe`, avance del zarpazo de 0 a 1, o -1 si no está golpeando
+ * @param {{ time: number, seed?: number, swipe?: number, throwT?: number, climb?: boolean }} o `time` en segundos;
+ *   `seed`, un número propio de cada zombi (para que no se mezan a la vez); `swipe`, avance del zarpazo de 0 a 1, o -1
+ *   si no está golpeando; `throwT`, avance del lanzamiento del jefe (0 a 1 + ZOMBIE_THROW_FOLLOW), o -1; `climb`, si
+ *   va trepando
  */
-export function applyZombiePose(root, { time, seed = 0, swipe = -1 }) {
+export function applyZombiePose(root, { time, seed = 0, swipe = -1, throwT = -1, climb = false }) {
   const b = bonesOf(root);
   if (!b.LeftArm && !b.RightArm) return;
   const yaw = root.rotation.y;
   _fwd.set(Math.sin(yaw), 0, Math.cos(yaw));
   _left.set(Math.cos(yaw), 0, -Math.sin(yaw));
+  if (throwT >= 0 && throwT <= 1 + ZOMBIE_THROW_FOLLOW) return throwPose(b, throwT);
+  if (climb) return climbPose(b, time + seed);
   const sway = Math.sin(time * 2.1 + seed * 1.7);
   const hit = swipe >= 0 && swipe <= 1;
   // El zarpazo: arriba al empezar, abajo al acabar

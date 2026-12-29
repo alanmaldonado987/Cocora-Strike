@@ -1,10 +1,34 @@
 [
   {
-    "id": 19,
+    "id": 21,
     "fecha": "2026-12-29",
     "titulo": "Mapa nuevo: Castillo San Felipe",
     "cambios": [
       "Juega en la fortaleza de Cartagena: murallas, baterías y rampas para subir de plataforma en plataforma. Se elige en la sala, en Resurgimiento y en Carrera de armas."
+    ]
+  },
+  {
+    "id": 20,
+    "fecha": "2026-12-29",
+    "titulo": "Modo Zombie: ya no hay dónde esconderse",
+    "cambios": [
+      "Desde la primera ronda los zombis se suben a las jardineras, los carros y todo lo bajo donde te montes.",
+      "Si estás subido en algo bajo y cerca del borde, te alcanzan con los brazos estirados desde abajo."
+    ]
+  },
+  {
+    "id": 19,
+    "fecha": "2026-12-29",
+    "titulo": "Modo Zombie: oleadas, jefes y revivir",
+    "cambios": [
+      "Cada ronda llega en tres oleadas, con una pausa entre ellas para comprar armas y munición, y un descanso más largo después del jefe.",
+      "La primera ronda es la más tranquila: los zombis caminan y pegan flojo. Con cada ronda salen más, aguantan más, corren más y pegan más fuerte, y desde ya es un reto.",
+      "Desde la ronda 3 los zombis trepan: subirse a un árbol o a un techo ya no te salva.",
+      "Los jefes se paran y te arrojan piedras, terrones o pedazos de las casas que tumbaron. Si te dan, duele; si caen cerca, también.",
+      "Quien cae ya no vuelve solo: un compañero tiene que pagar el cartel de revivir y vuelve al empezar la siguiente oleada.",
+      "Los zombis ya no aparecen detrás de las barreras que no se han comprado.",
+      "Los avisos grandes de ronda y oleada salen en una sola línea, centrados en la pantalla.",
+      "Los potenciadores ya no son rombos: munición, calavera, moneda de oro y bomba con mecha, cada uno con una columna de luz de su color y chispas que suben, para verlos de lejos."
     ]
   },
   {

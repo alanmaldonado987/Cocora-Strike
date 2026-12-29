@@ -530,6 +530,15 @@ export class NetworkManager {
     s.on(S2C.ZOMBIE_BOSS, (data) => {
       this.callbacks.onZombieBoss?.(data);
     });
+    s.on(S2C.ZOMBIE_THROW, (data) => {
+      this.callbacks.onZombieThrow?.(data);
+    });
+    s.on(S2C.ZOMBIE_THROW_HIT, (data) => {
+      this.callbacks.onZombieThrowHit?.(data);
+    });
+    s.on(S2C.ZOMBIE_REVIVE, (data) => {
+      this.callbacks.onZombieRevive?.(data);
+    });
 
     // Campo de pruebas (rust/cocora-sala/src/campo.rs)
     s.on(S2C.TEST_FIELD_REPLY, (data) => this.callbacks.onTestFieldReply?.(data));

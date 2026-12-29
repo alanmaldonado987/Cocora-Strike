@@ -220,11 +220,20 @@ export const S2C = Object.freeze({
   /** Un zombi pierde una extremidad: { id, limbs } (máscara de ZOMBIE_LIMBS, shared/zombieMode.js). */
   ZOMBIE_LIMB: 'zombie_limb',
   /**
-   * El jefe de la ronda (rust/cocora-sala/src/zombis.rs), según `action`: 'incoming' { name, inMs }, 'spawn' { id, name,
+   * El jefe de la ronda, que sale tras la última oleada (rust/cocora-sala/src/zombis.rs), según `action`: 'incoming' { name, inMs }, 'spawn' { id, name,
    * ability, scale, hp, maxHp, x, y, z }, 'hp' { id, hp, maxHp }, 'slam' | 'leap' | 'summon' { id, x, y, z },
    * 'raze' { box: [minX, maxX, minZ, maxZ] } (tumbó una casa) y 'dead' { id, name }.
    */
   ZOMBIE_BOSS: 'zombie_boss',
+  /**
+   * Un jefe levanta algo para arrojarlo (rust/cocora-sala/src/zombis_lanzar.rs): { id, bossId, kind ('rock' | 'dirt' |
+   * 'debris'), x, y, z, vx, vy, vz, g, releaseInMs }. Vuela desde que lo suelta: p = p0 + v·t − ½·g·t² en y.
+   */
+  ZOMBIE_THROW: 'zombie_throw',
+  /** Cae lo arrojado: { id, kind, x, y, z, targetId } (a quién le dio, o null), o { id, dropped } si no llegó a soltarlo. */
+  ZOMBIE_THROW_HIT: 'zombie_throw_hit',
+  /** Alguien pagó el cartel de revivir: { by, name }. Los aliados caídos vuelven al empezar la siguiente oleada. */
+  ZOMBIE_REVIVE: 'zombie_revive',
   ZOMBIE_PERKS: 'zombie_perks',
   ZOMBIE_POWERUP: 'zombie_powerup',
   // Modo Carrera de armas: orden, niveles, muertes y reloj; alguien subió de nivel { playerId, level, weapon, total, loadout? }

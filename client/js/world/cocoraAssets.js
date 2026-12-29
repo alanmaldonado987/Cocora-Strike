@@ -40,6 +40,11 @@ export const COCORA_MODELS = Object.freeze({
   bandage: { url: 'loot/bandage.glb', size: 0.26 },
   // Caja militar (Meshy, tools/import_meshy_prop.mjs): la suelta quien muere y la trae el avión de suministros
   military_crate: { url: 'loot/military_crate.glb', size: 0.95 },
+  // Potenciadores del Modo Zombie (CC0, ver powerups/ en CREDITOS.md; los muestra world/zombiePowerups.js)
+  powerup_maxAmmo: { url: 'powerups/maxAmmo.glb', size: 0.75, pitch: 0.9 }, // viene acostado: de pie se lee mejor
+  powerup_instaKill: { url: 'powerups/instaKill.glb', size: 0.7 },
+  powerup_doublePoints: { url: 'powerups/doublePoints.glb', size: 0.7 },
+  powerup_nuke: { url: 'powerups/nuke.glb', size: 0.7 },
   // Regalos del evento de Navidad (npm run regalos): cerrado y abierto (desarmado), cada uno a su tamaño real
   ...Object.fromEntries(
     Object.entries(REGALOS).flatMap(([key, r]) => [

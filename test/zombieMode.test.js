@@ -9,6 +9,9 @@ import {
   zombieHpForRound,
   zombiePaceForRound,
   zombieSpeedForRound,
+  zombieHitForRound,
+  zombiesForWave,
+  zombiesClimbInRound,
   spawnIntervalForRound,
   killPoints,
   romanNumeral,
@@ -20,24 +23,35 @@ import {
   ZOMBIE_BOSSES
 } from '../shared/zombieMode.js';
 
-test('reglas: cantidad, vida, paso y puntos por ronda', () => {
-  // Una docena en la primera, muchos desde la 10, y siempre más que en la ronda anterior
-  assert.deepEqual([1, 2, 5, 10].map((r) => zombiesForRound(r)), [12, 17, 36, 78]);
+test('reglas: cantidad, vida, paso, golpe y puntos por ronda', () => {
+  // Nueve en la primera, muchos desde la 10, y siempre más que en la ronda anterior
+  assert.deepEqual([1, 2, 5, 10].map((r) => zombiesForRound(r)), [12, 17, 36, 83]);
   for (let r = 2; r <= 30; r++) assert.ok(zombiesForRound(r) > zombiesForRound(r - 1), `ronda ${r}`);
   assert.ok(zombiesForRound(5, 4) > zombiesForRound(5, 1));
-  // Vida: 180, +130 por ronda hasta la 9 y ×1,12 después
-  assert.equal(zombieHpForRound(1), 180);
-  assert.equal(zombieHpForRound(2), 310);
-  assert.equal(zombieHpForRound(9), 1220);
-  assert.equal(zombieHpForRound(10), Math.round(1220 * 1.12));
-  assert.equal(zombieHpForRound(11), Math.round(1220 * 1.12 ** 2));
-  // Paso: trotan en la ronda 1 y corren desde la 2 (en la primera de cada paso, un tercio va al anterior)
-  assert.deepEqual([1, 2, 3, 5, 9].map((r) => zombiePaceForRound(r)), ['jog', 'sprint', 'sprint', 'sprint', 'sprint']);
-  assert.equal(zombieSpeedForRound(1, 0.9), ZOMBIE_CONFIG.jogSpeed);
-  assert.equal(zombieSpeedForRound(1, 0), ZOMBIE_CONFIG.walkSpeed);
-  assert.equal(zombieSpeedForRound(2, 0), ZOMBIE_CONFIG.jogSpeed);
-  assert.equal(zombieSpeedForRound(2, 0.9), ZOMBIE_CONFIG.sprintSpeed);
-  assert.equal(zombieSpeedForRound(3, 0), ZOMBIE_CONFIG.sprintSpeed);
+  // Vida: 130, +110 por ronda hasta la 9 y ×1,12 después
+  assert.equal(zombieHpForRound(1), 160);
+  assert.equal(zombieHpForRound(2), 285);
+  assert.equal(zombieHpForRound(9), 1160);
+  assert.equal(zombieHpForRound(10), Math.round(1160 * 1.12));
+  assert.equal(zombieHpForRound(11), Math.round(1160 * 1.12 ** 2));
+  // Paso: caminan en la primera, trotan desde la 2 y corren desde la 5 (en la primera de cada paso, un tercio va
+  // al anterior); corriendo, cada ronda algo más rápido hasta el tope
+  assert.deepEqual([1, 2, 3, 5, 6, 9].map((r) => zombiePaceForRound(r)), ['walk', 'jog', 'jog', 'sprint', 'sprint', 'sprint']);
+  assert.equal(zombieSpeedForRound(1, 0.9), ZOMBIE_CONFIG.walkSpeed);
+  assert.equal(zombieSpeedForRound(2, 0.9), ZOMBIE_CONFIG.jogSpeed);
+  assert.equal(zombieSpeedForRound(2, 0), ZOMBIE_CONFIG.walkSpeed);
+  assert.equal(zombieSpeedForRound(5, 0), ZOMBIE_CONFIG.jogSpeed);
+  assert.equal(zombieSpeedForRound(5, 0.9), ZOMBIE_CONFIG.sprintSpeed);
+  assert.ok(zombieSpeedForRound(9, 0) > ZOMBIE_CONFIG.sprintSpeed);
+  assert.equal(zombieSpeedForRound(60, 0), ZOMBIE_CONFIG.sprintSpeedMax);
+  // Golpe: 20 en la primera, 6 más por ronda, y 50 desde la 6
+  assert.deepEqual([1, 2, 4, 6, 20].map((r) => zombieHitForRound(r)), [20, 26, 38, 50, 50]);
+  // Cada ronda en tres oleadas, cada una algo mayor, que suman lo de la ronda
+  assert.deepEqual([1, 2, 3].map((w) => zombiesForWave(12, w)), [3, 4, 5]);
+  assert.deepEqual([1, 2, 3].map((w) => zombiesForWave(71, w)), [19, 24, 28]);
+  for (let t = 1; t <= 200; t++) assert.equal([1, 2, 3].reduce((s, w) => s + zombiesForWave(t, w), 0), t, `total ${t}`);
+  // Trepan desde la ronda 3
+  assert.deepEqual([1, 2, 3, 9].map((r) => zombiesClimbInRound(r)), [false, false, true, true]);
   assert.ok(spawnIntervalForRound(20) < spawnIntervalForRound(1));
   assert.ok(spawnIntervalForRound(200) >= ZOMBIE_CONFIG.spawnIntervalMinMs);
   assert.equal(killPoints({}), 60);

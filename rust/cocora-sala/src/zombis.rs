@@ -41,8 +41,15 @@ use std::f64::consts::PI;
 
 /// `ZOMBIE_CORPSE_MS`: el cuerpo de un zombi queda en el suelo este tiempo antes de quitarse.
 const CUERPO_MS: f64 = 2600.0;
-/// `ZOMBIE_HIT_HEIGHT`: la diferencia de altura con la que un zombi aún alcanza a golpear.
+/// `ZOMBIE_HIT_HEIGHT`: la diferencia de altura con la que un zombi aún alcanza a golpear hacia abajo.
 const ALTO_DEL_GOLPE: f64 = 1.7;
+/// Hacia arriba alcanza más, con los brazos estirados: a quien está subido en algo bajo (una jardinera, un carro).
+const ALTO_DEL_GOLPE_ARRIBA: f64 = 2.3;
+/// Alcance de lado (m) que gana al pegarle a quien tiene más de un metro por encima (brazos estirados).
+const ALCANCE_HACIA_ARRIBA: f64 = 0.5;
+/// Hasta esta altura sobre sus pies (m) sube cualquier zombi, en cualquier ronda, a lo que tenga delante; más arriba (un
+/// árbol, un techo) solo trepan desde `climbFromRound`.
+const SUBE_A_LO_BAJO: f64 = 2.3;
 /// Radio libre que pide un zombi para nacer, y cuántos sitios se sortean antes de usar los de los bordes.
 const RADIO_AL_NACER: f64 = 0.7;
 const INTENTOS_DE_SITIO: usize = 30;
@@ -1133,7 +1140,7 @@ impl Sala {
         let (paso_suyo, golpe_suyo, pega_en) = (zombi.rapidez, zombi.golpe, zombi.pega_en);
         let (jefe, embiste) = (zombi.es_jefe(), ahora < zombi.embiste_hasta);
         let embiste_yaw = zombi.embiste_yaw;
-        let (trepa, trepaba) = (zombi.trepa && piernas < 2, zombi.trepando);
+        let (trepa_alto, trepaba) = (zombi.trepa, zombi.trepando);
         let mut lanza = ahora < zombi.lanza_hasta;
         let mut trepando = false;
         let alcance = if jefe {
@@ -1148,7 +1155,10 @@ impl Sala {
         if let Some((k, d)) = presa {
             let t = self.jugadores[k].pies();
             let alto = if jefe { 2.6 } else { ALTO_DEL_GOLPE };
-            let alcanza = d <= alcance && js::abs(t[1] - y) < alto;
+            let arriba = if jefe { 2.6 } else { ALTO_DEL_GOLPE_ARRIBA };
+            let dy = t[1] - y;
+            let estira = if dy > 1.0 { ALCANCE_HACIA_ARRIBA } else { 0.0 };
+            let alcanza = d <= alcance + estira && dy > -alto && dy < arriba;
             yaw = js::atan2(t[0] - x, t[2] - z);
             if jefe {
                 // Tumba la casa que toca, usa lo suyo y, si su presa no está ni encima ni lejísimos, le arroja algo
@@ -1162,8 +1172,10 @@ impl Sala {
                     lanza = self.lanzar_del_jefe(i, k, d);
                 }
             }
-            // Trepa por lo que tenga delante (un árbol, una pared) si su presa está en alto y cerca, hasta pasar su altura
+            // Trepa por lo que tenga delante (un árbol, una pared) si su presa está en alto y cerca, hasta pasar su altura.
+            // A lo bajo (una jardinera, un carro) sube cualquiera; a lo alto, solo desde su ronda. Sin piernas, nada
             let sobre = t[1] - y;
+            let trepa = piernas < 2 && (trepa_alto || trepaba || sobre <= SUBE_A_LO_BAJO);
             trepando = trepa
                 && if trepaba {
                     sobre > -0.3 && d < cfg::CLIMB_REACH + 1.0

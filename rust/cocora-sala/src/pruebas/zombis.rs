@@ -1039,6 +1039,108 @@ fn desde_su_ronda_los_zombis_trepan_al_arbol_donde_se_subio_la_persona() {
     }
 }
 
+/// Una jardinera del pueblo (caja de 4 × 3 m y 1,77 m de alto): `(caja xz, alto)`.
+fn una_jardinera(s: &mut Sala) -> ([f64; 4], f64) {
+    let todos = mapa(s).colisionadores().todos();
+    let jardinera = { todos.iter() }
+        .find(|c| {
+            let [a, b, c2, d] = c.xz();
+            let (ancho, largo) = (b - a, d - c2);
+            c.enabled
+                && (c.max_y() - c.min_y() - 1.771).abs() < 0.05
+                && ((ancho - 4.0).abs() < 0.05 && (largo - 3.0).abs() < 0.05
+                    || (ancho - 3.0).abs() < 0.05 && (largo - 4.0).abs() < 0.05)
+                && a.abs() < 60.0
+        })
+        .expect("hay jardineras");
+    (jardinera.xz(), jardinera.max_y())
+}
+
+#[test]
+fn desde_la_ronda_1_suben_a_la_jardinera_y_pegan_hacia_arriba() {
+    let mut s = partida(1);
+    s.empezar_ronda_de_zombis(1.0);
+    sin_cola(&mut s);
+    for i in zombis_vivos(&s) {
+        s.jugadores[i].vivo = false;
+    }
+    let p1 = lugar(&s, "p1");
+    s.jugadores[p1].dios = true;
+    let (caja, alto) = una_jardinera(&mut s);
+    let centro = [(caja[0] + caja[1]) / 2.0, (caja[2] + caja[3]) / 2.0];
+    // En el centro, lejos de cualquier borde: abajo nadie la alcanza
+    poner(&mut s, p1, [centro[0], alto, centro[1]]);
+    let z = zombi_nuevo(&mut s);
+    let lado = if caja[1] - caja[0] < caja[3] - caja[2] {
+        [1.0, 0.0]
+    } else {
+        [0.0, 1.0]
+    };
+    let fuera = (if lado[0] > 0.0 {
+        caja[1] - caja[0]
+    } else {
+        caja[3] - caja[2]
+    }) / 2.0
+        + 0.6;
+    llevar_a(
+        &mut s,
+        &z,
+        [centro[0] + lado[0] * fuera, centro[1] + lado[1] * fuera],
+    );
+    let mut subio = false;
+    for _ in 0..120 {
+        ticks(&mut s, 1);
+        if s.jugadores[&z].cuerpo.y > alto - 0.3 {
+            subio = true;
+            break;
+        }
+    }
+    let y = s.jugadores[&z].cuerpo.y;
+    assert!(
+        subio,
+        "en la ronda 1 no subió a la jardinera: llegó a {y} de {alto}"
+    );
+    ticks(&mut s, 40);
+    assert!(
+        !avisos(&mut s, "zombie_attack").is_empty(),
+        "arriba no la alcanzó"
+    );
+
+    // Al borde, el de abajo le pega con los brazos estirados sin tener que subir
+    let mut s = partida(1);
+    s.empezar_ronda_de_zombis(1.0);
+    sin_cola(&mut s);
+    for i in zombis_vivos(&s) {
+        s.jugadores[i].vivo = false;
+    }
+    let p1 = lugar(&s, "p1");
+    s.jugadores[p1].dios = true;
+    let borde = fuera - 0.6 - 0.3;
+    poner(
+        &mut s,
+        p1,
+        [
+            centro[0] + lado[0] * borde,
+            alto,
+            centro[1] + lado[1] * borde,
+        ],
+    );
+    let z = zombi_nuevo(&mut s);
+    llevar_a(
+        &mut s,
+        &z,
+        [centro[0] + lado[0] * fuera, centro[1] + lado[1] * fuera],
+    );
+    avisos(&mut s, "zombie_attack");
+    let mut pego_abajo = false;
+    for _ in 0..30 {
+        ticks(&mut s, 1);
+        let abajo = s.jugadores[&z].cuerpo.y < alto - 1.0;
+        pego_abajo |= abajo && !avisos(&mut s, "zombie_attack").is_empty();
+    }
+    assert!(pego_abajo, "desde abajo no le pegó a quien está al borde");
+}
+
 #[test]
 fn el_jefe_se_para_y_le_arroja_algo_a_quien_esta_lejos_y_le_hace_dano_al_caer() {
     let mut s = en_la_primera_ronda(1);

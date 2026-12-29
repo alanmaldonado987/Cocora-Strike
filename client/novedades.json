@@ -1,5 +1,14 @@
 [
   {
+    "id": 20,
+    "fecha": "2026-12-29",
+    "titulo": "Modo Zombie: ya no hay dónde esconderse",
+    "cambios": [
+      "Desde la primera ronda los zombis se suben a las jardineras, los carros y todo lo bajo donde te montes.",
+      "Si estás subido en algo bajo y cerca del borde, te alcanzan con los brazos estirados desde abajo."
+    ]
+  },
+  {
     "id": 19,
     "fecha": "2026-12-29",
     "titulo": "Modo Zombie: oleadas, jefes y revivir",

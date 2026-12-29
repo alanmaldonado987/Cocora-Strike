@@ -153,3 +153,15 @@ machete cafetero con sus brazos y sus golpes); su cuchillo suelto → `weapons/k
 [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). Cambios: convertido con
 `tools/import_fp_pack.mjs` (ver "Primera persona" arriba) → `fp/fists_combate.glb` (el Cuchillo de combate); su
 cuchillo suelto → `weapons/knife_combat.glb`.
+
+## Potenciadores del Modo Zombie (`powerups/`)
+
+Modelos de dominio público (CC0 1.0), descargados de [Poly Pizza](https://poly.pizza) el 29/12/2026 y pasados por
+`tools/optimize_glb.py --tex 512`. Los muestra `client/js/world/zombiePowerups.js`.
+
+| Archivo | Modelo | Autor | Página |
+|---|---|---|---|
+| `maxAmmo.glb` | Ammo Pack Sniper | Pichuliru | https://poly.pizza/m/HaZi9tki43 |
+| `instaKill.glb` | Skull | Quaternius | https://poly.pizza/m/ExZmhOIjka |
+| `doublePoints.glb` | Coin | Quaternius | https://poly.pizza/m/QHZtj94fvh |
+| `nuke.glb` | Bomb | Quaternius | https://poly.pizza/m/eXlaWiNM7z |

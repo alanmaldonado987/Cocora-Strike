@@ -1,11 +1,17 @@
 // client/js/world/zombiePowerups.js
-// Modo Zombie: el modelo de cada potenciador que suelta un zombi (ZOMBIE_POWERUPS, shared/zombieMode.js), hecho por
-// código para que se reconozca de lejos qué da: caja de munición con balas, calavera (tiro mortal), dos monedas con «×2»
-// (puntos dobles) y tres tacos de dinamita con la mecha encendida. Brillan algo de noche y llevan un aro de su color en
-// el suelo. zombieWorld.js los pone, los hace girar y los quita.
+// Modo Zombie: cómo se ve cada potenciador que suelta un zombi (ZOMBIE_POWERUPS, shared/zombieMode.js). El objeto es un
+// modelo CC0 del catálogo (`powerup_<tipo>` en cocoraAssets.js, créditos en client/assets/models/powerups/CREDITOS.md);
+// si aún no cargó, uno hecho por código (caja con balas, calavera, monedas «×2», dinamita). Alrededor, para verlo de
+// lejos: halo y columna de luz de su color, chispas que suben y un aro en el suelo. zombieWorld.js los pone, los anima
+// y los quita.
 
 import * as THREE from 'three';
 import { ZOMBIE_POWERUPS } from '/shared/zombieMode.js';
+import { createCocoraModel } from './cocoraAssets.js';
+
+/** Alto (m) de la columna de luz y de lo que suben las chispas. */
+const BEAM_H = 3.2;
+const SPARKS = 16;
 
 /** @type {Map<string, import('three').Group>} Un molde por tipo; cada potenciador es un clon (comparte mallas). */
 const molds = new Map();
@@ -80,6 +86,9 @@ function coinFace() {
   g.fillText('×2', 64, 68);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  // La tapa del cilindro, ya de pie (girado en x), deja el dibujo acostado: se endereza aquí
+  tex.center.set(0.5, 0.5);
+  tex.rotation = Math.PI / 2;
   owned.push(tex);
   return tex;
 }
@@ -116,6 +125,118 @@ function dynamite(g) {
 
 const BUILDERS = { maxAmmo: ammoBox, instaKill: skull, doublePoints: doubleCoins, nuke: dynamite };
 
+/** Mancha redonda que se apaga hacia el borde: el halo y cada chispa. */
+let glowTex = null;
+function glowTexture() {
+  if (glowTex) return glowTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.25, 'rgba(255,255,255,0.55)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  glowTex = new THREE.CanvasTexture(c);
+  owned.push({ dispose: () => { glowTex?.dispose(); glowTex = null; } });
+  return glowTex;
+}
+
+/** Degradado vertical para la columna: fuerte abajo y nada arriba. */
+function beamTexture() {
+  const c = document.createElement('canvas');
+  c.width = 4;
+  c.height = 128;
+  const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+  const grad = g.createLinearGradient(0, 128, 0, 0);
+  grad.addColorStop(0, 'rgba(255,255,255,0.9)');
+  grad.addColorStop(0.35, 'rgba(255,255,255,0.3)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 4, 128);
+  const tex = new THREE.CanvasTexture(c);
+  owned.push(tex);
+  return tex;
+}
+
+function glowMaterial(color, opacity, map) {
+  const m = new THREE.MeshBasicMaterial({ color, map, transparent: true, opacity, blending: THREE.AdditiveBlending,
+    depthWrite: false, side: THREE.DoubleSide, fog: false });
+  owned.push(m);
+  return m;
+}
+
+/** Halo, columna de luz y chispas del color del potenciador (y relativo al centro, que flota a 1 m). */
+function lightEffects(group, color) {
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color, transparent: true, opacity: 0.45,
+    blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+  owned.push(/** @type {any} */ (halo.material));
+  halo.scale.setScalar(1.7);
+  halo.userData.halo = true;
+  group.add(halo);
+
+  const beam = new THREE.Mesh(geo(new THREE.CylinderGeometry(0.3, 0.42, BEAM_H, 24, 1, true)), glowMaterial(color, 0.22, beamTexture()));
+  beam.position.y = -0.98 + BEAM_H / 2;
+  group.add(beam);
+
+  // Chispas: comparten posiciones entre los del mismo tipo (las mueve el tiempo, no cada potenciador)
+  const pos = new Float32Array(SPARKS * 3);
+  const sparkGeo = geo(new THREE.BufferGeometry());
+  sparkGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  sparkGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.6, 0), BEAM_H);
+  const sparkMat = new THREE.PointsMaterial({ color, map: glowTexture(), size: 0.16, transparent: true, opacity: 0.95,
+    blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+  owned.push(sparkMat);
+  const sparks = new THREE.Points(sparkGeo, sparkMat);
+  sparks.userData.sparks = true;
+  group.add(sparks);
+}
+
+/** Pone las chispas a la altura que les toca en el segundo `t`: suben girando y vuelven a salir del suelo. */
+function moveSparks(points, t) {
+  const pos = points.geometry.attributes.position;
+  if (points.userData.t === t) return;
+  points.userData.t = t;
+  for (let i = 0; i < SPARKS; i++) {
+    const k = (t * 0.45 + i / SPARKS) % 1; // 0 abajo, 1 arriba
+    const a = i * 2.39996 + t * 1.3;
+    const r = 0.22 + (i % 4) * 0.07;
+    pos.setXYZ(i, Math.cos(a) * r, -0.98 + k * BEAM_H * 0.8, Math.sin(a) * r);
+  }
+  pos.needsUpdate = true;
+}
+
+/** El objeto del potenciador: el modelo CC0 centrado en el origen, o el hecho por código si aún no está. */
+function buildBody(type) {
+  const body = new THREE.Group();
+  body.userData.body = true;
+  const model = createCocoraModel(`powerup_${type}`);
+  if (model) {
+    // El catálogo lo deja apoyado en y = 0: se centra en su alto para que gire sobre sí mismo
+    const box = new THREE.Box3().setFromObject(model);
+    model.position.y = -(box.min.y + box.max.y) / 2;
+    // Que se vea también de noche: algo de luz propia con su misma textura (copia del material: el del catálogo se comparte)
+    model.traverse((o) => {
+      const m = /** @type {any} */ (o).material;
+      if (!m?.emissive) return;
+      const lit = m.clone();
+      // Con textura, la luz sale de la textura; sin ella, del color del material (si no, el oro se vuelve gris)
+      if (m.map) lit.emissive.set('#ffffff');
+      else lit.emissive.copy(m.color);
+      lit.emissiveIntensity = m.map ? 0.3 : 0.9;
+      lit.emissiveMap = m.map || null;
+      owned.push(lit);
+      /** @type {any} */ (o).material = lit;
+    });
+    body.add(model);
+    body.userData.cc0 = true;
+  } else {
+    BUILDERS[type](body);
+  }
+  return body;
+}
+
 /** Aro de color en el suelo (y relativo al centro del modelo, que flota a 1 m). */
 function groundRing(group, color) {
   const ring = new THREE.Mesh(
@@ -138,32 +259,36 @@ export function createPowerupModel(type) {
   const build = BUILDERS[type];
   if (!def || !build) return null;
   let mold = molds.get(type);
+  // Si el molde se hizo con el de código y el modelo CC0 ya cargó, se rehace
+  if (mold && !mold.children[0].userData.cc0 && createCocoraModel(`powerup_${type}`)) mold = undefined;
   if (!mold) {
     mold = new THREE.Group();
-    const body = new THREE.Group();
-    body.userData.body = true;
-    build(body);
-    mold.add(body);
+    mold.add(buildBody(type));
     groundRing(mold, def.color);
+    lightEffects(mold, def.color);
     molds.set(type, mold);
   }
   return mold.clone();
 }
 
 /**
- * Gira el cuerpo, lo hace flotar y late la chispa y el aro.
+ * Gira el cuerpo, lo hace flotar, late el halo y el aro y sube las chispas.
  * @param {import('three').Object3D} model
  * @param {number} t segundos
  */
 export function animatePowerupModel(model, t) {
-  const body = model.children[0];
-  body.rotation.y = t * 2.4;
-  body.position.y = Math.sin(t * 3) * 0.12;
   const pulse = 0.85 + Math.sin(t * 6) * 0.15;
-  model.children[1].scale.setScalar(pulse);
-  body.traverse((o) => {
-    if (o.userData.spark) o.scale.setScalar(0.7 + Math.abs(Math.sin(t * 17)) * 0.6);
-  });
+  for (const o of model.children) {
+    if (o.userData.body) {
+      o.rotation.y = t * 1.8;
+      o.position.y = Math.sin(t * 3) * 0.1;
+      o.traverse((s) => {
+        if (s.userData.spark) s.scale.setScalar(0.7 + Math.abs(Math.sin(t * 17)) * 0.6);
+      });
+    } else if (o.userData.ring) o.scale.setScalar(pulse);
+    else if (o.userData.halo) o.scale.setScalar(1.5 + pulse * 0.35);
+    else if (o.userData.sparks) moveSparks(/** @type {import('three').Points} */ (o), t);
+  }
 }
 
 /** Suelta mallas, materiales y texturas de los moldes (al salir del modo). */

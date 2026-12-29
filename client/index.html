@@ -505,6 +505,9 @@
           <div><kbd data-keys="dropWeapon">Y</kbd> Soltar arma</div>
           <div><kbd data-keys="medkit">H</kbd> Botiquín (2s)</div>
           <div><kbd data-keys="bandage">Q</kbd> Venda (2s)</div>
+          <div><kbd data-keys="drink">L</kbd> Tomar la bebida elegida</div>
+          <div><kbd>6</kbd> Elegir bebida (la siguiente que lleves)</div>
+          <div><kbd data-keys="backpack">I</kbd> Mochila (todo lo que llevas)</div>
           <div><kbd data-keys="grenade">G</kbd> Granada (mantén para cocinar)</div>
           <div><kbd data-keys="camera">V</kbd> Cámara 1ra/3ra</div>
           <div><kbd data-keys="shoulder">B</kbd> Cambiar de hombro (3ra persona)</div>
@@ -651,10 +654,14 @@
             <strong id="shield-text">0</strong>
           </div>
         </div>
+        <!-- Barra rápida de consumibles: una casilla por cosa (tecla, icono, nombre y cantidad); vacía se ve apagada.
+             Las arrojadizas van en la ranura 5 de las armas (abajo a la derecha) -->
         <div class="consumables-row">
-          <span id="medkit-badge" class="consumable-chip medkit-chip" title="Botiquín (+50 HP)"><kbd data-keys="medkit">H</kbd> Botiquín <strong id="medkit-count">0</strong></span>
-          <span id="bandage-badge" class="consumable-chip bandage-chip" title="Vendas (+20 HP)"><kbd data-keys="bandage">Q</kbd> Venda <strong id="bandage-count">1</strong></span>
-          <span id="grenade-badge" class="consumable-chip grenade-chip" title="Bombas (tecla 5 para elegir · mantén G o el clic para cocinar y suelta para lanzar)"><kbd data-keys="grenade">G</kbd> Bomba <strong id="grenade-count">0</strong></span>
+          <span id="medkit-badge" class="consumable-chip q-slot medkit-chip" title="Botiquín (+50 HP)"><kbd data-keys="medkit">H</kbd><i data-icon="briefcase-medical"></i><span class="q-name">Botiquín</span><strong id="medkit-count">0</strong></span>
+          <span id="bandage-badge" class="consumable-chip q-slot bandage-chip" title="Vendas (+20 HP)"><kbd data-keys="bandage">Q</kbd><i data-icon="bandage"></i><span class="q-name">Venda</span><strong id="bandage-count">1</strong></span>
+          <span id="drink-badge" class="consumable-chip q-slot drink-chip drink-empty" title="Bebidas: se lleva una de cada una (tecla 6 para elegir) y dan una ventaja por unos segundos"><kbd data-keys="drink">L</kbd><i data-icon="cup-soda"></i><span id="drink-text" class="q-name">Bebida</span><strong id="drink-count">0</strong></span>
+          <span id="drone-atlas-badge" class="consumable-chip q-slot drone-chip q-empty" title="Dron Atlas X1"><kbd data-keys="droneAtlas">J</kbd><i data-icon="drone"></i><span class="q-name">Atlas</span><strong id="drone-atlas-count">0</strong></span>
+          <span id="drone-halcon-badge" class="consumable-chip q-slot drone-chip q-empty" title="Halcón MQ-X"><kbd data-keys="droneHalcon">K</kbd><i data-icon="plane"></i><span class="q-name">Halcón</span><strong id="drone-halcon-count">0</strong></span>
         </div>
       </div>
     </div>

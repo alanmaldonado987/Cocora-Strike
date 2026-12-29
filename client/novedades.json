@@ -1,6 +1,6 @@
 [
   {
-    "id": 18,
+    "id": 19,
     "fecha": "2026-12-29",
     "titulo": "Modo Zombie: oleadas, jefes y revivir",
     "cambios": [
@@ -12,6 +12,15 @@
       "Los zombis ya no aparecen detrás de las barreras que no se han comprado.",
       "Los avisos grandes de ronda y oleada salen en una sola línea, centrados en la pantalla.",
       "Los potenciadores ya no son rombos: munición, calavera, moneda de oro y bomba con mecha, cada uno con una columna de luz de su color y chispas que suben, para verlos de lejos."
+    ]
+  },
+  {
+    "id": 18,
+    "fecha": "2026-12-29",
+    "titulo": "Bebidas y mochila en rueda",
+    "cambios": [
+      "Hay bebidas en el mapa: agua de panela (la zona no te quita vida), chicha (recibes menos daño) y lulada (te cura poco a poco). Se toman con L y con 6 cambias de una a otra.",
+      "La mochila es ahora una rueda para elegir armas, bebidas, curas y arrojadizas."
     ]
   },
   {

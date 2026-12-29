@@ -175,6 +175,16 @@ impl Sala {
             return;
         }
         cantidad = self.dano_a_zombi(victima, &d, cantidad);
+        // Bebida de quien lo recibe: la zona no le quita, o todo le quita menos
+        cantidad = crate::bebidas::dano_con_bebida(
+            &self.jugadores[victima],
+            self.ahora,
+            cantidad,
+            d.causa,
+        );
+        if cantidad <= 0.0 {
+            return;
+        }
         let v = &mut self.jugadores[victima];
         v.cortar_gesto(); // un golpe corta el baile (y el pedido)
         let de_otro = d.atacante.as_ref().filter(|a| a.id != v.id);
@@ -287,6 +297,7 @@ impl Sala {
         if v.sentado() {
             self.bajar(victima, true); // el cuerpo cae junto al vehículo
         }
+        self.quitar_efecto(victima); // la bebida no sigue tras morir
         let v = &mut self.jugadores[victima];
         v.vivo = false;
         v.bajar_de_atraccion();

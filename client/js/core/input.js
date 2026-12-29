@@ -122,12 +122,14 @@ export const inputMethods = {
       if (code === 'Digit3') this.selectPrimarySlot(0);
       if (code === 'Digit4') this.selectPrimarySlot(1);
       if (code === 'Digit5') this.selectOrCycleThrowable();
+      if (code === 'Digit6' && !e.repeat) this.cycleDrink(); // elige cuál de las bebidas toma la L
 
       // Marcar lo que hay en la mira (shared/pings.js): T (dos veces seguidas, enemigo)
       if (code === 'KeyT' && !e.repeat) this.onPingRequest?.();
       if (code === 'KeyE') this.onInteractRequest?.();
       if (code === 'KeyH') this.tryRequestHeal('medkit');
       if (code === 'KeyQ') this.tryRequestHeal('bandage');
+      if (code === 'KeyL' && !e.repeat) this.tryDrink();
       // Explosivo: mantener G = sacarlo y, si tiene mecha, quitar el seguro (cocinar); soltar = lanzar
       if (code === 'KeyG' && !e.repeat) this.startGrenadeCook('key');
     });

@@ -166,13 +166,14 @@ pub const DRONES_FRIOS: [&str; 7] = [
 ];
 
 /// `PLAYER_PRIVATE_FIELDS`
-pub const CAMPOS_PRIVADOS: [&str; 6] = [
+pub const CAMPOS_PRIVADOS: [&str; 7] = [
     "reserveAmmo",
     "medkits",
     "bandages",
     "throwables",
     "attachments",
     "primaries",
+    "drinks",
 ];
 
 /// `KEYFRAME_TICKS`

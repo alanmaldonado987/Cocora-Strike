@@ -1,5 +1,6 @@
 //! El botín (`server/room/loot.js`): cómo se reparte al empezar, los regalos, las cajas y qué pasa al recoger algo.
 
+use crate::bebidas::BEBIDA;
 use crate::equipos::{Partida, Tipo};
 use crate::explosivos::LANZABLE;
 use crate::jugador::{accesorios_json, armas_json, mapa_json, Jugador, Punto};
@@ -286,8 +287,9 @@ fn tipo_al_azar(azar: &mut Azar) -> &'static str {
         r if r < 0.6 => PESADAS[azar.indice(PESADAS.len())],
         r if r < 0.72 => LANZABLE,
         r if r < 0.74 => "melee",
-        r if r < 0.84 => "ammo",
-        r if r < 0.92 => "bandage",
+        r if r < 0.83 => "ammo",
+        r if r < 0.9 => "bandage",
+        r if r < 0.94 => BEBIDA,
         _ => "medkit",
     }
 }
@@ -300,6 +302,9 @@ fn arma_al_azar(azar: &mut Azar) -> &'static str {
 
 /// `pickVariant(type, rng)`: sin lista de variantes no gasta azar.
 fn variante_al_azar(tipo: &str, azar: &mut Azar) -> Option<&'static str> {
+    if tipo == BEBIDA {
+        return Some(crate::bebidas::al_azar(azar));
+    }
     let ranura = if tipo == "melee" { "fists" } else { tipo };
     let (_, lista) = VARIANTES.iter().find(|(k, _)| *k == ranura)?;
     Some(lista[azar.indice(lista.len())])
@@ -377,8 +382,8 @@ fn receta_de_cofre(key: &str, i: usize) -> &'static [&'static str] {
         ],
         "bar_pueblo" => &[
             &["gun", "ammo"],
-            &[LANZABLE, LANZABLE, "bandage"],
-            &["armor", "medkit"],
+            &[BEBIDA, BEBIDA, LANZABLE],
+            &["gun", BEBIDA],
         ],
         "casa_pueblo_terraza" => &[&["gun", "ammo"], &["armor", "bandage"], &["gun", "medkit"]],
         "finca_modular_v1" => &[&["gun", "ammo"], &["armor", "bandage"]],
@@ -387,6 +392,9 @@ fn receta_de_cofre(key: &str, i: usize) -> &'static [&'static str] {
     };
     recetas.get(i).copied().unwrap_or(&["gun", "ammo"])
 }
+
+/// Copias garantizadas de cada bebida en el mapa (además de las que salgan al azar).
+const DRINK_CATALOG_COPIES: usize = 5;
 
 /// `groupIntoGifts(entries, rng, count)`: `cuantas` cajas o más, regalos de `GIFT_MIN` a `GIFT_MAX` objetos, cada uno con su arma.
 fn en_regalos(todo: Vec<PorPoner>, cuantas: usize, azar: &mut Azar) -> Vec<Vec<PorPoner>> {
@@ -899,6 +907,13 @@ impl Sala {
                 catalogo.insert(i, suelto(tipo, None));
             }
         }
+        // Bebidas: unas pocas de cada una, también mezcladas
+        for _ in 0..DRINK_CATALOG_COPIES {
+            for (id, ..) in crate::bebidas::BEBIDAS {
+                let i = azar.indice(catalogo.len() + 1);
+                catalogo.insert(i, suelto(BEBIDA, Some(id)));
+            }
+        }
         let mut puntos = mapa.puntos_de_botin();
         let puntos_del_mapa = puntos.len();
         puntos.retain(|_| azar.pedir() < LOOT_SPOT_USE);
@@ -1201,6 +1216,7 @@ impl Sala {
         for (k, v) in [
             ("medkits", json!(l.medkits)),
             ("bandages", json!(l.bandages)),
+            ("drinks", json!(p.bebidas)),
             ("shield", json!(l.shield)),
             ("equipped", json!(l.equipped)),
             ("weapons", armas_json(&l.armas)),
@@ -1433,6 +1449,7 @@ impl Sala {
             ("shield", json!(l.shield)),
             ("medkits", json!(l.medkits)),
             ("bandages", json!(l.bandages)),
+            ("drinks", json!(p.bebidas)),
             ("equipped", json!(l.equipped)),
             ("weapons", armas_json(&l.armas)),
             ("reserveAmmo", json!(l.reserve_ammo)),
@@ -1542,6 +1559,7 @@ impl Jugador {
             "ammo" => l.reserve_ammo += ficha_de("ammo").amount.unwrap_or(0.0),
             "medkit" if l.medkits < 3.0 => l.medkits += 1.0,
             "bandage" if l.bandages < 5.0 => l.bandages += 1.0,
+            BEBIDA => return self.guardar_bebida(o.variante),
             "drone_atlas" | "drone_halcon" => {} // ya lo guardó `dar_dron`
             _ => return mira_de(o.tipo).is_some_and(|m| self.montar(m)),
         }

@@ -207,6 +207,7 @@ impl Jugador {
             "throwables" => mapa_json(&l.throwables),
             "attachments" => accesorios_json(&self.accesorios),
             "primaries" => json!(l.primaries),
+            "drinks" => json!(self.bebidas),
             _ => unreachable!("PLAYER_PRIVATE_FIELDS tiene «{k}»"),
         };
         Value::Object(

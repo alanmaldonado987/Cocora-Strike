@@ -49,6 +49,9 @@ pub struct Jugador {
     pub lleva: Portador,
     /// `attachments`: miras y silenciador, en el orden en que llegaron.
     pub accesorios: Vec<&'static str>,
+    /// `drinks`: las bebidas que lleva, en el orden en que las recogió, y la que le hace efecto.
+    pub bebidas: Vec<&'static str>,
+    pub efecto: Option<crate::bebidas::EnEfecto>,
     /// `preferredSkins`: las apariencias elegidas en la armería.
     pub skins_elegidas: Option<Mapa<&'static str>>,
     /// `colorIdx`
@@ -255,6 +258,8 @@ impl Jugador {
             reloj: RelojTiro::default(),
             cadena: Cadena::default(),
             guardada: None,
+            bebidas: Vec::new(),
+            efecto: None,
             golpes: 0,
             silenciador_puesto: false,
             tiro_con_mira: false,

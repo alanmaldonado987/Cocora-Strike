@@ -36,6 +36,7 @@ export const C2S = Object.freeze({
   /** Lanza el arma blanca de la mano hacia la mira: { dir }. */
   PLAYER_THROW_MELEE: 'player_throw_melee',
   PLAYER_HEAL: 'player_heal',
+  PLAYER_DRINK: 'player_drink', // { drink }: toma esa de las bebidas que lleva (shared/drinks.js)
   PLAYER_CANCEL_HEAL: 'player_cancel_heal',
   PLAYER_PICKUP: 'player_pickup',
   CRATE_TAKE: 'crate_take', // { lootId, index: número de entrada | 'all' }
@@ -108,6 +109,7 @@ export const C2S = Object.freeze({
 
 /** Mensajes servidor -> cliente. */
 export const S2C = Object.freeze({
+  DRINK_USED: 'drink_used', // { playerId, drink, durationMs }: a toda la sala (shared/drinks.js)
   NETWORK_INFO: 'network_info',
   /** Este servidor atiende el canal UDP: el cliente puede mandar su CHANNEL_OFFER. */
   CHANNEL_READY: 'channel_ready',

@@ -35,6 +35,7 @@ import { MELEE_HANDS } from '/shared/melee.js';
 import { SIGHTS } from '/shared/sights.js';
 import { ARMOR_MAX } from '/shared/armor.js';
 import { SHIELD_MAX } from '/shared/shield.js';
+import { drinkOf } from '/shared/drinks.js';
 import { createWeaponCard } from './weaponCard.js';
 import { lootItemLabel } from '../world/loot.js';
 
@@ -235,6 +236,35 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     drum_shotgun: 'Tambor', heavy_sniper: '.50'
   };
   const GROUP_EMPTY = { oneHand: 'Secundaria', twoHand: 'Principal' };
+  /** Nombre corto de cada arrojadiza en la ranura 5 (ids de EXPLOSIVES, shared/config.js). */
+  const THROWABLE_SHORT = {
+    'v2:granada-fragmentacion': 'Granada', 'v2:granada-aturdidora': 'Aturdidora', 'v2:granada-humo': 'Humo', 'v2:bomba-tubo': 'Tubo',
+    'v2:bomba-mochila': 'C4', 'v2:molotov': 'Molotov', 'glb:landmine': 'Claymore'
+  };
+
+  /** Ranura 5: la arrojadiza elegida con su cantidad y «+N» con las de los demás tipos. */
+  function updateThrowableSlot(el, spec) {
+    if (!el || spec) return;
+    const all = localPlayer.throwables || {};
+    const selId = localPlayer.weaponSkins?.throwable;
+    const sel = Math.max(0, all[selId] || 0);
+    const total = localPlayer.throwableCount?.() ?? 0;
+    const name = el.querySelector('.slot-name');
+    if (name) setTextIfChanged(hudCache, 'slotName_throwable', name, sel > 0 ? THROWABLE_SHORT[selId] || 'Bomba' : 'Bombas');
+    const more = total - sel;
+    setTextIfChanged(hudCache, 'grenadeText', ui.grenadeCount, total > 0 ? (sel > 0 ? String(sel) : '') + (more > 0 ? ` +${more}` : '') : '');
+  }
+
+  /** Casilla de un dron (J o K): cuántos lleva guardados o «en el aire» si lo tiene volando. */
+  function updateDroneSlot(type, badge, count) {
+    if (!badge) return;
+    const dc = localPlayer.droneControl;
+    const live = Boolean(dc?.active?.[type]);
+    const n = Math.max(0, dc?.items?.[type] || 0);
+    setTextIfChanged(hudCache, `drone_${type}`, count, live ? 'en el aire' : String(n));
+    toggleClassIfChanged(hudCache, `droneLive_${type}`, badge, 'q-live', live);
+    toggleClassIfChanged(hudCache, `droneEmpty_${type}`, badge, 'q-empty', !live && n <= 0);
+  }
 
   /** Ranura de un grupo: encendida si se lleva un arma de él, activa si es la de la mano, con el nombre del arma. */
   function updateGroupSlot(el, group, ids, owner, spec) {
@@ -419,19 +449,40 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     );
     toggleClassIfChanged(hudCache, 'underwaterHidden', ui.underwaterTint, 'hidden', !underwater);
 
+    // Barra rápida (index.html .consumables-row): una casilla por cosa; la que no tiene nada se ve apagada
     if (hudCache.medkits !== localPlayer.medkits) {
       hudCache.medkits = localPlayer.medkits;
       setTextIfChanged(hudCache, 'medkitText', ui.medkitCount, String(localPlayer.medkits));
-    }
-    // Explosivos que lleva (todos los tipos): el atajo [G] lanza el que está elegido
-    const throwableCount = localPlayer.throwableCount?.() ?? 0;
-    if (ui.grenadeCount && hudCache.grenades !== throwableCount) {
-      hudCache.grenades = throwableCount;
-      setTextIfChanged(hudCache, 'grenadeText', ui.grenadeCount, String(throwableCount));
+      ui.medkitBadge?.classList.toggle('q-empty', !(localPlayer.medkits > 0));
     }
     if (ui.bandageCount && hudCache.bandages !== localPlayer.bandages) {
       hudCache.bandages = localPlayer.bandages;
       setTextIfChanged(hudCache, 'bandageText', ui.bandageCount, String(localPlayer.bandages));
+      ui.bandageBadge?.classList.toggle('q-empty', !(localPlayer.bandages > 0));
+    }
+    updateDroneSlot('atlas', ui.droneAtlasBadge, ui.droneAtlasCount);
+    updateDroneSlot('halcon', ui.droneHalconBadge, ui.droneHalconCount);
+    // Bebidas (shared/drinks.js): la elegida (la que toma la L) y cuántas más lleva (la 6 elige) y, si tomó una, cuál
+    // le hace efecto y los segundos que le quedan
+    if (ui.drinkBadge) {
+      const left = localPlayer.drinkEffect ? Math.ceil((localPlayer.drinkEffectEnd - performance.now()) / 1000) : 0;
+      const carried = drinkOf(localPlayer.selectedDrink?.());
+      const more = Math.max(0, (localPlayer.drinks?.length || 0) - 1);
+      const active = left > 0 ? drinkOf(localPlayer.drinkEffect) : null;
+      // Sin ninguna, la casilla sigue ahí («Bebida 0», como el botiquín): así se sabe dónde va la que se recoja.
+      // A la izquierda la elegida y «+N»; a la derecha, los segundos que le quedan a la que tomó (la casilla toma
+      // su color; el nombre ya salió en el aviso al tomarla y no cabe junto a las ranuras de armas)
+      const carriedText = carried ? carried.label + (more ? ` +${more}` : '') : active ? '' : 'Bebida';
+      const countText = active ? `${left} s` : carried ? '' : '0';
+      const text = `${carriedText}|${countText}`;
+      if (hudCache.drinkText !== text) {
+        hudCache.drinkText = text;
+        ui.drinkText.textContent = carriedText;
+        if (ui.drinkCount) ui.drinkCount.textContent = countText;
+        ui.drinkBadge.classList.toggle('drink-empty', !carried && !active);
+        ui.drinkBadge.classList.toggle('drink-active', Boolean(active));
+        ui.drinkBadge.style.color = (active || carried)?.color || '';
+      }
     }
     if (hudCache.kills !== localPlayer.kills) {
       hudCache.kills = localPlayer.kills;
@@ -592,6 +643,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     updatePrimarySlot(ui.slotTwoHand, 0, owner, spec);
     updatePrimarySlot(ui.slotTwoHandB, 1, owner, spec);
     updateSlotClass(ui.slotThrowable, 'throwable', spec);
+    updateThrowableSlot(ui.slotThrowable, spec);
 
     const isReloading = Boolean(localPlayer.reloading);
     toggleClassIfChanged(hudCache, 'reloadHidden', ui.reloadWrap, 'hidden', !isReloading);

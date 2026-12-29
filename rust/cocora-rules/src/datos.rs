@@ -55,7 +55,7 @@ pub const EXPLOSIVOS: [(&str, Explosivo); 12] = [
     ("javelin", Explosivo { kind: "frag", fuse_ms: Some(16000.0), radius: 8.0, damage: 160.0, throw_speed: None, max_carry: None, bounce: false, stun_ms: None, duration_ms: None, place: None, remote: false, vehicle_damage: Some(3000.0), place_reach: None, max_planted: None, bot_fuse_ms: None, dps: None, impact: true, cone_deg: None, back_radius: None, back_damage: None, arm_ms: None, sensor_len: None, sensor_height: None, speed: Some(44.0), gravity: None, guided: true, apex_height: Some(42.0) }),
 ];
 /// `LOOT_TYPES`, en su orden
-pub const TIPOS_BOTIN: [(&str, Botin); 39] = [
+pub const TIPOS_BOTIN: [(&str, Botin); 40] = [
     ("pistol", Botin { id: "pistol", label: "Pistola Makarov PM", pickup_radius: 1.65, auto_pickup: false, amount: None, heal: None, sight: None }),
     ("revolver", Botin { id: "revolver", label: "Revólver .357 Magnum", pickup_radius: 1.68, auto_pickup: false, amount: None, heal: None, sight: None }),
     ("shotgun", Botin { id: "shotgun", label: "Escopeta de Corredera 870", pickup_radius: 1.75, auto_pickup: false, amount: None, heal: None, sight: None }),
@@ -79,6 +79,7 @@ pub const TIPOS_BOTIN: [(&str, Botin); 39] = [
     ("ammo", Botin { id: "ammo", label: "Caja de Munición (+36)", pickup_radius: 1.75, auto_pickup: true, amount: Some(36.0), heal: None, sight: None }),
     ("medkit", Botin { id: "medkit", label: "Botiquín (+50 HP)", pickup_radius: 1.75, auto_pickup: true, amount: None, heal: Some(50.0), sight: None }),
     ("bandage", Botin { id: "bandage", label: "Vendas Rápidas (+20 HP)", pickup_radius: 1.7, auto_pickup: true, amount: None, heal: Some(20.0), sight: None }),
+    ("drink", Botin { id: "drink", label: "Bebida", pickup_radius: 1.7, auto_pickup: true, amount: None, heal: None, sight: None }),
     ("armor", Botin { id: "armor", label: "Blindaje (100 %)", pickup_radius: 1.8, auto_pickup: true, amount: None, heal: None, sight: None }),
     ("shield", Botin { id: "shield", label: "Escudo antidisturbios", pickup_radius: 1.9, auto_pickup: true, amount: None, heal: None, sight: None }),
     ("crate", Botin { id: "crate", label: "Caja militar", pickup_radius: 2.4, auto_pickup: false, amount: None, heal: None, sight: None }),

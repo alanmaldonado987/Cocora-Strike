@@ -399,6 +399,8 @@ impl Sala {
         let p = &mut self.jugadores[i];
         p.blindaje = 0.0;
         p.accesorios.clear();
+        p.bebidas.clear();
+        p.efecto = None;
         p.recarga_hasta = 0.0;
         p.recarga_arma = None;
         let l = &mut p.lleva;

@@ -26,6 +26,15 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - Pruebas: `test/zombieMode.test.js`, las de `cocora-rules` y `rust/cocora-sala/src/pruebas/zombis.rs` (oleadas y pausas, trepar al árbol, lanzamiento, cartel, manadas junto a la barrera). No hay partidas congeladas de zombis: las 85 siguen iguales.
 - **Pendiente:** el jefe que embiste en línea recta podría, en teoría, chocar de lado contra una barrera; no se vio cruzarla.
 
+## Bebidas y mochila en rueda (29 de diciembre de 2026)
+
+Traído de la rama `feat/texturas-casas-ventanas-puertas-paracaidas`.
+
+- Agua de panela (la zona no quita vida), chicha (35 % menos daño) y lulada (cura 5 por segundo). Se lleva una de cada una; `L` toma la elegida y `6` cambia.
+- Sala: `rust/cocora-sala/src/bebidas.rs` (con sus pruebas), botín, cofres del bar, mensaje `player_drink` y aviso `drink_used`; `drinks` es un campo privado de la instantánea.
+- Navegador: barra, mochila en rueda (`ui/backpackPanel.js`) y brillo de quien la toma.
+- Se rehicieron las partidas congeladas que cambiaron por el botín.
+
 ## Modo Zombie: el servidor ya no se cae con más de 48 zombis (28 de diciembre de 2026)
 
 La multitud de Detour de los bots (`rust/cocora-bots/src/multitud.rs`) tiene sitio para 48 (`MAX_AGENTES`), y el Modo Zombie llega a 72 vivos con varios jugadores (`maxAliveCap`). Al pedir sitio para el 49, `guiar` abortaba con «más bots que agentes» y la sala perdía ese tick entero; en la sesión de la LAN de hoy se repitió muchas veces. Ahora el que no cabe sigue con su ruta de siempre (`guiar` devuelve `None`, como fuera de la malla) y vuelve a pedir sitio el tick siguiente.

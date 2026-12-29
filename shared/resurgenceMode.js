@@ -16,7 +16,7 @@ export const RESPAWN_DELAY_MS = 5000;
 /** A esta distancia (m) del borde del escenario, el HUD avisa «Vuelve al pueblo» (los puntos de reaparición quedan a 7 m). */
 export const BOUNDS_WARN_M = 5;
 /** Escenarios donde se juega (el valle no: allí está el battle royale). */
-export const RESURGENCE_MAP_IDS = Object.freeze(['pueblo_atomico', 'carguero']);
+export const RESURGENCE_MAP_IDS = Object.freeze(['pueblo_atomico', 'carguero', 'castillo_san_felipe']);
 /** Arma inicial: las opciones de Equipos salvo «las del mapa» (siempre se empieza con un arma, más el machete). */
 export const RESURGENCE_WEAPON_MODES = Object.freeze(TEAM_WEAPON_MODES.filter((m) => m !== 'loot'));
 

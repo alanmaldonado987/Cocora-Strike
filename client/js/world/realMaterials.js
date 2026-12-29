@@ -15,7 +15,7 @@ import { terrainPbrTextures } from './terrainPbr.js';
 export const REAL = { value: 0 };
 
 /** Mapas con materiales realistas. */
-export const REAL_MAPS = new Set(['cocora', 'malecon_rio', 'pueblo_atomico', 'carguero']);
+export const REAL_MAPS = new Set(['cocora', 'malecon_rio', 'pueblo_atomico', 'carguero', 'castillo_san_felipe']);
 
 /** Calidades que pagan las lecturas de más por píxel. */
 const REAL_QUALITIES = new Set(['media', 'alta']);

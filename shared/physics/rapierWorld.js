@@ -165,7 +165,8 @@ function* buildPhysicsSteps(map, R, world) {
   // Terreno (heightfield centrado en el origen: cubre -worldHalf..worldHalf)
   const worldSize = map.worldHalf ? map.worldHalf * 2 : GRID_SIZE * CELL_SIZE;
   const terrainCol = world.createCollider(
-    R.ColliderDesc.heightfield(GRID_SIZE, GRID_SIZE, buildTerrainHeightfield(map.heightGrid), {
+    // map.physicsHeightGrid: un mapa cuyo suelo fino va en map.collisionMesh (el castillo) hunde aquí la rejilla
+    R.ColliderDesc.heightfield(GRID_SIZE, GRID_SIZE, buildTerrainHeightfield(map.physicsHeightGrid ?? map.heightGrid), {
       x: worldSize,
       y: 1,
       z: worldSize
@@ -174,6 +175,13 @@ function* buildPhysicsSteps(map, R, world) {
   original.set(terrainCol.handle, null);
   triangles += GRID_SIZE * GRID_SIZE * 2;
   yield;
+  // Suelo en malla de un mapa (map.collisionMesh, en coordenadas del mundo): cuenta como terreno
+  if (map.collisionMesh) {
+    const meshCol = world.createCollider(R.ColliderDesc.trimesh(map.collisionMesh.positions, map.collisionMesh.indices));
+    original.set(meshCol.handle, null);
+    triangles += map.collisionMesh.indices.length / 3;
+    yield;
+  }
 
   // Edificaciones de época: malla real. Sus cajas de movimiento (meta.era) no se añaden a Rapier; un impacto
   // devuelve un colisionador representativo con el mismo tag.

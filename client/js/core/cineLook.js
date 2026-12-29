@@ -37,7 +37,9 @@ export const CINE_PALETTES = Object.freeze({
   // Desierto de pruebas: polvo amarillento y color gastado
   pueblo_atomico: palette({ contrast: 0.3, pivot: 0.45, black: 0.04, white: 0.96, saturation: 0.72, greens: 0.7, olive: 0.085, teals: 0.7, shadows: [-0.002, 0.002, 0.006], highlights: [0.055, 0.026, -0.055] }),
   // Alta mar: acero, gris azulado
-  carguero: palette({ contrast: 0.3, pivot: 0.45, black: 0.036, white: 0.96, saturation: 0.72, greens: 0.76, olive: 0.03, teals: 0.66, shadows: [-0.026, 0, 0.032], highlights: [-0.012, 0.004, 0.012] })
+  carguero: palette({ contrast: 0.3, pivot: 0.45, black: 0.036, white: 0.96, saturation: 0.72, greens: 0.76, olive: 0.03, teals: 0.66, shadows: [-0.026, 0, 0.032], highlights: [-0.012, 0.004, 0.012] }),
+  // Cartagena al sol: piedra coralina cálida y mar turquesa
+  castillo_san_felipe: palette({ contrast: 0.3, pivot: 0.45, black: 0.032, white: 0.97, saturation: 0.84, greens: 0.76, olive: 0.06, teals: 0.74, shadows: [-0.02, 0.002, 0.022], highlights: [0.06, 0.022, -0.055] })
 });
 
 /** De noche la escena ya es oscura y azul: menos curva, menos tinte y el azul menos apagado (o queda gris). */

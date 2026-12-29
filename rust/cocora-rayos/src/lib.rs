@@ -96,6 +96,17 @@ impl MundoRayos {
         idx: &IndiceColisiones,
         eras: &[EraEstructura],
     ) -> MundoRayos {
+        MundoRayos::armar_todo(alturas, medio_ancho, idx, eras, None)
+    }
+
+    /// `armar_con_mallas` y, si el mapa lo trae, su suelo en malla (`map.collisionMesh`), que cuenta como terreno.
+    fn armar_todo(
+        alturas: &[f32],
+        medio_ancho: Option<f64>,
+        idx: &IndiceColisiones,
+        eras: &[EraEstructura],
+        suelo: Option<(&[f32], &[u32])>,
+    ) -> MundoRayos {
         let mut mundo = PhysicsWorld::new();
         let v = alturas.len().isqrt();
         assert_eq!(v * v, alturas.len(), "la rejilla de alturas no es cuadrada");
@@ -111,6 +122,25 @@ impl MundoRayos {
         let terreno =
             ColliderBuilder::heightfield(Array2::new(v, v, por_columnas), v3(lado, 1.0, lado));
         mundo.insert_collider(terreno.user_data(TERRENO).build(), None);
+        if let Some((puntos, indices)) = suelo {
+            let puntos = puntos
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|p| Vector::new(p[0], p[1], p[2]));
+            let triangulos = indices
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|t| [t[0], t[1], t[2]]);
+            let malla = ColliderBuilder::trimesh_with_flags(
+                puntos.collect(),
+                triangulos.collect(),
+                TriMeshFlags::empty(),
+            )
+            .expect("una malla sin triángulos");
+            mundo.insert_collider(malla.user_data(TERRENO).build(), None);
+        }
 
         let mut mallas = Vec::new();
         for (i, e) in eras.iter().enumerate() {
@@ -165,7 +195,13 @@ impl MundoRayos {
 
     /// El mundo de un escenario pequeño.
     pub fn de_escenario(e: &Escenario) -> MundoRayos {
-        MundoRayos::armar(&e.alturas, None, &e.colisiones)
+        // `map.physicsHeightGrid ?? map.heightGrid`, más `map.collisionMesh` (el Castillo)
+        let alturas = e.malla.as_ref().map_or(&e.alturas, |m| &m.alturas);
+        let suelo = e
+            .malla
+            .as_ref()
+            .map(|m| (&m.posiciones[..], &m.indices[..]));
+        MundoRayos::armar_todo(alturas, None, &e.colisiones, &[], suelo)
     }
 
     /// El mundo del Gran Malecón. Las piezas que se mueven con su reloj quedan por fuera (`se_mueve`).

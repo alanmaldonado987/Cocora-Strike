@@ -7,10 +7,11 @@ import { createRNG } from '../../shared/math.js';
 import { PUEBLO_ATOMICO_MODELS } from '../../shared/map/scenarios/puebloAtomico.data.js';
 import { CARGUERO_MODELS, CONTAINER_FLOOR_Y } from '../../shared/map/scenarios/carguero.data.js';
 import * as BARCO from '../../shared/map/scenarios/barco.data.js';
+import { CASTILLO_RINGS } from '../../shared/map/scenarios/castillo.data.js';
 import { bits, CLAVES_MAPA, LISTAS_PROPS } from './huellaValle.mjs';
 
 /** Los ids de los escenarios. */
-export const ESCENARIOS = Object.freeze(['pueblo_atomico', 'carguero']);
+export const ESCENARIOS = Object.freeze(['pueblo_atomico', 'carguero', 'castillo_san_felipe']);
 
 /** Constantes del barco que se hornean (barco.data.js), en el orden en que van a escenarios/datos.rs. */
 const CONSTANTES_BARCO = Object.freeze([
@@ -32,6 +33,7 @@ export function datosEscenarios() {
     PUEBLO_ATOMICO_MODELS: modelos(PUEBLO_ATOMICO_MODELS),
     CARGUERO_MODELS: modelos(CARGUERO_MODELS),
     CONTAINER_FLOOR_Y,
+    CASTILLO_RINGS,
     ...Object.fromEntries(CONSTANTES_BARCO.map((k) => [k, /** @type {any} */ (BARCO)[k]]))
   };
 }
@@ -49,6 +51,10 @@ export const CLAVES_ESCENARIO = Object.freeze({
   carguero: Object.freeze([
     ...COMUNES, 'multiLevel', 'navRamps', 'navAgent', 'seaLevel', 'fenceStyle', 'boundsWarning', 'ship', 'teamSlots',
     'containers', 'containerBaseY'
+  ]),
+  castillo_san_felipe: Object.freeze([
+    ...COMUNES, 'physicsHeightGrid', 'collisionMesh', 'groundStyle', 'groundCover', 'plantProps', 'seaLevel',
+    'fenceStyle', 'teamSlots'
   ])
 });
 

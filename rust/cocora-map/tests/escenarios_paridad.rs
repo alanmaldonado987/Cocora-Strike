@@ -95,6 +95,15 @@ fn valor_de_datos(nombre: &str) -> Valor {
                 })
                 .collect(),
         ),
+        "CASTILLO_RINGS" => Valor::objeto([
+            ("site", filas(&CASTILLO_SITE)),
+            ("t1", filas(&CASTILLO_T1)),
+            ("orange", filas(&CASTILLO_ORANGE)),
+            ("teal", filas(&CASTILLO_TEAL)),
+            ("purple", filas(&CASTILLO_PURPLE)),
+            ("bonete", filas(&CASTILLO_BONETE)),
+            ("block", filas(&CASTILLO_BLOCK)),
+        ]),
         _ => panic!("constante desconocida: {nombre}"),
     }
 }
@@ -113,7 +122,7 @@ fn datos_de_escenarios_iguales_que_node() {
         );
         n += 1;
     }
-    assert_eq!(n, 12, "constantes comparadas");
+    assert_eq!(n, 13, "constantes comparadas");
 }
 
 /// Lo que dice Node de un escenario en una semilla (`escenario_<id>_<semilla>.txt`).
@@ -238,4 +247,9 @@ fn pueblo_igual_que_node() {
 #[test]
 fn carguero_igual_que_node() {
     comparar(IdEscenario::Carguero);
+}
+
+#[test]
+fn castillo_igual_que_node() {
+    comparar(IdEscenario::Castillo);
 }

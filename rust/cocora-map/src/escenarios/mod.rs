@@ -1,4 +1,4 @@
-//! Los escenarios pequeños del modo Resurgimiento (`shared/map/scenarios/`): Pueblo atómico y Carguero. Usan las
+//! Los escenarios pequeños del modo Resurgimiento (`shared/map/scenarios/`): Pueblo atómico, Carguero y Castillo. Usan las
 //! medidas del Valle (marco de 640 m) con su propia área, y se arman con `assembleScenario`: la misma forma de objeto
 //! que el Valle, sin nada del Valle. `huella` da el hash del mapa entero, igual a `hashMapa` de
 //! `tools/rust/huellaValle.mjs` sobre `seccionesEscenario` y `consultasEscenario` (`tools/rust/huellaEscenarios.mjs`).
@@ -7,6 +7,7 @@
 pub mod barco;
 pub mod base;
 pub mod carguero;
+pub mod castillo;
 pub mod contenedores;
 // Generado por tools/rust/hornearEscenarios.mjs: cargo fmt no lo toca, para que --comprobar siga al día
 #[rustfmt::skip]
@@ -28,6 +29,7 @@ use std::collections::BTreeMap;
 pub enum IdEscenario {
     Pueblo,
     Carguero,
+    Castillo,
 }
 
 impl IdEscenario {
@@ -36,6 +38,7 @@ impl IdEscenario {
         match self {
             IdEscenario::Pueblo => "pueblo_atomico",
             IdEscenario::Carguero => "carguero",
+            IdEscenario::Castillo => "castillo_san_felipe",
         }
     }
 
@@ -44,6 +47,7 @@ impl IdEscenario {
         match map_id {
             "pueblo_atomico" => Some(IdEscenario::Pueblo),
             "carguero" => Some(IdEscenario::Carguero),
+            "castillo_san_felipe" => Some(IdEscenario::Castillo),
             _ => None,
         }
     }
@@ -56,6 +60,8 @@ pub(crate) enum Suelo {
     Plano(f64),
     /// El barco del Carguero: `terrainAt` y `shipGround`.
     Barco,
+    /// La rejilla fina del Castillo: `castilloTerrainAt`.
+    Castillo,
 }
 
 /// Un escenario armado (`generateMap(seed, id)`).
@@ -92,6 +98,10 @@ pub struct Escenario {
     pub bases: [[f64; 2]; 2],
     /// `teamSlots` de A y de B (`None` en el Pueblo: se calculan con `teamSpawnSlots`).
     pub puestos: Option<[Vec<base::Salida>; 2]>,
+    /// `map.props`: vacías salvo las plantas del Castillo.
+    pub props: Props,
+    /// El suelo fino de rayos y bots (`map.collisionMesh`), solo en el Castillo.
+    pub malla: Option<castillo::MallaSuelo>,
     /// Los datos propios del escenario que no dependen de los colisionadores (`groundHalf`, `spawnPoints`…).
     pub datos: Vec<(&'static str, Valor)>,
 }
@@ -102,6 +112,7 @@ impl Escenario {
         match id {
             IdEscenario::Pueblo => pueblo::generar(seed),
             IdEscenario::Carguero => carguero::generar(seed),
+            IdEscenario::Castillo => castillo::generar(seed),
         }
     }
 
@@ -154,8 +165,8 @@ impl Escenario {
         ] {
             out.push((k.into(), Valor::Nulo));
         }
-        for (k, _) in Props::default().listas() {
-            out.push((format!("props.{k}"), vacio()));
+        for (k, v) in self.props.listas() {
+            out.push((format!("props.{k}"), v));
         }
         out.extend(self.datos.iter().map(|(k, v)| (k.to_string(), v.clone())));
         out
@@ -280,6 +291,7 @@ impl ConsultasMapa for Escenario {
         match self.suelo {
             Suelo::Plano(y) => y,
             Suelo::Barco => carguero::suelo(wx, wz, ref_y),
+            Suelo::Castillo => castillo::terreno(wx, wz),
         }
     }
 
@@ -288,6 +300,7 @@ impl ConsultasMapa for Escenario {
         match self.suelo {
             Suelo::Plano(y) => y,
             Suelo::Barco => carguero::terreno(wx, wz),
+            Suelo::Castillo => castillo::terreno(wx, wz),
         }
     }
 }

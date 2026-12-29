@@ -24,6 +24,7 @@ import {
   SHIP_STAIRS,
   SHIP_WINDOWS
 } from '../../shared/map/scenarios/barco.data.js';
+import { CASTILLO_RINGS } from '../../shared/map/scenarios/castillo.data.js';
 import { huella, shaLineas } from './huellaValle.mjs';
 import { datosEscenarios } from './huellaEscenarios.mjs';
 
@@ -130,7 +131,10 @@ pub const SHIP_FUNNEL: [f64; 3] = ${fila(exactas(SHIP_FUNNEL, 3))};
     '/// `SHIP_CYLINDERS`: [x, z, radio, y0, y1].\n',
     arreglo('SHIP_CYLINDERS', '[f64; 5]', SHIP_CYLINDERS.map((p) => fila(exactas(p, 5)))),
     '/// `SHIP_BOXES`: caja y clase (0 piso, 1 muro, 2 baranda, 3 mueble).\n',
-    arreglo('SHIP_BOXES', '([f64; 6], u8)', cajas)
+    arreglo('SHIP_BOXES', '([f64; 6], u8)', cajas),
+    ...Object.entries(CASTILLO_RINGS).map(
+      ([k, r]) => `/// \`CASTILLO_RINGS.${k}\`: [x, n].\n${arreglo(`CASTILLO_${k.toUpperCase()}`, '[f64; 2]', r.map((p) => fila(exactas(p, 2))))}`
+    )
   ].join('');
 }
 

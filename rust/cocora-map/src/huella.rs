@@ -3,7 +3,7 @@
 //! hexadecimal. Sirve para comparar con Node estados grandes (decenas de miles de colisionadores) por SHA-256.
 //!
 //! Tipos: `n` número, `s` texto (como `JSON.stringify`), `b` booleano (0/1), `z` null, `o` objeto vacío, `a` arreglo
-//! vacío y `t` arreglo tipado (`t f32|u8|i32 <sha256 de los bytes little-endian>`).
+//! vacío y `t` arreglo tipado (`t f32|u8|i32|u32 <sha256 de los bytes little-endian>`).
 
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
@@ -49,6 +49,10 @@ impl Valor {
     pub fn tipado_f32(v: &[f32]) -> Valor {
         let bytes: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
         Valor::Tipado("f32", sha_hex(&bytes))
+    }
+    pub fn tipado_u32(v: &[u32]) -> Valor {
+        let bytes: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
+        Valor::Tipado("u32", sha_hex(&bytes))
     }
     pub fn tipado_u8(v: &[u8]) -> Valor {
         Valor::Tipado("u8", sha_hex(v))

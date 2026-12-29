@@ -368,6 +368,8 @@ pub(super) fn generar(seed: f64) -> Escenario {
         salidas: salidas(),
         bases,
         puestos: Some([slots_a, slots_b]),
+        props: Default::default(),
+        malla: None,
         datos,
     }
 }

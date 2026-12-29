@@ -6,6 +6,7 @@
 const v = (p, t, fov, extra = {}) => ({ p, t, fov, ...extra });
 const barco = (p, t, fov) => v(p, t, fov, { base: 21 }); // cubierta del Carguero
 const malecon = (p, t, fov) => v(p, t, fov, { rotated: true, base: 0 });
+const castillo = (p, t, fov) => v(p, t, fov, { base: 16 }); // calle del Castillo San Felipe
 
 export const VISTAS = {
   cocora: {
@@ -73,6 +74,22 @@ export const VISTAS = {
       barco([30, 24, 75], [0, 0, 10], 50),
       barco([-42, 10, 20], [0, 4, 10], 55),
       barco([14, 2.5, -30], [10, 3, 20], 70)
+    ]
+  },
+  // Sin `columna`: la portada sigue con sus cuatro mapas
+  castillo_san_felipe: {
+    filtro: 'brightness(1.1) saturate(1.06)',
+    fotos: [
+      castillo([-150, 62, 150], [0, 18, 40], 55), // el castillo entero desde el suroeste
+      castillo([-112, 3, 54], [-20, 26, 62], 60), // pie de la rampa de acceso
+      castillo([0, 16, 135], [14, 32, 80], 60), // recinto bajo y el bonete
+      castillo([32, 38, 88], [-24, 14, 0], 65), // desde la cima hacia el norte
+      castillo([22, 20, -124], [8, 18, 30], 60), // batería del norte
+      castillo([150, 48, 70], [0, 16, 58], 55), // costado del este
+      castillo([44, 27, 38], [8, 30, 76], 60), // plataforma alta y cañones
+      castillo([-110, 3, 86], [-60, 20, 58], 60), // monumento a Blas de Lezo
+      castillo([0, 170, 130], [0, 0, 10], 50), // desde arriba
+      castillo([62, 16, 2], [20, 30, 70], 60) // baluarte del este
     ]
   }
 };

@@ -373,7 +373,7 @@ pub const RESURGENCE_TEAM_SIZES: [f64; 3] = [2.0, 3.0, 4.0];
 /// `RESURGENCE_DURATIONS`
 pub const RESURGENCE_DURATIONS: [f64; 3] = [300.0, 600.0, 900.0];
 /// `RESURGENCE_MAP_IDS`
-pub const RESURGENCE_MAP_IDS: [&str; 2] = ["pueblo_atomico", "carguero"];
+pub const RESURGENCE_MAP_IDS: [&str; 3] = ["pueblo_atomico", "carguero", "castillo_san_felipe"];
 /// `RESURGENCE_WEAPON_MODES`
 pub const RESURGENCE_WEAPON_MODES: [&str; 18] = ["all", "fists", "pistol", "revolver", "shotgun", "smg", "assault_rifle", "rifle", "sniper", "lmg_m60", "rocket_launcher", "sawed_off", "burst_pistol", "rapid_pistol", "burst_rifle", "battle_rifle", "drum_shotgun", "heavy_sniper"];
 /// `STORM_PHASES`: `[waitSec, shrinkSec, targetRadius, dps]` de cada fase del Valle
@@ -393,7 +393,7 @@ pub const GUN_GAME_PLAYER_COUNTS: [f64; 5] = [4.0, 6.0, 8.0, 10.0, 12.0];
 /// `GUN_GAME_DURATIONS`
 pub const GUN_GAME_DURATIONS: [f64; 3] = [300.0, 600.0, 900.0];
 /// `GUN_GAME_MAP_IDS`
-pub const GUN_GAME_MAP_IDS: [&str; 2] = ["pueblo_atomico", "carguero"];
+pub const GUN_GAME_MAP_IDS: [&str; 3] = ["pueblo_atomico", "carguero", "castillo_san_felipe"];
 /// `DEFAULT_GUN_GAME_CONFIG`
 pub const CARRERA_DE_FABRICA: ConfigCarrera = ConfigCarrera { players: 8.0, duration_sec: 600.0, fill_bots: true, bot_difficulty: "normal", map_id: "pueblo_atomico" };
 /// `CTF_DURATIONS` (`ctfMode.js`)

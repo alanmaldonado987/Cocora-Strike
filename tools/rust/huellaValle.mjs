@@ -40,7 +40,8 @@ export const shaLineas = (lineas) => {
 const TIPADOS = new Map([
   [Float32Array, 'f32'],
   [Uint8Array, 'u8'],
-  [Int32Array, 'i32']
+  [Int32Array, 'i32'],
+  [Uint32Array, 'u32']
 ]);
 
 /**

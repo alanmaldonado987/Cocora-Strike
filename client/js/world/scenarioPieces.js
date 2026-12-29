@@ -52,7 +52,8 @@ export function mergeScenarioPieces(pieces, meshes, groundAt) {
   for (const piece of pieces) {
     const parts = meshes.get(piece.model);
     if (!parts) continue;
-    const place = new THREE.Matrix4().compose(_p.set(piece.x, groundAt(piece.x, piece.z), piece.z), _q.setFromAxisAngle(_up, piece.yaw), _s);
+    // piece.y: altura fija (los trozos del castillo); sin ella, la pieza se apoya en el terreno de su sitio
+    const place = new THREE.Matrix4().compose(_p.set(piece.x, piece.y ?? groundAt(piece.x, piece.z), piece.z), _q.setFromAxisAngle(_up, piece.yaw), _s);
     const key0 = `${Math.floor(piece.x / CHUNK)},${Math.floor(piece.z / CHUNK)}`;
     for (const { geometry, material, matrix } of parts) {
       const attrs = Object.keys(geometry.attributes).sort().join(',');
@@ -65,7 +66,8 @@ export function mergeScenarioPieces(pieces, meshes, groundAt) {
   const out = [];
   for (const { material, parts } of buckets.values()) {
     const mesh = new THREE.Mesh(mergeMeshGeometries(/** @type {any} */ (parts), IDENTITY), material);
-    mesh.castShadow = true;
+    // Un material «…_sinsombra» (suelos del castillo) solo recibe sombra: no entra en la pasada de sombras
+    mesh.castShadow = !/_sinsombra$/.test(material.name);
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();

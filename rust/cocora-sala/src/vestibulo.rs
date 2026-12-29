@@ -45,6 +45,7 @@ pub fn limpiar_mapa(id: &str) -> &'static str {
         "malecon_norte" => "malecon_norte",
         "pueblo_atomico" => "pueblo_atomico",
         "carguero" => "carguero",
+        "castillo_san_felipe" => "castillo_san_felipe",
         _ => "cocora",
     }
 }

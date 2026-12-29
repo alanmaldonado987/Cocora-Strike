@@ -68,6 +68,14 @@ export const MAP_CATALOG = Object.freeze({
     subtitle: 'Altamar · pasillos entre pilas de contenedores',
     worldHalf: 320,
     supportsNight: true
+  }),
+  castillo_san_felipe: Object.freeze({
+    id: 'castillo_san_felipe',
+    name: 'Castillo San Felipe',
+    shortName: 'CASTILLO',
+    subtitle: 'Cartagena · murallas, baterías y rampas del cerro de San Lázaro',
+    worldHalf: 320,
+    supportsNight: true
   })
 });
 
@@ -75,7 +83,7 @@ export const MAP_CATALOG = Object.freeze({
  * Escenarios pequeños (shared/map/scenarios/), con paredes y techo invisibles: los del modo Resurgimiento. También se
  * eligen en la sala para los demás modos, y ahí se empieza en tierra (no caben el avión ni los vehículos).
  */
-export const SCENARIO_MAP_IDS = Object.freeze(['pueblo_atomico', 'carguero']);
+export const SCENARIO_MAP_IDS = Object.freeze(['pueblo_atomico', 'carguero', 'castillo_san_felipe']);
 
 /** Todos los mapas que existen. */
 export const MAP_IDS = Object.freeze(Object.keys(MAP_CATALOG));
@@ -132,7 +140,7 @@ export const CLOUDINESS_PRESETS = Object.freeze({
  * Normaliza un identificador de mapa recibido por red o interfaz.
  * Mantiene alias 'malecon' -> 'malecon_central' para compatibilidad con pruebas o clientes previos.
  * @param {unknown} id
- * @returns {'cocora' | 'malecon_rio' | 'malecon_sur' | 'malecon_central' | 'malecon_norte' | 'pueblo_atomico' | 'carguero'}
+ * @returns {'cocora' | 'malecon_rio' | 'malecon_sur' | 'malecon_central' | 'malecon_norte' | 'pueblo_atomico' | 'carguero' | 'castillo_san_felipe'}
  */
 export function sanitizeMapId(id) {
   if (id === 'malecon_rio') return 'malecon_rio';
@@ -141,6 +149,7 @@ export function sanitizeMapId(id) {
   if (id === 'malecon_norte') return 'malecon_norte';
   if (id === 'pueblo_atomico') return 'pueblo_atomico';
   if (id === 'carguero') return 'carguero';
+  if (id === 'castillo_san_felipe') return 'castillo_san_felipe';
   return 'cocora';
 }
 

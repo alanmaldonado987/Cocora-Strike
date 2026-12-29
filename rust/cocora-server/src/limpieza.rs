@@ -26,7 +26,7 @@ const MAX_CHAT: usize = 160;
 /// `PING_LABEL_MAX`
 const MAX_ETIQUETA: usize = 40;
 /// `MAP_CATALOG`: sus ids
-const MAPAS: [&str; 7] = [
+const MAPAS: [&str; 8] = [
     "cocora",
     "malecon_rio",
     "malecon_sur",
@@ -34,6 +34,7 @@ const MAPAS: [&str; 7] = [
     "malecon_norte",
     "pueblo_atomico",
     "carguero",
+    "castillo_san_felipe",
 ];
 const HORAS: [&str; 2] = ["day", "night"];
 const NUBOSIDADES: [&str; 4] = ["auto", "clear", "partly", "cloudy"];

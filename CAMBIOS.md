@@ -13,6 +13,14 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Mapa nuevo: Castillo San Felipe (29 de diciembre de 2026)
+
+Traído de la rama `feat/texturas-casas-ventanas-puertas-paracaidas`.
+
+- La fortaleza de Cartagena, escenario pequeño elegible en la sala y en Resurgimiento y Carrera de armas (no en Captura la bandera ni en Zombie).
+- Navegador: `shared/map/scenarios/castillo.js` y el modelo (`npm run castillo`), con sus fotos de carga.
+- Sala: `rust/cocora-map/src/escenarios/castillo.rs`, idéntico bit a bit a JavaScript en las 5 semillas. Disparos y bots usan la malla fina (`MallaSuelo`).
+
 ## Bebidas y mochila en rueda (29 de diciembre de 2026)
 
 Traído de la rama `feat/texturas-casas-ventanas-puertas-paracaidas`.

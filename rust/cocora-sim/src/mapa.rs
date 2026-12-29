@@ -206,7 +206,7 @@ impl MapaFisico for MapaUnido {
     }
 }
 
-/// Un mapa jugable: `generateMap(seed, mapId)` con `cocora`, `malecon_rio`, `pueblo_atomico` o `carguero`.
+/// Un mapa jugable: `generateMap(seed, mapId)` con `cocora`, `malecon_rio`, `pueblo_atomico`, `carguero` o `castillo_san_felipe`.
 pub enum MapaJugable {
     Valle(Box<Mapa>),
     Escenario(Box<Escenario>),

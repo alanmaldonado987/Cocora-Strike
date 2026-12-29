@@ -398,7 +398,8 @@ export class VoxelWorld {
           yield* this.buildRealisticStructuresAndPOIsSteps(this.mapData);
           this.buildTestFieldVisuals(this.mapData); // campo de pruebas (mapa plano); en otro mapa no hace nada
         }.bind(this)),
-      phase('vegetacion', () => (scenario ? null : this.buildInstancedEnvironment(this.mapData))),
+      // (un escenario solo siembra si trae plantas en map.props: el castillo; map.plantProps)
+      phase('vegetacion', () => (scenario && !this.mapData.plantProps ? null : this.buildInstancedEnvironment(this.mapData))),
       phase('oclusoresCamara', () => this.rebuildCameraOccluders()),
       phase('horizonte', () => {
         this.buildHorizonCulling(this.mapData);

@@ -1,5 +1,13 @@
 [
   {
+    "id": 19,
+    "fecha": "2026-12-29",
+    "titulo": "Mapa nuevo: Castillo San Felipe",
+    "cambios": [
+      "Juega en la fortaleza de Cartagena: murallas, baterías y rampas para subir de plataforma en plataforma. Se elige en la sala, en Resurgimiento y en Carrera de armas."
+    ]
+  },
+  {
     "id": 18,
     "fecha": "2026-12-29",
     "titulo": "Bebidas y mochila en rueda",

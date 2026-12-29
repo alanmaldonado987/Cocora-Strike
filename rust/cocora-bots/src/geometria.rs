@@ -4,6 +4,7 @@
 use crate::recast::Configuracion;
 use cocora_map::escenarios::barco::rampas;
 use cocora_map::escenarios::carguero::CARGUERO_SEA_Y;
+use cocora_map::escenarios::castillo::MallaSuelo;
 use cocora_map::escenarios::IdEscenario;
 use cocora_map::espacial::{Colisionador, Forma, IndiceColisiones, Meta};
 use cocora_map::huella::Valor;
@@ -102,6 +103,32 @@ fn terreno(alturas: &[f32], vertices: &mut Vec<f32>, indices: &mut Vec<u32>) {
     }
 }
 
+/// `withGroundMesh`: dentro del área de la malla el terreno de 2 m sobra (bajo las plataformas dejaba suelo
+/// caminable); después se agrega la malla del mapa.
+fn con_suelo_en_malla(m: &MallaSuelo, vertices: &mut Vec<f32>, indices: &mut Vec<u32>) {
+    let [min_x, max_x, min_z, max_z] = m.area;
+    let medio = |t: &[u32; 3], eje: usize| {
+        t.iter()
+            .map(|&i| f64::from(vertices[i as usize * 3 + eje]))
+            .sum::<f64>()
+            / 3.0
+    };
+    *indices = indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .filter(|t| {
+            let (x, z) = (medio(t, 0), medio(t, 2));
+            !(x > min_x && x < max_x && z > min_z && z < max_z)
+        })
+        .flatten()
+        .copied()
+        .collect();
+    let base = (vertices.len() / 3) as u32;
+    vertices.extend_from_slice(&m.posiciones);
+    indices.extend(m.indices.iter().map(|&i| base + i));
+}
+
 /// `MALECON_NAV_STEP_M`
 const PASO_MALECON: f64 = 2.0;
 
@@ -182,7 +209,13 @@ pub fn geometria(mapa: &mut MapaJugable) -> (Vec<f32>, Vec<u32>) {
     let barco = es_el_barco(mapa);
     match mapa {
         MapaJugable::Valle(m) => terreno(&m.ctx.terreno.heights, &mut vertices, &mut indices),
-        MapaJugable::Escenario(e) if !barco => terreno(&e.alturas, &mut vertices, &mut indices),
+        MapaJugable::Escenario(e) if !barco => match &e.malla {
+            None => terreno(&e.alturas, &mut vertices, &mut indices),
+            Some(m) => {
+                terreno(&m.alturas, &mut vertices, &mut indices);
+                con_suelo_en_malla(m, &mut vertices, &mut indices);
+            }
+        },
         MapaJugable::Escenario(_) => {}
         MapaJugable::Malecon(m) => terreno_del_malecon(m, &mut vertices, &mut indices),
     }

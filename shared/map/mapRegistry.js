@@ -12,6 +12,7 @@ import { generateMaleconMapSteps } from './maleconMap.js';
 import { UNIFIED_MALECON_ID, generateUnifiedMaleconMapSteps } from './maleconUnified.js';
 import { generatePuebloAtomicoSteps } from './scenarios/puebloAtomico.js';
 import { generateCargueroSteps } from './scenarios/carguero.js';
+import { generateCastilloSteps } from './scenarios/castillo.js';
 
 export { DEFAULT_MAP_ID, MAP_IDS, isScenarioMapId, mapKey };
 
@@ -35,6 +36,7 @@ function stepsOf(id, seed) {
   if (isMaleconMapId(id)) return generateMaleconMapSteps(seed, id);
   if (id === 'pueblo_atomico') return generatePuebloAtomicoSteps(seed);
   if (id === 'carguero') return generateCargueroSteps(seed);
+  if (id === 'castillo_san_felipe') return generateCastilloSteps(seed);
   return generateCocoraMapSteps(seed);
 }
 

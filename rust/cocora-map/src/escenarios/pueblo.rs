@@ -456,6 +456,8 @@ pub(super) fn generar(seed: f64) -> Escenario {
         salidas: anillo(),
         bases,
         puestos: None,
+        props: Default::default(),
+        malla: None,
         datos,
     }
 }

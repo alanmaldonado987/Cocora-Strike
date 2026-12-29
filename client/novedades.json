@@ -1,5 +1,13 @@
 [
   {
+    "id": 16,
+    "fecha": "2026-12-28",
+    "titulo": "Arreglo del Modo Zombie",
+    "cambios": [
+      "Con muchos zombis a la vez (varios jugadores en rondas altas) la partida ya no se traba ni da saltos."
+    ]
+  },
+  {
     "id": 15,
     "fecha": "2026-12-28",
     "titulo": "Modo nuevo: Captura la bandera",

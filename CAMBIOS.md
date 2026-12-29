@@ -13,6 +13,13 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Modo Zombie: el servidor ya no se cae con más de 48 zombis (28 de diciembre de 2026)
+
+La multitud de Detour de los bots (`rust/cocora-bots/src/multitud.rs`) tiene sitio para 48 (`MAX_AGENTES`), y el Modo Zombie llega a 72 vivos con varios jugadores (`maxAliveCap`). Al pedir sitio para el 49, `guiar` abortaba con «más bots que agentes» y la sala perdía ese tick entero; en la sesión de la LAN de hoy se repitió muchas veces. Ahora el que no cabe sigue con su ruta de siempre (`guiar` devuelve `None`, como fuera de la malla) y vuelve a pedir sitio el tick siguiente.
+
+- Prueba: `rust/cocora-bots/tests/multitud_llena.rs` (60 bots en el Pueblo atómico). Las de paridad de la navegación y las 85 partidas congeladas siguen iguales.
+- **Pendiente:** los zombis que no caben no esquivan a los demás con la multitud; si se nota que se amontonan, se puede subir `MAX_AGENTES` (cambia la malla de proximidad de Detour: revisar `nav.txt`).
+
 ## Modo Captura la bandera (28 de diciembre de 2026)
 
 Dos escuadras en el Pueblo atómico o en el Carguero, cada una con su bandera en su base. Se roba la del rival y se lleva a la base propia; solo cuenta con la bandera propia en casa. Va montado sobre el Resurgimiento: mismas escuadras, reaparición a los 5 s, cajas de caídos y bots.

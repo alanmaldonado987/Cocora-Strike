@@ -125,10 +125,9 @@ impl MultitudBots {
                 }
             }
         } else {
-            let agente = self
-                .multitud
-                .agregar(pos, vel_maxima as f32)
-                .expect("más bots que agentes");
+            // Sin sitio (`MAX_AGENTES`; el Modo Zombie llega a 72 vivos): sigue con su ruta de siempre, como fuera de
+            // la malla. Vuelve a intentarlo el siguiente tick, cuando alguno haya salido
+            let agente = self.multitud.agregar(pos, vel_maxima as f32)?;
             if fuera(&self.multitud.agente(agente), bot) {
                 self.multitud.quitar(agente);
                 return None;

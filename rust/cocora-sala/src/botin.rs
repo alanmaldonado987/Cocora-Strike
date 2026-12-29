@@ -159,6 +159,8 @@ pub struct Objeto {
     pub giro: f64,
     /// `scatter` de un regalo del árbol de Navidad (`treeGift`) o con un dron: a cuánto cae lo suyo.
     pub del_arbol: Option<f64>,
+    /// `houseGift` o `houseChest`: la casa de su regalo, y si es un cofre. Van más chicos y lo suyo cae cerca.
+    pub de_casa: Option<(usize, bool)>,
     /// `fromGift`
     pub de_regalo: Option<String>,
     pub soltada: Option<Soltada>,
@@ -326,6 +328,66 @@ fn barajar<T>(lista: &mut [T], azar: &mut Azar) {
     }
 }
 
+/// Tamaño del regalo de una casa (los del valle miden 1 m) y a qué distancia caen sus objetos: está en un cuarto.
+const HOUSE_GIFT_SCALE: f64 = 0.5;
+const HOUSE_GIFT_SCATTER: f64 = 1.3;
+
+/// De cada casa: su número, su tipo, dónde va el regalo del arbolito y los sitios de sus cofres.
+type CasaConRegalos = (usize, String, Option<[f64; 3]>, Vec<[f64; 3]>);
+
+/// `gunWeight(type)`: menos es más escasa.
+fn peso_de(tipo: &str) -> f64 {
+    { FIREARM_LOOT_WEIGHTS.iter() }
+        .find(|(t, _)| *t == tipo)
+        .map_or(0.06 / PESADAS.len().max(1) as f64, |&(_, p)| p)
+}
+
+/// `HOUSE_GIFTS`: tiradas del arma (queda la más escasa), si trae mira y lo demás.
+fn regalo_de_casa(key: &str) -> (usize, bool, &'static [&'static str]) {
+    match key {
+        "choza_destructible" => (1, false, &["ammo"]),
+        "finca_destructible_v2" => (1, false, &["ammo", "bandage"]),
+        "finca_destructible" => (2, false, &["armor", "medkit"]),
+        "finca_modular_v1" => (2, true, &["armor", "medkit", "ammo"]),
+        "finca_modular_v2" => (3, true, &["armor", "shield", "medkit"]),
+        "casa_pueblo_terraza" => (2, false, &["armor", "bandage"]),
+        "bar_pueblo" => (2, true, &["ammo", "medkit"]),
+        "centro_medico_pueblo" => (2, false, &["shield", "medkit", "medkit"]),
+        "escuela_pueblo" => (3, true, &["armor", "shield", "ammo"]),
+        _ => (1, false, &["ammo", "bandage"]),
+    }
+}
+
+/// `HOUSE_CHEST_LOOT`: qué trae cada cofre de un edificio; `"gun"` es un arma sorteada con sus accesorios.
+fn receta_de_cofre(key: &str, i: usize) -> &'static [&'static str] {
+    let recetas: &[&[&str]] = match key {
+        "escuela_pueblo" => &[
+            &["gun", "ammo"],
+            &["gun", "ammo", "bandage"],
+            &["armor", "ammo"],
+            &["gun", "ammo"],
+            &[LANZABLE, LANZABLE, "ammo"],
+            &["gun", "medkit"],
+        ],
+        "centro_medico_pueblo" => &[
+            &["medkit", "medkit", "bandage"],
+            &["shield", "bandage", "bandage"],
+            &["medkit", "armor"],
+            &["gun", "medkit"],
+        ],
+        "bar_pueblo" => &[
+            &["gun", "ammo"],
+            &[LANZABLE, LANZABLE, "bandage"],
+            &["armor", "medkit"],
+        ],
+        "casa_pueblo_terraza" => &[&["gun", "ammo"], &["armor", "bandage"], &["gun", "medkit"]],
+        "finca_modular_v1" => &[&["gun", "ammo"], &["armor", "bandage"]],
+        "finca_modular_v2" => &[&["gun", "ammo"], &["shield", "medkit"]],
+        _ => &[],
+    };
+    recetas.get(i).copied().unwrap_or(&["gun", "ammo"])
+}
+
 /// `groupIntoGifts(entries, rng, count)`: `cuantas` cajas o más, regalos de `GIFT_MIN` a `GIFT_MAX` objetos, cada uno con su arma.
 fn en_regalos(todo: Vec<PorPoner>, cuantas: usize, azar: &mut Azar) -> Vec<Vec<PorPoner>> {
     let (armas, mut resto): (Vec<_>, Vec<_>) =
@@ -421,6 +483,11 @@ impl Objeto {
             v["model"] = json!(self.modelo);
             v["rotY"] = json!(self.giro);
             v["opened"] = json!(self.abierto);
+            if let Some((casa, cofre)) = self.de_casa {
+                v["scale"] = json!(HOUSE_GIFT_SCALE);
+                v["scatter"] = json!(HOUSE_GIFT_SCATTER);
+                v[if cofre { "houseChest" } else { "houseGift" }] = json!(casa);
+            }
             if let Some(cerca) = self.del_arbol {
                 v["scatter"] = json!(cerca);
                 v[if self.con_dron {
@@ -503,6 +570,7 @@ impl Sala {
             modelo: 0,
             giro: 0.0,
             del_arbol: None,
+            de_casa: None,
             con_dron: false,
             lanzada_por: None,
             de_regalo: None,
@@ -539,6 +607,7 @@ impl Sala {
         self.poner_regalos(todo, GIFT_BOXES);
         self.regalos_del_arbol();
         self.regalos_con_drones();
+        self.regalos_de_las_casas();
     }
 
     /// `spawnZoneLoot(center, radius)`: en Equipos, más regalos dentro de la zona de combate. Se compara con el agua del
@@ -590,8 +659,124 @@ impl Sala {
             }
             let en = grupo[0];
             let dentro = grupo.iter().map(|e| e.que).collect();
-            self.crear_regalo(dentro, en.sitio, en.plano);
+            let (sitio, plano) = self.sitio_alcanzable(en.sitio, en.plano, None);
+            self.crear_regalo(dentro, sitio, plano);
         }
+    }
+
+    /// `canReachSpot(at)`: ¿alguien de pie alrededor tiene línea de visión hasta un objeto puesto ahí?
+    fn se_alcanza(&mut self, at: Punto) -> bool {
+        let meta = [at.x, at.y + 0.16, at.z];
+        for k in 0..16 {
+            let a = (f64::from(k) / 16.0) * PI * 2.0;
+            for d in [0.6, 1.0, 1.5] {
+                let (x, z) = (at.x + js::cos(a) * d, at.z + js::sin(a) * d);
+                let campo = self.campo.as_mut().expect("sin mapa");
+                let y = campo.mapa.piso_bajo(x, at.y + 0.9, z);
+                if at.y < y - 0.85 || at.y > y + 2.35 {
+                    continue;
+                }
+                if hay_vision(&campo.vista(), [x, y + 0.95, z], meta, 0.22) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// `reachableSpot(at, fallback)`: el mismo sitio si se alcanza; si no (dentro del casco del helicóptero, bajo el
+    /// piso de una casa), el alcanzable más cercano.
+    pub(crate) fn sitio_alcanzable(
+        &mut self,
+        at: Punto,
+        plano: bool,
+        respaldo: Option<(Punto, bool)>,
+    ) -> (Punto, bool) {
+        if self.se_alcanza(at) {
+            return (at, plano);
+        }
+        let mut d = 0.6;
+        while d <= 6.0 {
+            for k in 0..12 {
+                let a = (f64::from(k) / 12.0) * PI * 2.0;
+                let (s, p) = self.sitio_seguro(at.x + js::cos(a) * d, at.y, at.z + js::sin(a) * d);
+                if self.se_alcanza(s) {
+                    return (s, p);
+                }
+            }
+            d += 0.6;
+        }
+        respaldo.unwrap_or((at, plano))
+    }
+
+    /// `spawnHouseTreeGifts()`: un regalo al pie del arbolito de cada casa y los cofres de los edificios grandes.
+    fn regalos_de_las_casas(&mut self) {
+        let mapa = &self.campo.as_ref().expect("sin mapa").mapa;
+        let MapaJugable::Valle(valle) = mapa else {
+            return;
+        };
+        let casas: Vec<CasaConRegalos> = valle
+            .estructuras
+            .destructible_houses
+            .iter()
+            .map(|h| {
+                (
+                    h.id,
+                    h.key.clone(),
+                    h.tree_gift,
+                    h.chests.clone().unwrap_or_default(),
+                )
+            })
+            .collect();
+        for (id, key, regalo, _) in &casas {
+            let Some(at) = regalo else { continue };
+            let (tiradas, con_mira, extras) = regalo_de_casa(key);
+            let mut arma = arma_al_azar(&mut self.azar);
+            for _ in 1..tiradas {
+                let otra = arma_al_azar(&mut self.azar);
+                if peso_de(otra) < peso_de(arma) {
+                    arma = otra;
+                }
+            }
+            let mut que = suelto(arma, variante_al_azar(arma, &mut self.azar));
+            montar_accesorios(&mut que, &mut self.azar);
+            let miras = miras_compatibles(arma);
+            if con_mira && que.mira.is_none() && !miras.is_empty() {
+                que.mira = Some(mira_por_peso(miras, self.azar.pedir()));
+            }
+            let mut dentro = vec![que];
+            for tipo in extras {
+                dentro.push(suelto(tipo, variante_al_azar(tipo, &mut self.azar)));
+            }
+            dentro.truncate(GIFT_MAX);
+            self.regalo_en_casa(dentro, *at, *id, false);
+        }
+        for (id, key, _, cofres) in &casas {
+            for (i, at) in cofres.iter().enumerate() {
+                let mut dentro = Vec::new();
+                for tipo in receta_de_cofre(key, i).iter().take(GIFT_MAX) {
+                    if *tipo == "gun" {
+                        let arma = arma_al_azar(&mut self.azar);
+                        let mut que = suelto(arma, variante_al_azar(arma, &mut self.azar));
+                        montar_accesorios(&mut que, &mut self.azar);
+                        dentro.push(que);
+                    } else {
+                        dentro.push(suelto(tipo, variante_al_azar(tipo, &mut self.azar)));
+                    }
+                }
+                self.regalo_en_casa(dentro, *at, *id, true);
+            }
+        }
+    }
+
+    fn regalo_en_casa(&mut self, dentro: Vec<EnRegalo>, at: [f64; 3], casa: usize, cofre: bool) {
+        let sitio = Punto {
+            x: at[0],
+            y: at[1] + 0.02,
+            z: at[2],
+        };
+        let regalo = self.crear_regalo(dentro, sitio, true);
+        regalo.de_casa = Some((casa, cofre));
     }
 
     /// `spawnTreeGifts()`: los drones del árbol de Navidad del Valle, dos en la copa y uno a media escalera.
@@ -1065,7 +1250,10 @@ impl Sala {
             y: regalo.y,
             z: regalo.z,
         };
-        let cerca = regalo.del_arbol;
+        let cerca = regalo
+            .del_arbol
+            .or(regalo.de_casa.map(|_| HOUSE_GIFT_SCATTER));
+        let en_plano = regalo.plano;
         let n = js::max(1.0, dentro.len() as f64);
         let inicio = self.azar.pedir() * PI * 2.0;
         let mut salieron = Vec::new();
@@ -1088,9 +1276,27 @@ impl Sala {
                     break;
                 }
             }
-            let (s, plano) = lugar.unwrap_or_else(|| {
-                self.sitio_seguro(en.x + js::cos(a) * 0.6, en.y, en.z + js::sin(a) * 0.6)
-            });
+            // Sin sitio a la vista hacia ese lado: se prueban los demás
+            for j in 1..8 {
+                if lugar.is_some() {
+                    break;
+                }
+                let b = a + (f64::from(j) * PI) / 4.0;
+                let (s, plano) =
+                    self.sitio_seguro(en.x + js::cos(b) * 0.9, en.y, en.z + js::sin(b) * 0.9);
+                let campo = self.campo.as_ref().expect("sin mapa");
+                if hay_vision(
+                    &campo.vista(),
+                    [en.x, en.y + 0.5, en.z],
+                    [s.x, s.y + 0.3, s.z],
+                    0.2,
+                ) {
+                    lugar = Some((s, plano));
+                }
+            }
+            // Ninguno a la vista: en el sitio del propio regalo, que es donde alcanzó quien lo abrió
+            let (s, plano) = lugar.unwrap_or((en, en_plano));
+            let (s, plano) = self.sitio_alcanzable(s, plano, Some((en, en_plano)));
             let o = self.crear_objeto(e.tipo, s, plano, e.variante);
             o.mira = e.mira;
             o.silenciador = e.silenciador;

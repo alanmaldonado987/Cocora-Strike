@@ -76,6 +76,10 @@ pub struct Contexto {
     pub fauna: Vec<Fauna>,
     /// El campo de pruebas (`plano.rs`): suelo plano que no se nivela, sin agua ni puntos de interés del Valle.
     pub plano: bool,
+    /// Las parcelas de café, mientras se reparten los props (`None` fuera de ahí).
+    pub cultivos: Option<crate::parcelas::Cultivos>,
+    /// `ctx.salentoTown`: la calle del pueblo (solo el Valle).
+    pub salento_town: Option<crate::estructuras::salento::Pueblo>,
     /// Traza de mutaciones, si se pidió.
     pub traza: Option<Vec<String>>,
 }
@@ -112,6 +116,8 @@ impl Contexto {
             arbustos: RejillaExclusion::nueva(6.0),
             fauna: Vec::new(),
             plano: false,
+            cultivos: None,
+            salento_town: None,
             traza: con_traza.then(Vec::new),
         }
     }
@@ -129,6 +135,8 @@ impl Contexto {
             arbustos: RejillaExclusion::nueva(6.0),
             fauna: Vec::new(),
             plano: true,
+            cultivos: None,
+            salento_town: None,
             traza: None,
         }
     }
@@ -189,11 +197,18 @@ impl Contexto {
     /// `exclusion.register`.
     pub fn excluir(&mut self, x: f64, z: f64, r: f64) {
         self.anotar(|| format!("exclusion {}", hexs(&[x, z, r])));
+        if let Some(c) = self.cultivos.as_mut() {
+            c.reservar(x, z, r);
+        }
         self.exclusion.registrar(x, z, r);
     }
 
     /// `stealthBushGrid.register`.
     pub fn arbusto(&mut self, x: f64, z: f64, r: f64) {
+        // (dentro de una parcela de café no hay arbusto de sigilo)
+        if self.cultivos.is_some() && crate::parcelas::en_parcela(x, z) {
+            return;
+        }
         self.anotar(|| format!("arbusto {}", hexs(&[x, z, r])));
         self.arbustos.registrar(x, z, r);
     }
@@ -219,6 +234,14 @@ impl Contexto {
         meta: Option<usize>,
         fine: bool,
     ) -> usize {
+        // Lo de un objeto que cayó en una parcela no choca (usize::MAX: nadie usa ese id)
+        if self
+            .cultivos
+            .as_ref()
+            .is_some_and(|c| c.junto_al_fantasma((min_x + max_x) / 2.0, (min_z + max_z) / 2.0))
+        {
+            return usize::MAX;
+        }
         self.anotar(|| {
             let nums = hexs(&[min_x, max_x, min_y, max_y, min_z, max_z]);
             format!(
@@ -253,6 +276,14 @@ impl Contexto {
         tag: &'static str,
         meta: Option<usize>,
     ) -> usize {
+        // Lo de un objeto que cayó en una parcela no choca (usize::MAX: nadie usa ese id)
+        if self
+            .cultivos
+            .as_ref()
+            .is_some_and(|c| c.junto_al_fantasma(x, z))
+        {
+            return usize::MAX;
+        }
         self.anotar(|| format!("cilindro {tag} {}", hexs(&[x, z, r, min_y, max_y])));
         self.colisiones
             .agregar_cilindro(x, z, r, min_y, max_y, tag, meta)

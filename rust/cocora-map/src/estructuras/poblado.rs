@@ -70,6 +70,32 @@ pub(super) fn plaza(ctx: &mut Contexto, e: &mut Estructuras) {
     }
     ctx.agregar_botin(s.x - 40.0, plaza_h + 0.02, s.z - 6.0, Some("smg"), true);
     ctx.agregar_botin(s.x + 40.0, plaza_h + 0.02, s.z + 6.0, Some("medkit"), true);
+
+    // Pueblo de Salento: la calle y sus lotes, empedrados y reservados (las casas, en casas.rs)
+    let town = super::salento::rectangulo(s.x, s.z);
+    ctx.nivelar(
+        town.cx,
+        town.cz,
+        town.half_x,
+        town.half_z,
+        plaza_h,
+        8.0,
+        false,
+        Some(sup::TOWN_COBBLESTONE),
+    );
+    let mut x = town.x0 + 6.0;
+    while x < town.x1 + 6.0 {
+        let mut z = town.z0 + 6.0;
+        while z < town.z1 + 6.0 {
+            ctx.excluir(js::min(x, town.x1), js::min(z, town.z1), 8.0);
+            z += 10.0;
+        }
+        x += 10.0;
+    }
+    ctx.salento_town = Some(super::salento::Pueblo {
+        y: js::to_fixed(plaza_h, 3),
+        sidewalks: None,
+    });
 }
 
 /// `growRootMounds`: la tierra sube a medio enterrar las raíces del árbol y se ensancha al pie del tronco.

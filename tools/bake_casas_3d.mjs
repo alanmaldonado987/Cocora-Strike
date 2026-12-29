@@ -19,6 +19,11 @@
 // Opcional en cada carpeta, casa.json / puente.json: { "largo": 12 } (metros del lado mayor; si el modelo no viene en
 // metros), { "ancho": 1.3 } (agranda solo en horizontal, x y z, sin tocar la altura: cuartos más anchos con puertas y
 // ventanas a la misma altura) y { "clave": "mi_modelo" } (nombre en el juego). Más de MAX_TRIS triángulos se simplifica solo.
+// { "alto": 1.25 } hace lo mismo que "ancho" pero hacia arriba: techos, puertas, ventanas y altillo más altos, con la
+// misma planta. Las escaleras quedan más empinadas: mide los peldaños después (node tools/medir_casas.mjs).
+// casa.json admite además { "juntas": 0.05 } (metros; las rendijas más angostas que eso entre bloques o tablas del
+// mismo material se cierran; 0.05 si no se pone, 0 = como venga) y { "muroContinuo": 2 } (los bloques unidos reciben
+// una textura corrida, que se repite cada tantos metros, en vez de la textura entera en cada bloque).
 // puente.json admite además { "paso": 4 }: metros libres entre barandas (4 si no se pone, para que pase un carro; 0 = como venga).
 // Opciones: --puentes / --eventos (otra colección), --dump (solo lista la jerarquía, no escribe nada), --sin-colision.
 // Guía corta: docs/CASAS_3D.md
@@ -55,7 +60,7 @@ const COLLECTIONS = {
     exportName: 'CASAS_3D',
     cfgFile: 'casa.json',
     keyPrefix: 'casa',
-    what: /(finca|casa|house|farm|home|model|hacienda|cabana|cabin|cottage|villa|building|edificio|vivienda|hut|choza|shack|rancho|bohio|lodge|hogar)/i,
+    what: /(finca|casa|house|farm|home|model|hacienda|cabana|cabin|cottage|villa|building|edificio|vivienda|hut|choza|shack|rancho|bohio|lodge|hogar|pueblo|escuela|school|medic|hospital|clinic|tienda|iglesia|church|cantina|taberna)/i,
     best: /(finca|casa|house|farm|home|hacienda|villa|cottage|cabin|hut|choza|rancho|bohio)/i,
     doors: true,
     bridge: false,
@@ -194,14 +199,17 @@ function discover() {
     const key = typeof cfg.clave === 'string' && /^[a-z][a-z0-9_]*$/.test(cfg.clave) ? cfg.clave : keyFor(e.name);
     const largo = Number(cfg.largo) > 0 ? Number(cfg.largo) : 0;
     const ancho = Number(cfg.ancho) >= 0.5 && Number(cfg.ancho) <= 2 ? Number(cfg.ancho) : 1;
+    const alto = Number(cfg.alto) >= 0.5 && Number(cfg.alto) <= 2 ? Number(cfg.alto) : 1;
     const paso = Number(cfg.paso) >= 0 ? Number(cfg.paso) : COL.paso ?? 0;
+    const juntas = Number(cfg.juntas) >= 0 && Number(cfg.juntas) <= 0.15 ? Number(cfg.juntas) : 0.05;
+    const muroContinuo = Number(cfg.muroContinuo) >= 0.5 && Number(cfg.muroContinuo) <= 8 ? Number(cfg.muroContinuo) : 0;
     const scan = scanProject(dir);
     if (scan.builders.length || scan.components.length) {
-      out.push({ key, folder: e.name, dir, kind: 'project', largo, ancho, paso, ...scan });
+      out.push({ key, folder: e.name, dir, kind: 'project', largo, ancho, alto, paso, juntas, muroContinuo, ...scan });
       continue;
     }
     const glb = fss.readdirSync(dir).find((f) => /\.glb$/i.test(f));
-    if (glb) out.push({ key, folder: e.name, dir, kind: 'glb', glb, largo, ancho, paso });
+    if (glb) out.push({ key, folder: e.name, dir, kind: 'glb', glb, largo, ancho, alto, paso, juntas, muroContinuo });
     else console.log(`  (se ignora "${e.name}": no tiene un generador, un componente ni un .glb)`);
   }
   const seen = new Set();
@@ -552,8 +560,13 @@ async function bakeHouse(browser, casa) {
         for (let p = o; p; p = p.parent) if (/fractur/i.test(p.name || '')) return true;
         return false;
       };
+      // Vano abierto: una ventana que es solo el hueco, sin vidrio ni hojas (las de una escuela de pueblo). El modelo la
+      // marca con una caja invisible del tamaño del hueco llamada vano_<nombre>; sale en `windows` con -1 contraventanas
+      // y el juego le pone solo el alféizar para saltarla
+      const VANO_NAME = /^(vano|hueco)[_-]/i;
       const glassNodes = new Set();
       const shutterNodes = new Set();
+      const vanoNodes = new Set();
       // Una hoja de contraventana: menos de 2 m de ancho y alto, y sin vidrios adentro (no un grupo de varias ventanas)
       const isLeaf = (o) => {
         const sz = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3());
@@ -587,6 +600,10 @@ async function bakeHouse(browser, casa) {
         root.traverse((o) => {
           if (o === root || skip.has(o) || underFractured(o)) return;
           const n = o.name || '';
+          if (VANO_NAME.test(n)) {
+            vanoNodes.add(o);
+            return;
+          }
           const mat = o.isMesh && !Array.isArray(o.material) ? o.material : null;
           if (o.isMesh && (GLASS_NAME.test(n) || (mat?.transparent && (mat.opacity ?? 1) < 0.8))) glassNodes.add(o);
           if (SHUTTER_NAME.test(n) && isLeaf(o)) {
@@ -610,7 +627,7 @@ async function bakeHouse(browser, casa) {
       };
       for (const o of [...shutterNodes]) if (within(o, shutterNodes)) shutterNodes.delete(o);
       for (const o of [...glassNodes]) if (within(o, glassNodes) || within(o, shutterNodes) || shutterNodes.has(o)) glassNodes.delete(o);
-      for (const o of [...glassNodes, ...shutterNodes]) skip.add(o);
+      for (const o of [...glassNodes, ...shutterNodes, ...vanoNodes]) skip.add(o);
       // Agrupar por ventana: vidrios que se tocan (a 25 cm) y las contraventanas a menos de 1 m de ellos
       const boxOf = (o) => new THREE.Box3().setFromObject(o);
       /** @type {Array<{ box: THREE.Box3, shutters: number }>} */
@@ -628,6 +645,7 @@ async function bakeHouse(browser, casa) {
         let best = null;
         let bestD = 1.0;
         for (const w of windowsRaw) {
+          if (w.shutters < 0) continue;
           const d = w.box.distanceToPoint(b.getCenter(new THREE.Vector3()));
           if (d < bestD) {
             bestD = d;
@@ -636,6 +654,10 @@ async function bakeHouse(browser, casa) {
         }
         if (best) best.shutters++;
         else windowsRaw.push({ box: b, shutters: 1 });
+      }
+      for (const v of vanoNodes) {
+        const b = boxOf(v);
+        if (!b.isEmpty()) windowsRaw.push({ box: b, shutters: -1 });
       }
 
       // ---- 3. Mallas de la casa intacta (sin efectos, trozos pre-rotos, ocultos ni puertas) ----
@@ -754,8 +776,11 @@ async function bakeHouse(browser, casa) {
       // casa.json { "ancho": k }: agranda en x y z (no en y) después de ajustar la puerta, así el alto del interior no cambia
       const ancho = casa.ancho > 0 ? casa.ancho : 1;
       if (ancho !== 1) scaled = `${scaled ? `${scaled}; ` : ''}ensanchada x${ancho} en horizontal (casa.json)`;
+      // casa.json { "alto": k }: lo mismo hacia arriba (techos, puertas, ventanas y altillo más altos, misma planta)
+      const alto = casa.alto > 0 ? casa.alto : 1;
+      if (alto !== 1) scaled = `${scaled ? `${scaled}; ` : ''}subida x${alto} en altura (casa.json)`;
       const shift = new THREE.Matrix4()
-        .makeScale(scale * ancho, scale, scale * ancho)
+        .makeScale(scale * ancho, scale * alto, scale * ancho)
         .multiply(new THREE.Matrix4().makeTranslation(-center.x, -box.min.y, -center.z));
       const out = new THREE.Group();
       out.name = 'casa';
@@ -811,8 +836,89 @@ async function bakeHouse(browser, casa) {
           m.material = shared;
         }
       }
+      // ---- 5b. Juntas. Un muro hecho de bloques o tablas sueltos (cajas del mismo material separadas unos centímetros,
+      // pensadas para caer una a una) deja rendijas por las que se ve el otro lado. Las caras enfrentadas de dos cajas
+      // a menos de casa.juntas m se llevan al punto medio. Solo casas: el tablero de un puente conserva sus rendijas.
+      let joints = 0;
+      let continuous = 0;
+      if (casa.doors && casa.juntas > 0) {
+        const TOL = 0.025;
+        const blocks = [];
+        for (const m of out.children) {
+          if (Array.isArray(m.material)) continue;
+          const P = m.geometry.attributes.position;
+          // Una caja de BoxGeometry sin girar: 24 vértices, todos en las esquinas de su caja envolvente
+          if (P.count !== 24) continue;
+          const b = new THREE.Box3().setFromBufferAttribute(P);
+          const lo = b.min.toArray();
+          const hi = b.max.toArray();
+          let boxy = true;
+          for (let i = 0; i < P.count && boxy; i++) {
+            const v = [P.getX(i), P.getY(i), P.getZ(i)];
+            for (let a = 0; a < 3; a++) if (Math.min(v[a] - lo[a], hi[a] - v[a]) > TOL) boxy = false;
+          }
+          if (boxy) blocks.push({ m, min: lo, max: hi, nmin: [...lo], nmax: [...hi], key: m.material.map ? m.material.map.uuid : m.material.uuid, joined: false });
+        }
+        for (let a = 0; a < 3; a++) {
+          for (const A of blocks) {
+            for (const B of blocks) {
+              if (A === B || A.key !== B.key) continue;
+              const gap = B.min[a] - A.max[a];
+              // (también las que ya se tocan a ras: gap ~ 0)
+              if (gap < -0.0005 || gap > casa.juntas) continue;
+              // Enfrentadas: se solapan en los otros dos ejes (los bloques trabados solo se solapan a medias)
+              let facing = true;
+              for (const o of [(a + 1) % 3, (a + 2) % 3]) {
+                const overlap = Math.min(A.max[o], B.max[o]) - Math.max(A.min[o], B.min[o]);
+                if (overlap < Math.min(0.05, 0.3 * Math.min(A.max[o] - A.min[o], B.max[o] - B.min[o]))) facing = false;
+              }
+              if (!facing) continue;
+              // A ras, sin montarse: dos caras en el mismo plano con tonos distintos parpadean entre sí. Que no quede una
+              // rendija de décimas de milímetro depende de compress(): todas las piezas con la misma rejilla
+              const mid = (A.max[a] + B.min[a]) / 2;
+              A.nmax[a] = Math.max(A.nmax[a], mid);
+              B.nmin[a] = Math.min(B.nmin[a], mid);
+              A.joined = B.joined = true;
+              joints++;
+            }
+          }
+        }
+        for (const k of blocks) {
+          if (!k.joined) continue;
+          const g = k.m.geometry;
+          const P = g.attributes.position;
+          for (let i = 0; i < P.count; i++) {
+            const v = [P.getX(i), P.getY(i), P.getZ(i)];
+            // Cada vértice va a la esquina que le toca de la caja nueva: una tabla girada unas décimas de grado queda
+            // recta, que si no deja una cuña abierta contra la de al lado
+            for (let a = 0; a < 3; a++) v[a] = v[a] - k.min[a] < k.max[a] - v[a] ? k.nmin[a] : k.nmax[a];
+            P.setXYZ(i, v[0], v[1], v[2]);
+          }
+          P.needsUpdate = true;
+          // casa.json { "muroContinuo": m }: la textura corre por todo el muro (se repite en espejo cada m metros, así
+          // no necesita ser continua en sus bordes) en vez de ir entera en cada bloque
+          const N = g.attributes.normal;
+          const U = g.attributes.uv;
+          if (casa.muroContinuo > 0 && N && U && k.m.material.map) {
+            for (let i = 0; i < P.count; i++) {
+              const ax = Math.abs(N.getX(i));
+              const ay = Math.abs(N.getY(i));
+              const az = Math.abs(N.getZ(i));
+              const u = ay >= ax && ay >= az ? P.getX(i) : ax >= az ? P.getZ(i) : P.getX(i);
+              const w = ay >= ax && ay >= az ? P.getZ(i) : P.getY(i);
+              U.setXY(i, u / casa.muroContinuo, w / casa.muroContinuo);
+            }
+            U.needsUpdate = true;
+            for (const t of [k.m.material.map, k.m.material.normalMap, k.m.material.roughnessMap]) {
+              if (t) t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping;
+            }
+            continuous++;
+          }
+        }
+      }
       const size = raw.clone().multiplyScalar(scale);
       size.x *= ancho;
+      size.y *= alto;
       size.z *= ancho;
       const shiftV = [-center.x, -box.min.y, -center.z];
       const doorsLocal = doorBoxes
@@ -823,7 +929,7 @@ async function bakeHouse(browser, casa) {
           const w = Math.max(d.max[0] - d.min[0], d.max[2] - d.min[2]);
           return h > 1.6 && h < 3.5 && w > 0.5 && w < 2.0;
         })
-        .map((d) => ({ min: d.min.map((v, i) => (i === 1 ? v : v * ancho)), max: d.max.map((v, i) => (i === 1 ? v : v * ancho)) }));
+        .map((d) => ({ min: d.min.map((v, i) => (i === 1 ? v * alto : v * ancho)), max: d.max.map((v, i) => (i === 1 ? v * alto : v * ancho)) }));
       // ---- 6. Puentes: el largo a lo largo de X y la medida del tablero (para apoyarlo a ras de la tierra) ----
       let bridge = null;
       let removedForPath = 0;
@@ -995,11 +1101,11 @@ async function bakeHouse(browser, casa) {
           const wd = Math.max(w.max[0] - w.min[0], w.max[2] - w.min[2]);
           return h > 0.25 && h < 3 && wd > 0.25 && wd < 3;
         })
-        .map((w) => ({ ...w, min: w.min.map((v, i) => (i === 1 ? v : v * ancho)), max: w.max.map((v, i) => (i === 1 ? v : v * ancho)) }));
+        .map((w) => ({ ...w, min: w.min.map((v, i) => (i === 1 ? v * alto : v * ancho)), max: w.max.map((v, i) => (i === 1 ? v * alto : v * ancho)) }));
       // ground: altura (m, ya horneado) del origen del modelo original, que es el nivel del piso (las raíces y el follaje
       // de un árbol pueden bajar de ahí)
       const ground = +(-box.min.y * scale).toFixed(3);
-      const info = { ground, how, scaled, bridge, removedForPath, windows: windowsLocal, meshes: meshes.length, tris, size: size.toArray(), materials: new Set(out.children.flatMap((m) => (Array.isArray(m.material) ? m.material : [m.material]))).size, doors: doorsLocal };
+      const info = { ground, how, scaled, joints, continuous, bridge, removedForPath, windows: windowsLocal, meshes: meshes.length, tris, size: size.toArray(), materials: new Set(out.children.flatMap((m) => (Array.isArray(m.material) ? m.material : [m.material]))).size, doors: doorsLocal };
       if (dump) return { lines, info };
       const glb = await new GLTFExporter().parseAsync(out, { binary: true, maxTextureSize: tex });
       const bytes = new Uint8Array(glb);
@@ -1013,7 +1119,10 @@ async function bakeHouse(browser, casa) {
         glb: casa.glb,
         largo: casa.largo,
         ancho: casa.ancho,
+        alto: casa.alto ?? 1,
         paso: casa.paso,
+        juntas: casa.juntas ?? 0,
+        muroContinuo: casa.muroContinuo ?? 0,
         builders: casa.builders || [],
         components: casa.components || [],
         factories: casa.factories || [],
@@ -1042,12 +1151,17 @@ const io = new NodeIO()
  * Comprime el GLB como el resto de modelos del juego (meshopt, se decodifica con MeshoptDecoder). Si la casa pasa de
  * MAX_TRIS triángulos se simplifica (cada casa del mapa se trocea en el cliente: con demasiados triángulos pesa).
  */
-async function compress(buf, tris) {
+/**
+ * @param {boolean} oneGrid todas las piezas se redondean con la misma rejilla (la del modelo entero) y no cada una con
+ *   la suya: dos piezas que se tocan a ras quedan con sus caras exactamente en el mismo sitio, sin la rendija de décimas
+ *   de milímetro por la que se cuela la luz. Con 14 bits son pasos de ~1 mm en una casa de 20 m.
+ */
+async function compress(buf, tris, oneGrid = false) {
   const doc = await io.readBinary(new Uint8Array(buf));
   if (tris > MAX_TRIS_COL) {
     await doc.transform(weld(), simplify({ simplifier: MeshoptSimplifier, ratio: MAX_TRIS_COL / tris, error: 0.01, lockBorder: false }));
   }
-  await doc.transform(prune(), dedup(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
+  await doc.transform(prune(), dedup(), meshopt({ encoder: MeshoptEncoder, level: 'medium', quantizationVolume: oneGrid ? 'scene' : 'mesh' }));
   return Buffer.from(await io.writeBinary(doc));
 }
 
@@ -1089,9 +1203,13 @@ try {
         `${i.size.map((v) => v.toFixed(2)).join(' x ')} m, ${i.doors.length} puertas`
     );
     if (i.scaled) console.log(`  · ${i.scaled}`);
+    if (i.joints) console.log(`  · ${i.joints} juntas cerradas entre bloques${i.continuous ? `; ${i.continuous} bloques con la textura corrida` : ''}`);
     if (COL.doors && (i.size[1] < 2.5 || Math.max(i.size[0], i.size[2]) > 40)) console.log('  ⚠ medidas raras: ajusta el tamaño con casa.json { "largo": metros }');
     if (i.tris > MAX_TRIS_COL) console.log(`  · ${Math.round(i.tris)} triángulos: se simplifica a unos ${MAX_TRIS_COL}`);
-    if (COL.doors) console.log(`  · ${i.windows.length} ventanas (${i.windows.filter((w) => w.shutters).length} con contraventanas)`);
+    if (COL.doors) {
+      const open = i.windows.filter((w) => w.shutters < 0).length;
+      console.log(`  · ${i.windows.length} ventanas (${i.windows.filter((w) => w.shutters > 0).length} con contraventanas${open ? `, ${open} sin vidrio` : ''})`);
+    }
     if (COL.doors && !i.doors.length) console.log('  ⚠ sin puertas: nombra las hojas door_… o puerta_… para poder entrar');
     if (i.removedForPath) console.log(`  · se quitaron ${i.removedForPath} piezas que tapaban el paso sobre el tablero`);
     if (i.bridge) console.log(`  · tablero de ${(i.bridge.half * 2).toFixed(2)} m x ${i.bridge.width.toFixed(2)} m, extremos a ${i.bridge.endY.toFixed(2)} m de alto`);
@@ -1109,7 +1227,7 @@ try {
           doors: i.doors.map((d) => [...d.min, ...d.max].map((v) => +v.toFixed(3))),
           windows: i.windows.map((w) => [...w.min, ...w.max, w.shutters].map((v) => +v.toFixed(3)))
         };
-    const buf = await compress(Buffer.from(r.b64, 'base64'), i.tris);
+    const buf = await compress(Buffer.from(r.b64, 'base64'), i.tris, Boolean(COL.doors));
     await fs.writeFile(path.join(OUT, `${casa.key}.glb`), buf);
     console.log(`  -> client/assets/models/structures/${casa.key}.glb (${(buf.length / 1024).toFixed(0)} KB)`);
   }

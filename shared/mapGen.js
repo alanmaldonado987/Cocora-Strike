@@ -194,6 +194,9 @@ export function assembleMap(ctx) {
     isInWater,
     isConcealedInBush,
     findSafeLootPlacement,
+    // Pueblo de Salento: altura de la calle y andenes de sus fincas (solo el Valle; en el mapa plano y los escenarios, null:
+    // el campo está siempre, como los demás, para que todos los mapas tengan la misma forma)
+    salentoTown: ctx.salentoTown ?? null,
     getBlock(gx, gy, gz) {
       if (kind === 'flat') return BLOCK.AIR;
       const wx = gridToWorldX(gx);

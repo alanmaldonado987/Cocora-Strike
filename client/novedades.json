@@ -1,10 +1,19 @@
 [
   {
-    "id": 16,
-    "fecha": "2026-12-28",
+    "id": 17,
+    "fecha": "2026-12-29",
     "titulo": "Arreglo del Modo Zombie",
     "cambios": [
       "Con muchos zombis a la vez (varios jugadores en rondas altas) la partida ya no se traba ni da saltos."
+    ]
+  },
+  {
+    "id": 16,
+    "fecha": "2026-12-28",
+    "titulo": "El pueblo de Salento",
+    "cambios": [
+      "Salento es ahora un pueblo: una calle empedrada con casas, bar, escuela y centro médico. Las casas traen un arbolito con regalo y los edificios grandes, cofres en sus cuartos.",
+      "Se entra por las ventanas abiertas, y de noche algunas casas tienen la luz prendida. Los cafetales quedaron despejados."
     ]
   },
   {

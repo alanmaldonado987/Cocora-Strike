@@ -5,7 +5,8 @@
 use crate::colision::{deslizar, medio_ancho, nadando_en, nivel_agua, o_cero};
 use crate::config_datos::{
     swim_config, vault_duration, vault_kind, CLIMBABLE_ERA_KEYS, CONTAINER_CLIMB_MAX,
-    PLAYER_CROUCH_HEIGHT, PLAYER_HEIGHT, PLAYER_RADIUS, VAULT_CLIMB_MAX, VAULT_LOW_MAX,
+    PLAYER_CROUCH_HEIGHT, PLAYER_HEIGHT, PLAYER_RADIUS, SILL_CLIMB_MAX, VAULT_CLIMB_MAX,
+    VAULT_LOW_MAX,
 };
 use crate::mapa::MapaFisico;
 use crate::vehiculo::{tipo_vehiculo, Caja, EstadoVehiculo};
@@ -64,6 +65,12 @@ fn meta_texto<'a>(idx: &'a IndiceColisiones, c: &Colisionador, clave: &str) -> O
     match (idx.meta(c.meta?), clave) {
         (Meta::Era { key, .. }, "key") => Some(key),
         (Meta::Ventana { window_id }, "windowId") => Some(window_id),
+        (
+            Meta::Alfeizar {
+                window_id: Some(w), ..
+            },
+            "windowId",
+        ) => Some(w),
         (Meta::Puerta { door_id }, "doorId") => Some(door_id),
         (Meta::Objeto(v), _) => match v.campo(clave) {
             Some(Valor::Texto(t)) => Some(t),
@@ -93,11 +100,34 @@ fn es_saltable(idx: &IndiceColisiones, c: &Colisionador) -> bool {
 fn altura_max(idx: &IndiceColisiones, c: &Colisionador) -> f64 {
     if es_contenedor(idx, c) {
         CONTAINER_CLIMB_MAX
+    } else if c.tag == "sill" {
+        SILL_CLIMB_MAX
     } else if ETIQUETAS_TREPAR.contains(&c.tag) {
         VAULT_CLIMB_MAX
     } else {
         VAULT_LOW_MAX
     }
+}
+
+/// `shuttersClosed(map, sill)`: ¿hay una hoja cerrada delante del alféizar? (sus puertas, a 20 cm del vidrio)
+fn contraventanas_cerradas(m: &mut dyn MapaFisico, sill: ([f64; 4], f64)) -> bool {
+    let ([x0, x1, z0, z1], max_y) = sill;
+    let (cx, cz) = ((x0 + x1) / 2.0, (z0 + z1) / 2.0);
+    let idx = m.colisiones();
+    let near = idx.cerca(cx, cz, 2.0, 2.0);
+    near.iter().any(|&id| {
+        let c = idx.colisionador(id);
+        if c.tag != "door"
+            || !c.enabled
+            || !matches!(c.forma, Forma::Caja { .. })
+            || c.max_y() <= max_y + 0.2
+            || c.min_y() >= max_y + 0.2
+        {
+            return false;
+        }
+        let [a0, a1, b0, b1] = c.xz();
+        a1 > x0 - 0.3 && a0 < x1 + 0.3 && b1 > z0 - 0.3 && b0 < z1 + 0.3
+    })
 }
 
 /// `standClear(map, x, landY, z)`: ¿hay sitio para quedar de pie?
@@ -340,6 +370,7 @@ fn obstaculo_fijo(m: &mut dyn MapaFisico, x: f64, y: f64, z: f64, yaw: f64) -> O
     let b = idx.colisionador(best?);
     let container = es_contenedor(idx, b);
     let (tag, top) = (b.tag, b.max_y());
+    let caja_alfeizar = (b.xz(), b.max_y());
     // Si es un alféizar de ventana ('sill'), se rompe la ventana asociada (`meta.windowId || null`)
     let break_window_id = if tag == "sill" {
         meta_texto(idx, b, "windowId")
@@ -349,6 +380,10 @@ fn obstaculo_fijo(m: &mut dyn MapaFisico, x: f64, y: f64, z: f64, yaw: f64) -> O
         None
     };
     if container && techo_encima(m, x, y, z, top) {
+        return None;
+    }
+    // Contraventanas cerradas delante del vidrio: no se cruza
+    if break_window_id.is_some() && contraventanas_cerradas(m, caja_alfeizar) {
         return None;
     }
 

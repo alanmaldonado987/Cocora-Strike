@@ -34,6 +34,7 @@ import {
   BRIDGE_Z_COORDS,
   FORD_Z_COORDS
 } from './pois.data.js';
+import { SALENTO_TOWN, salentoTownRect } from './salentoTown.js';
 
 /**
  * Terreno base: POIs, montañas, senderos, malla de alturas 321x321 con río y laguna, nivelación de mesetas y
@@ -124,7 +125,8 @@ export function* buildTerrainSteps(seed) {
     [puestoNorte.x - 14, puestoNorte.z, bFarNorth.x + 25, bFarNorth.z],
     [bFarNorth.x - 25, bFarNorth.z, -98, -202], // Sendero hacia Cueva Morrogacho
     [salento.x + 26, salento.z - 20, fincaPalma.x - 10, fincaPalma.z + 12],
-    [salento.x + 34, salento.z + 8, caserioEste.x - 14, caserioEste.z],
+    // (arranca al final de la calle del pueblo de Salento, que ocupa el tramo que salía de la plaza: salentoTown.js)
+    [salentoTownRect(salento).x1, salento.z + SALENTO_TOWN.streetZ, caserioEste.x - 14, caserioEste.z],
     [salento.x + 14, salento.z + 36, mountainRuins.x - 12, mountainRuins.z - 10],
     [mountainRuins.x + 12, mountainRuins.z + 12, 198, 178], // Sendero hacia Cueva del Cóndor
     [198, 178, 232, 212],                                   // Sendero de cumbre al Peñón del Cóndor

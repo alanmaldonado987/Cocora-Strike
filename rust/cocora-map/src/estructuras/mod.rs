@@ -9,6 +9,7 @@ pub mod casas;
 mod cuevas;
 mod poblado;
 mod puentes;
+pub mod salento;
 
 use crate::contexto::Contexto;
 use crate::huella::{AHuella, Valor};

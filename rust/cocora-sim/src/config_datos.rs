@@ -281,6 +281,7 @@ pub mod vault_duration {
 /// `VAULT_LOW_MAX`, `VAULT_CLIMB_MAX` y `CONTAINER_CLIMB_MAX` (`physics/vault.js`)
 pub const VAULT_LOW_MAX: f64 = 1.38;
 pub const VAULT_CLIMB_MAX: f64 = 2.25;
+pub const SILL_CLIMB_MAX: f64 = 1.8;
 pub const CONTAINER_CLIMB_MAX: f64 = 2.75;
 /// `SEATED_FEET_BELOW_SEAT` (`vehicles.js`)
 pub const SEATED_FEET_BELOW_SEAT: f64 = 0.5;

@@ -3,29 +3,10 @@
 // comparten el suelo (surcos pintados en el shader), las matas (foliage.js, una hilera por lomo) y el pasto (no crece ahí).
 // La superficie del mapa (pisadas, colisiones) no cambia.
 
-import { COFFEE_TERRACE_ZONES } from '/shared/map/pois.data.js';
+// El rectángulo de cada parcela está en shared/: el reparto de naturaleza del mapa también lo respeta
+import { COFFEE_ROW_STEP, COFFEE_HALF_ALONG as HALF_ALONG, COFFEE_HALF_ACROSS as HALF_ACROSS, COFFEE_PLOTS, coffeePlotAt } from '/shared/map/coffeePlots.js';
 
-/** Distancia entre hileras (m). */
-export const COFFEE_ROW_STEP = 2.92;
-/** Media parcela: a lo largo de las hileras y de lado a lado (5 hileras a cada lado del centro). */
-const HALF_ALONG = 21;
-const HALF_ACROSS = COFFEE_ROW_STEP * 5.5;
-
-export const COFFEE_PLOTS = Object.freeze(COFFEE_TERRACE_ZONES.map((z, i) => {
-  const ang = i === 1 ? -0.82 : 0.71;
-  // (nx, nz): de una hilera a la otra. A lo largo: (-nz, nx)
-  return Object.freeze({ x: z.x, z: z.z, r: z.r, nx: Math.cos(ang), nz: Math.sin(ang), halfAlong: HALF_ALONG, halfAcross: HALF_ACROSS });
-}));
-
-/** Parcela que contiene el punto (con `margin` metros de más), o null. */
-export function coffeePlotAt(x, z, margin = 0) {
-  for (const p of COFFEE_PLOTS) {
-    const dx = x - p.x;
-    const dz = z - p.z;
-    if (Math.abs(dx * p.nx + dz * p.nz) <= p.halfAcross + margin && Math.abs(-dx * p.nz + dz * p.nx) <= p.halfAlong + margin) return p;
-  }
-  return null;
-}
+export { COFFEE_ROW_STEP, COFFEE_PLOTS, coffeePlotAt };
 
 /**
  * Sitios de las matas de una zona: una hilera por lomo, repartidas por igual en los sitios libres.

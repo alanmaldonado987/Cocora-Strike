@@ -14,6 +14,8 @@
 import * as THREE from 'three';
 import { createCocoraModel, markSharedCocoraResource } from './cocoraAssets.js';
 import { usesCheapMaterials } from '../core/textureBudget.js';
+import { createMiniTrees } from './miniTree.js';
+import { createTownSidewalks } from './townSidewalks.js';
 import {
   getCocoraAgedWoodRopePbr,
   getCocoraBaharequePbr,
@@ -21,6 +23,8 @@ import {
 } from './cocoraVisuals.js';
 import {
   HOUSE_GLASS_STYLE,
+  HOUSE_NIGHT_LIGHTS,
+  litHouseIds,
   clipPolygon,
   dhBaseTop,
   dhCellCoords,
@@ -365,6 +369,13 @@ export const destructibleHouseMethods = {
       this.dhHouses.push({ data: h, tpl, mesh, rubble, hidden: new Set() });
     }
     this.buildHouseGlass(map);
+    // Arbolito de Navidad de cada casa (su regalo es botín del servidor)
+    const trees = map.destructibleHouses.map((h) => h.tree).filter(Boolean);
+    if (trees.length) this.dhGroup.add(createMiniTrees(trees, { castShadow }));
+    this.buildHouseNightLights(map);
+    // Andén de adoquín de las fincas de la calle de Salento (su choque lo pone el mapa)
+    const sidewalks = createTownSidewalks(map);
+    if (sidewalks) this.dhGroup.add(sidewalks);
   },
 
   /**
@@ -417,6 +428,47 @@ export const destructibleHouseMethods = {
   },
 
   /**
+   * Casas con la luz prendida de noche (litHouseIds: las mismas a las que el servidor deja contraventanas abiertas): un
+   * bombillo colgado sobre el arbolito, claro para que el brillo del postproceso lo tome, y su ancla de luz (lights.js)
+   * que alumbra el cuarto. El grupo solo se ve de noche (applyTimeOfDay); una casa que pierde fragmentos se queda sin luz.
+   */
+  buildHouseNightLights(map) {
+    this.dhNightLights = null;
+    const lit = litHouseIds(map, map.seed);
+    const houses = map.destructibleHouses.filter((h) => lit.has(h.id));
+    if (!houses.length) return;
+    const group = new THREE.Group();
+    group.name = 'casasEncendidas';
+    const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.11, 10, 8), new THREE.MeshBasicMaterial({ color: '#fff0c4' }), houses.length);
+    bulbs.userData.keepSeparate = true;
+    const m = new THREE.Matrix4();
+    const byHouse = new Map();
+    houses.forEach((h, i) => {
+      const y = h.tree.y + HOUSE_NIGHT_LIGHTS.bulbHeight;
+      bulbs.setMatrixAt(i, m.makeTranslation(h.tree.x, y, h.tree.z));
+      // Fuerte y con poca caída: con menos, desde afuera el cuarto se veía igual de oscuro que la noche
+      const anchor = this.addLightAnchor?.(group, '#ffcf87', 3.6, 12, 1.3, h.tree.x, y - 0.15, h.tree.z);
+      byHouse.set(h.id, { index: i, anchor });
+    });
+    bulbs.instanceMatrix.needsUpdate = true;
+    bulbs.computeBoundingSphere();
+    group.add(bulbs);
+    group.visible = this.timeOfDay === 'night';
+    this.dhGroup.add(group);
+    this.dhNightLights = { group, bulbs, byHouse };
+  },
+
+  /** Apaga la luz de una casa (le cayeron fragmentos: el bombillo no puede quedar colgado del aire). */
+  turnOffHouseLight(houseId) {
+    const entry = this.dhNightLights?.byHouse.get(houseId);
+    if (!entry) return;
+    this.dhNightLights.byHouse.delete(houseId);
+    this.dhNightLights.bulbs.setMatrixAt(entry.index, new THREE.Matrix4().makeScale(0, 0, 0));
+    this.dhNightLights.bulbs.instanceMatrix.needsUpdate = true;
+    if (entry.anchor) entry.anchor.visible = false;
+  },
+
+  /**
    * Fragmentos de casa destruidos (evento del servidor o sincronización al unirse).
    * @param {{ house: number, cells: number[], fallen?: number[], x?: number, y?: number, z?: number }} payload
    * @param {boolean} animate false: los escombros aparecen ya en el piso
@@ -431,6 +483,7 @@ export const destructibleHouseMethods = {
     const fallen = new Set(payload.fallen || []);
     const all = [...payload.cells, ...(payload.fallen || [])];
     markCellsDestroyed(h, all);
+    if (all.length) this.turnOffHouseLight(h.id);
     let changed = false;
     entry.mesh.updateMatrixWorld(true);
     for (const c of all) {

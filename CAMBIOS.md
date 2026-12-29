@@ -20,6 +20,15 @@ La multitud de Detour de los bots (`rust/cocora-bots/src/multitud.rs`) tiene sit
 - Prueba: `rust/cocora-bots/tests/multitud_llena.rs` (60 bots en el Pueblo atómico). Las de paridad de la navegación y las 85 partidas congeladas siguen iguales.
 - **Pendiente:** los zombis que no caben no esquivan a los demás con la multitud; si se nota que se amontonan, se puede subir `MAX_AGENTES` (cambia la malla de proximidad de Detour: revisar `nav.txt`).
 
+## Pueblo de Salento, casas más amplias y parcelas de café, en el servidor de Rust (28 de diciembre de 2026)
+
+Traído de la rama `feat/texturas-casas-ventanas-puertas-paracaidas`.
+
+- Mapa (`shared/map/` y `rust/cocora-map`): calle de Salento con sus andenes, edificios de pueblo, casas más amplias, alféizares saltables (`vault.js` y `cocora-sim`), arbolito y cofres en las casas, parcelas de café despejadas.
+- Sala (`cocora-sala`): puertas y contraventanas según la hora, regalo de cada arbolito y cofres, y todo regalo u objeto queda alcanzable.
+- Se regeneraron vectores, huellas, la malla de los bots, las bases y las partidas congeladas del Valle.
+- Falta: las bebidas (el cofre del bar trae de momento granadas y vendas).
+- El cliente dibuja las casas con la luz de noche. Sin probar: la noche en pantalla y una partida con gente.
 ## Modo Captura la bandera (28 de diciembre de 2026)
 
 Dos escuadras en el Pueblo atómico o en el Carguero, cada una con su bandera en su base. Se roba la del rival y se lleva a la base propia; solo cuenta con la bandera propia en casa. Va montado sobre el Resurgimiento: mismas escuadras, reaparición a los 5 s, cajas de caídos y bots.

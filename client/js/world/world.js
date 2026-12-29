@@ -322,6 +322,7 @@ export class VoxelWorld {
         releasePuebloTextures();
         this.puebloLights = null;
         this.lampGlow = null;
+        this.dhNightLights = null;
         this.maleconState = null;
         this.horizonCuller = null;
         this.horizonEntries = [];

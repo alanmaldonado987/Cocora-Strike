@@ -85,7 +85,7 @@ fn cuerpo(e: &Entradas) -> String {
     [p.cover_mode, p.cover_peek, p.cover_side, p.cover_top] = [e.n(9), e.n(10), e.n(11), e.n(12)];
     [p.cover_nx, p.cover_nz, p.x, p.y, p.z, p.yaw] =
         [e.n(13), e.n(14), e.n(15), e.n(16), e.n(17), e.n(18)];
-    [p.vx, p.vz] = [e.n(20), e.n(21)];
+    [p.vx, p.vz, p.pitch] = [e.n(20), e.n(21), e.n(22)];
     let num = |x: Option<f64>| x.map_or("-".to_string(), hx);
     let asoma = parte_asomada(&p).map_or("-".to_string(), |a| {
         hs(&[a.dx, a.dz, a.min_y, a.max_y, a.r])

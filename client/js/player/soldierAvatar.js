@@ -32,6 +32,9 @@ import { TP_MEASURED_SUPPORT, SUPPORT_REACH, tpSupportOf, tpSupportTarget, tpSup
 import { driveKindFor, handGrips } from '../world/vehicleControls.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation.js';
+import { createChuteSwing, stepChuteSwing } from './chuteSwing.js';
+import { AIR_LEGS, AIR_HANDS, createChuteOpening, sampleChuteOpening, landingWeight } from './airPose.js';
+import { createCarpetBag } from './parachuteBuilders.js';
 import { readRestPose, retargetClipsToBody, neutralPoseFor } from './clipRetarget.js';
 import { normalizeBodyForAnim, UNUSED_CLIPS } from './rigProfile.js';
 import { MELEE_HANDS } from '/shared/melee.js';
@@ -214,18 +217,23 @@ const RECOIL_PITCH = 0.05;
 const RECOIL_DECAY = 16;
 /** Pivote de vuelo (altura del vientre): el cuerpo gira a su alrededor para descenso controlado sin invertirse. */
 const FLIGHT_PIVOT_Y = 1.0;
-/**
- * Poses tácticas de manos respecto al cuello (dentro del alcance real de ~0.46 m del brazo para no estirar la malla):
- * - SKYDIVE_HAND: posición Boxman (codos flexionados ~90° a altura de hombros, antebrazos firmes hacia adelante).
- * - SKYDIVE_DIVE_HAND: pegados firmemente a los costados del torso con manos apuntando atrás/arriba en picada.
- * - CHUTE_HAND: levantadas de forma natural sujetando los elevadores del arnés a altura de cabeza/hombros.
- */
-const SKYDIVE_HAND = { x: 0.40, y: 0.18, z: 0.22 };
-const SKYDIVE_DIVE_HAND = { x: 0.20, y: -0.44, z: -0.06 };
+/** Del punto de giro de `flight` a los hombros (m): de ahí cuelga el cuerpo en el arnés del paracaídas. */
+const CHUTE_HARNESS_UP = 0.45;
+/** De la muñeca al hueco del puño con el brazo en alto (m): con la sombrilla y los globos, lo que agarra la mano. */
+const FIST_BEYOND_WRIST_M = 0.06;
+/** Manos en el borde de la rampa, respecto al cuello (dentro del alcance del brazo para no estirar la malla). */
 const RAMP_DIVE_HAND = { x: 0.42, y: 0.20, z: 0.24 };
-const CHUTE_HAND = { x: 0.21, y: 0.21, z: 0.14 };
-/** Sombrilla y globos (una mano): dónde queda la mano libre, la izquierda, respecto al cuello (m). */
-const ONE_HAND_FREE = { x: 0.3, y: -0.5, z: 0.08 };
+/** Temporal de las piernas en el aire (airPose.js), mezclando dos posturas. */
+const _airLegs = { thigh: 0, knee: 0, ankle: 0, halfX: 0, turnout: 0 };
+const _airHand = { x: 0, y: 0, z: 0, pole: [0, 0, 0] };
+/** Mezcla dos posturas de piernas o de manos de airPose.js en `out`. */
+function mixAir(out, a, b, k) {
+  for (const key in out) {
+    if (key === 'pole') for (let i = 0; i < 3; i++) out.pole[i] = a.pole[i] + (b.pole[i] - a.pole[i]) * k;
+    else out[key] = a[key] + (b[key] - a[key]) * k;
+  }
+  return out;
+}
 /**
  * Giro (rad) de la dirección de la bicicleta sobre su eje (casi +Y) para un viraje `steer` (-1 izquierda .. 1 derecha).
  * Negativo a la derecha: girar sobre +Y lleva el frente (+Z) hacia +X, que es la izquierda del personaje.
@@ -721,7 +729,6 @@ const COVER_CLIP_LEAN = 0.35;
 const _vaultAxes = { lateral: _lateral, forward: _forward, up: _upVec };
 /** Velocidad del avatar en sus ejes para la mezcla de locomoción (se reutiliza: sin memoria por fotograma). */
 const _locoMove = { fwd: 0, side: 0 };
-const _handPose = { x: 0, y: 0, z: 0 };
 const _target = new THREE.Vector3();
 const _neckLocal = new THREE.Vector3();
 const _euler = new THREE.Euler();
@@ -1148,6 +1155,9 @@ export function createSoldierAvatar(
   // Todos cuelgan de la raíz, que se recorre en cada fotograma (avatarMatrices.js: lo que cuelga del cuerpo, de lejos,
   // solo se actualiza con cada pose nueva y se vería a tirones). La bicicleta copia la inclinación del cuerpo en applyFlight
   root.add(parachute);
+  // Sombrilla: en la otra mano, el bolso (cuelga de la mano izquierda, no del paracaídas)
+  const carpetBag = chuteGrip?.poppins ? createCarpetBag() : null;
+  if (carpetBag) root.add(carpetBag);
   /** Dónde va el paracaídas respecto al punto sobre el que gira el cuerpo (`flight`, a FLIGHT_PIVOT_Y de los pies). */
   const chuteFromPivot = new THREE.Vector3(parachute.position.x, parachute.position.y - FLIGHT_PIVOT_Y, parachute.position.z);
 
@@ -1286,6 +1296,15 @@ export function createSoldierAvatar(
     airInputSide: 0,
     hasAirControl: false,
     aero: createAerodynamicFallState(),
+    // Vaivén del cuerpo colgado del paracaídas (chuteSwing.js): cada avatar se mece con su propio desfase
+    chuteSwing: createChuteSwing(Math.random() * Math.PI * 2),
+    // Apertura en curso (airPose.js): segundos desde que se tiró (-1 = no) viniendo de caída libre, con qué inclinación
+    // venía el cuerpo, y cuánto se prepara el aterrizaje (0..1)
+    openT: -1,
+    opening: createChuteOpening(),
+    airState: null,
+    skyPitch: 0,
+    landW: 0,
     aeroInput: { state: PLAYER_STATE.GROUND, pitch: 0, vy: 0, moveFwd: 0, moveSide: 0, yawRate: 0 },
     clock: Math.random() * 10,
     reloadP: -1,
@@ -1526,8 +1545,10 @@ export function createSoldierAvatar(
 
     applyFlight(dt);
     const aero = st.aero;
-    st.flyBlend = aero.skydiveWeight;
-    st.chuteBlend = aero.chuteWeight;
+    // Abriendo el paracaídas, el paso de caída a colgado lo marca la apertura (airPose.js), no los pesos aerodinámicos
+    const opening = st.openT >= 0;
+    st.flyBlend = opening ? 1 - st.opening.upright : aero.skydiveWeight;
+    st.chuteBlend = opening ? st.opening.upright : aero.chuteWeight;
     const airborneBlend = st.state === PLAYER_STATE.PARACHUTING ? 1 : Math.max(st.flyBlend, st.chuteBlend);
 
     // Posición vertical limpia (cero oscilación sinusoidal en el tronco durante el descenso)
@@ -1647,75 +1668,80 @@ export function createSoldierAvatar(
       placeHandsRelativeToNeck(RAMP_DIVE_HAND, rb, 0, 0);
     }
 
-    // 1b) Sistema aerodinámico rígido de dos poses:
-    //     - Pose 1 (dive=0): planeo belly-to-earth arqueado, brazos semiflexionados, piernas firmes y vista al horizonte.
-    //     - Pose 2 (dive=1): picada head-first vertical, torso recto, brazos pegados a los costados y piernas estiradas.
-    if (st.flyBlend > 0.01 && st.state === PLAYER_STATE.SKYDIVING) {
+    // 1b) Caída libre (airPose.js): arco con la cadera abajo, pecho y cabeza arriba, codos a 90° y rodillas dobladas
+    //     con las puntas estiradas. Con W pasa a la picada: cuerpo recto, brazos a los costados y piernas juntas.
+    //     Sigue al abrir el paracaídas mientras dura el gesto y se va con el tirón.
+    if (st.flyBlend > 0.01 && (st.state === PLAYER_STATE.SKYDIVING || opening)) {
       const dive = aero.diveBlend;
       const micro = Math.sin(aero.windPhase) * 0.008 * (1 - dive * 0.5);
 
-      const arch = -0.22 * (1 - dive) * st.flyBlend;
+      const arch = -0.48 * (1 - dive) * st.flyBlend;
       rotateBoneWorld(bones.get('Spine02'), _lateral, arch * 0.30);
       rotateBoneWorld(bones.get('Spine01'), _lateral, arch * 0.40);
       rotateBoneWorld(bones.get('Spine'), _lateral, arch * 0.30);
 
-      // Piernas: al ancho de hombros y semiflexionadas hacia arriba (~35° = 0.62 rad) en Modo 2 <-> juntas y rectas en Modo 1
-      const thighBack = (0.22 * (1 - dive) + 0.02 * dive) * st.flyBlend;
-      const kneeBend = (0.62 * (1 - dive) + 0.04 * dive) * st.flyBlend;
-      const legSpread = (0.17 * (1 - dive) + 0.02 * dive) * st.flyBlend;
-      const footPoint = (0.32 * (1 - dive) + 0.46 * dive) * st.flyBlend;
-      for (let i = 0; i < LEG_SIDES.length; i++) {
-        const side = LEG_SIDES[i];
-        const tremor = (i === 0 ? micro : -micro) * st.flyBlend;
-        rotateBoneWorld(bones.get(side.upLeg), _lateral, thighBack);
-        rotateBoneWorld(bones.get(side.upLeg), _forward, side.sign * legSpread);
-        rotateBoneWorld(bones.get(side.leg), _lateral, kneeBend + tremor);
-        rotateBoneWorld(bones.get(side.foot), _lateral, footPoint);
-      }
+      poseAirLegs(mixAir(_airLegs, AIR_LEGS.arch, AIR_LEGS.dive, dive), st.flyBlend, micro, 0, 0);
 
-      // Cabeza firme hacia el horizonte en Modo 2 y hacia el objetivo en tierra en Modo 1
-      const neckLift = -aero.headLookUp * 0.56 * st.flyBlend;
-      const headLift = -aero.headLookUp * 0.44 * st.flyBlend;
+      // Cabeza firme hacia el horizonte en el arco y hacia el objetivo en tierra en la picada
+      const neckLift = -aero.headLookUp * (0.4 + 0.16 * dive) * st.flyBlend;
+      const headLift = -aero.headLookUp * (0.3 + 0.14 * dive) * st.flyBlend;
       const airLookTurn = Math.max(-0.26, Math.min(0.26, -aero.asymArm * 0.20)) * st.flyBlend;
       rotateBoneWorld(bones.get('neck'), _lateral, neckLift);
       rotateBoneWorld(bones.get('Head'), _lateral, headLift);
       rotateBoneWorld(bones.get('neck'), _upVec, airLookTurn * 0.45);
       rotateBoneWorld(bones.get('Head'), _upVec, airLookTurn * 0.55);
 
-      _handPose.x = SKYDIVE_HAND.x + (SKYDIVE_DIVE_HAND.x - SKYDIVE_HAND.x) * dive;
-      _handPose.y = SKYDIVE_HAND.y + (SKYDIVE_DIVE_HAND.y - SKYDIVE_HAND.y) * dive;
-      _handPose.z = SKYDIVE_HAND.z + (SKYDIVE_DIVE_HAND.z - SKYDIVE_HAND.z) * dive;
-      placeHandsRelativeToNeck(_handPose, st.flyBlend, micro * 0.5, aero.asymArm * (1 - dive * 0.5));
+      const hand = mixAir(_airHand, AIR_HANDS.arch, AIR_HANDS.dive, dive);
+      const asym = aero.asymArm * (1 - dive * 0.5);
+      placeAirHand(1, hand, st.flyBlend, asym, micro * 0.5);
+      placeAirHand(-1, hand, st.flyBlend, asym, micro * 0.5);
     }
 
-    // 1c) Paracaídas abierto: postura vertical estricta colgado del arnés, piernas juntas abajo con leve flexión
-    //     de rodilla lista para aterrizar y brazos levantados con naturalidad a los elevadores (sin estirar huesos).
+    // 1c) Paracaídas abierto: colgado del arnés, algo sentado, manos en los mandos y piernas sueltas; con la sombrilla,
+    //     derecho y compuesto como Mary Poppins; montado si es la bicicleta.
     if (st.chuteBlend > 0.01) {
-      const cb = st.state === PLAYER_STATE.PARACHUTING ? Math.max(0.75, st.chuteBlend) : st.chuteBlend;
+      const cb = opening ? st.chuteBlend : st.state === PLAYER_STATE.PARACHUTING ? Math.max(0.75, st.chuteBlend) : st.chuteBlend;
+      const poppins = Boolean(chuteGrip?.poppins);
+      // Vaivén de quien cuelga (chuteSwing.js): el tronco ya lo lleva `flight`; aquí las piernas sueltas, la cabeza y los mandos
+      const sw = st.chuteSwing;
+      const loose = poppins ? 0 : 1; // (con la sombrilla no se descompone)
+      // La cabeza no se mece tanto como el cuerpo (se endereza un poco) y mira hacia donde se vira
+      rotateBoneWorld(bones.get('Spine01'), _lateral, -sw.pitch * 0.25 * cb * loose);
+      rotateBoneWorld(bones.get('Spine01'), _forward, -sw.roll * 0.3 * cb * loose);
+      rotateBoneWorld(bones.get('neck'), _lateral, -sw.pitch * 0.2 * cb * loose);
+      rotateBoneWorld(bones.get('neck'), _forward, -sw.roll * 0.25 * cb * loose);
+      rotateBoneWorld(bones.get('neck'), _upVec, -sw.headTurn * 0.1 * cb);
+      rotateBoneWorld(bones.get('Head'), _upVec, -sw.headTurn * 0.14 * cb);
       if (chuteBike) applyBikePose(cb, dt);
       else {
-        for (let i = 0; i < LEG_SIDES.length; i++) {
-          const side = LEG_SIDES[i];
-          rotateBoneWorld(bones.get(side.upLeg), _lateral, -0.10 * cb);
-          rotateBoneWorld(bones.get(side.upLeg), _forward, -side.sign * 0.025 * cb);
-          rotateBoneWorld(bones.get(side.leg), _lateral, 0.24 * cb);
-          rotateBoneWorld(bones.get(side.foot), _lateral, 0.16 * cb);
+        if (poppins) poseAirLegs(mixAir(_airLegs, AIR_LEGS.poppins, AIR_LEGS.poppins, 0), cb, 0, 0, 0);
+        else {
+          // Piernas sueltas (cada una a su ritmo, y adelante con el tirón); juntas y por delante al llegar al suelo
+          const kick = opening ? st.opening.legKick : 0;
+          poseAirLegs(mixAir(_airLegs, AIR_LEGS.hang, AIR_LEGS.land, st.landW), cb, 0, 1 - st.landW * 0.8, kick);
         }
         if (chuteGrip) {
-          // Sombrilla o globos: solo la derecha, en su mango; la izquierda queda suelta (como la deja el clip)
+          // Sombrilla o globos: la derecha, en su mango
           parachute.updateWorldMatrix(true, true);
           chuteModel.localToWorld(_target.fromArray(chuteGrip.right));
+          _target.addScaledVector(_flightUp, -FIST_BEYOND_WRIST_M); // (la IK lleva la muñeca; el puño va por delante)
           solveTwoBoneIK(bones.get('RightArm'), bones.get('RightForeArm'), rightHand, _target, cb);
-          // La izquierda, suelta: baja junto a la cadera, algo separada (sin esto queda en cruz, como la trae el clip)
-          const neck = bones.get('neck');
-          if (neck) {
-            flight.worldToLocal(neck.getWorldPosition(_neckLocal));
-            _target.set(_neckLocal.x + ONE_HAND_FREE.x - aero.asymArm * 0.06, _neckLocal.y + ONE_HAND_FREE.y, _neckLocal.z + ONE_HAND_FREE.z);
-            solveTwoBoneIK(bones.get('LeftArm'), bones.get('LeftForeArm'), leftHand, flight.localToWorld(_target), cb);
-          }
-        } else placeHandsRelativeToNeck(CHUTE_HAND, cb, 0, aero.asymArm * 0.35);
+          // La izquierda: con el bolso (sombrilla) o suelta y algo abierta (globos)
+          placeAirHand(1, poppins ? AIR_HANDS.bag : AIR_HANDS.free, cb, 0, 0);
+        } else {
+          // Mandos: al virar baja la mano de ese lado; al frenar (S) bajan las dos hasta la cadera
+          const hand = mixAir(_airHand, AIR_HANDS.toggles, AIR_HANDS.brake, sw.flare);
+          placeAirHand(1, hand, cb, aero.asymArm * 0.8, 0);
+          placeAirHand(-1, hand, cb, aero.asymArm * 0.8, 0);
+        }
       }
     }
+    // Al abrir: la derecha atrás, a la base de la mochila, a lanzar el piloto; la izquierda arriba, compensando
+    if (opening && st.opening.reach > 0.01) {
+      placeAirHand(-1, AIR_HANDS.pilotThrow, st.opening.reach, 0, 0);
+      placeAirHand(1, AIR_HANDS.pilotBalance, st.opening.reach, 0, 0);
+    }
+    placeCarpetBag();
     // 1d) Pies apoyados en escalones, rampas y laderas
     applyFootIK(dt);
     applyLandingDip();
@@ -2003,9 +2029,13 @@ export function createSoldierAvatar(
         deployed: deployKind,
         holdingRound: deployHands.roundVisible
       });
+      // Colgado del paracaídas: puños cerrados en los mandos, el mango o el bolso (la izquierda, suelta con los globos
+      // y mientras compensa al abrir)
+      const hanging = st.state === PLAYER_STATE.PARACHUTING && st.chuteBlend > 0.5;
+      const freeLeft = Boolean(chuteGrip) && !chuteGrip.poppins;
       // Porro del gesto en la derecha: lo cogen las yemas (el clip no trae dedos)
-      applyHandGrip(handRigR, droneHands ? GRIP_POSES.fist : GRIP_POSES[cigarProp.visible ? 'pinch' : grips.right], dt);
-      applyHandGrip(handRigL, GRIP_POSES[droneHands ? 'fist' : st.shieldHold ? 'fist' : interactW > 0.5 ? 'relaxed' : grips.left], dt);
+      applyHandGrip(handRigR, droneHands || hanging ? GRIP_POSES.fist : GRIP_POSES[cigarProp.visible ? 'pinch' : grips.right], dt);
+      applyHandGrip(handRigL, GRIP_POSES[droneHands || (hanging && !freeLeft) ? 'fist' : hanging ? 'relaxed' : st.shieldHold ? 'fist' : interactW > 0.5 ? 'relaxed' : grips.left], dt);
     }
 
     // 7') Porro: la mano lo lleva a los labios en cada calada y se aparta al botar el humo
@@ -2266,6 +2296,83 @@ export function createSoldierAvatar(
     }
   }
 
+  /**
+   * Las dos piernas en el aire según `pose` (airPose.AIR_LEGS), apuntando muslo, pantorrilla y pie en el espacio de
+   * `flight`: igual en todos los cuerpos, vengan de la pose que vengan. `tremor` es la tensión del viento, `loose` 0..1
+   * cuánto se mueven sueltas con el vaivén y `kick` cuánto más se van adelante (el tirón).
+   */
+  function poseAirLegs(pose, w, tremor, loose, kick) {
+    const sw = st.chuteSwing;
+    for (let i = 0; i < LEG_SIDES.length; i++) {
+      const side = LEG_SIDES[i];
+      const up = bones.get(side.upLeg);
+      const leg = bones.get(side.leg);
+      const foot = bones.get(side.foot);
+      const toe = bones.get(side.toe);
+      if (!up || !leg || !foot) continue;
+      const thighLen = up.getWorldPosition(_pA).distanceTo(leg.getWorldPosition(_pB));
+      const shinLen = leg.getWorldPosition(_pA).distanceTo(foot.getWorldPosition(_pB));
+      // (cada pierna un poco distinta: la derecha va algo más recogida y se mece a destiempo)
+      const alt = side.sign * sw.legAlt * 1.6 * loose;
+      const thigh = pose.thigh + kick - (sw.legPitch + alt) * loose - side.sign * 0.05 * loose;
+      const knee = Math.max(0, pose.knee + (sw.knee - alt * 0.8 - side.sign * 0.09) * loose) + side.sign * tremor;
+      const shin = thigh - knee;
+      const x = side.sign * pose.halfX + Math.sin(sw.legRoll * loose) * (thighLen + shinLen);
+      flight.worldToLocal(up.getWorldPosition(_hip));
+      const kx = (_hip.x + x) / 2;
+      const thighY = Math.sqrt(Math.max(0.01, thighLen * thighLen - (kx - _hip.x) ** 2));
+      _knee.set(kx, _hip.y - Math.cos(thigh) * thighY, _hip.z + Math.sin(thigh) * thighY);
+      const shinY = Math.sqrt(Math.max(0.01, shinLen * shinLen - (x - kx) ** 2));
+      _ankle.set(x, _knee.y - Math.cos(shin) * shinY, _knee.z + Math.sin(shin) * shinY);
+      aimBoneAt(up, leg, flight.localToWorld(_pC.copy(_knee)), w);
+      aimBoneAt(leg, foot, flight.localToWorld(_pC.copy(_ankle)), w);
+      // Puntas abiertas: el giro es de toda la pierna, desde la cadera (así la suela queda derecha)
+      if (pose.turnout) rotateBoneWorld(up, _flightUp, side.sign * pose.turnout * w);
+      if (toe) {
+        const a = shin + pose.ankle;
+        const yaw = side.sign * pose.turnout;
+        flight.worldToLocal(foot.getWorldPosition(_toe));
+        _toe.x += Math.sin(yaw) * Math.sin(a) * 0.2;
+        _toe.y -= Math.cos(a) * 0.2;
+        _toe.z += Math.cos(yaw) * Math.sin(a) * 0.2;
+        aimBoneAt(foot, toe, flight.localToWorld(_toe), w);
+      }
+    }
+  }
+
+  /**
+   * Una mano en el aire (`sign` 1 izquierda, -1 derecha) donde dice `hand` (airPose.AIR_HANDS, respecto al cuello) y con
+   * el codo hacia su polo. `asym` inclina las manos al virar.
+   */
+  function placeAirHand(sign, hand, blend, asym, flutter) {
+    const neck = bones.get('neck');
+    if (!neck || blend <= 0.001) return;
+    const L = sign > 0;
+    const upper = bones.get(L ? 'LeftArm' : 'RightArm');
+    const fore = bones.get(L ? 'LeftForeArm' : 'RightForeArm');
+    const end = L ? leftHand : rightHand;
+    if (!upper || !fore || !end) return;
+    flight.worldToLocal(neck.getWorldPosition(_neckLocal));
+    _target.set(
+      _neckLocal.x + sign * hand.x + asym * 0.075,
+      _neckLocal.y + hand.y + sign * asym * 0.065 + flutter * sign,
+      _neckLocal.z + hand.z - sign * asym * 0.045
+    );
+    solveTwoBoneIK(upper, fore, end, flight.localToWorld(_target), blend);
+    _target.set(_neckLocal.x + sign * hand.pole[0], _neckLocal.y + hand.pole[1], _neckLocal.z + hand.pole[2]);
+    swingElbowToPole(upper, fore, end, flight.localToWorld(_target), blend);
+  }
+
+  /** El bolso de la sombrilla, colgando del puño izquierdo (siempre a plomo, mirando como el cuerpo). */
+  function placeCarpetBag() {
+    if (!carpetBag) return;
+    carpetBag.visible = parachute.visible && st.chuteBlend > 0.6 && Boolean(leftHand);
+    if (!carpetBag.visible) return;
+    root.worldToLocal(leftHand.getWorldPosition(carpetBag.position));
+    carpetBag.position.y -= 0.07;
+    carpetBag.rotation.z = st.chuteSwing.roll * 0.3;
+  }
+
   // Manos respecto al cuello en ejes del cuerpo, con ajuste asimétrico al alabear (A/D) y micro-tensión de viento
   function placeHandsRelativeToNeck(hand, blend, flutter, asym = 0) {
     const neck = bones.get('neck');
@@ -2518,8 +2625,33 @@ export function createSoldierAvatar(
     st.yawLag = Math.max(-0.14, Math.min(0.14, st.yawLag));
 
     const ramp = st.rampBlend * (1 - airborne);
-    flight.rotation.x = aero.bodyPitch * airborne + ramp * 0.50;
-    flight.rotation.z = aero.bankRoll * airborne;
+    // Apertura: solo viniendo de caída libre (quien aparece ya colgado no hace el gesto)
+    if (st.state !== PLAYER_STATE.PARACHUTING) st.openT = -1;
+    else if (st.airState === PLAYER_STATE.SKYDIVING) st.openT = 0;
+    else if (st.openT >= 0) st.openT += dt;
+    st.airState = st.state;
+    if (st.openT >= 0 && sampleChuteOpening(st.opening, st.openT, !chuteGrip && !chuteBike).done) st.openT = -1;
+    const opening = st.openT >= 0;
+    // Cerca del suelo, los pies se juntan y van por delante
+    let landGoal = 0;
+    if (st.state === PLAYER_STATE.PARACHUTING && !opening && _groundSampler) landGoal = landingWeight(y - _groundSampler(x, z, y));
+    st.landW += (landGoal - st.landW) * Math.min(1, dt * 6);
+    // Colgado del paracaídas el cuerpo se mece (chuteSwing.js): el vaivén entra y sale con el peso del paracaídas, y
+    // gira desde los hombros (el arnés), no desde la cintura: por eso `flight` también se corre un poco
+    // (el tirón de la apertura empieza cuando la tela agarra, no mientras la mano va a la mochila)
+    const hanging = st.state === PLAYER_STATE.PARACHUTING && (!opening || st.opening.upright > 0);
+    const swing = stepChuteSwing(st.chuteSwing, { active: hanging, fwd: ai.moveFwd, steer: aero.asymArm }, dt);
+    // Con la sombrilla baja derecha: casi sin vaivén ni inclinación
+    const poise = chuteGrip?.poppins ? 0.3 : 1;
+    const swingPitch = swing.pitch * aero.chuteWeight * poise;
+    const swingRoll = swing.roll * aero.chuteWeight * poise;
+    let bodyPitch = aero.bodyPitch * airborne * (st.state === PLAYER_STATE.PARACHUTING ? poise : 1);
+    if (st.state === PLAYER_STATE.SKYDIVING) st.skyPitch = bodyPitch;
+    else if (opening) bodyPitch = st.skyPitch + (bodyPitch - st.skyPitch) * st.opening.upright;
+    flight.rotation.x = bodyPitch + ramp * 0.50 + swingPitch;
+    flight.rotation.z = aero.bankRoll * airborne + swingRoll;
+    flight.position.x = Math.sin(swingRoll) * CHUTE_HARNESS_UP;
+    flight.position.z = -Math.sin(swingPitch) * CHUTE_HARNESS_UP;
     // En paracaídas yaw=0 estricto; en caída libre acotado a ±8° para evitar acople Euler YXZ -> roll
     flight.rotation.y = st.state === PLAYER_STATE.SKYDIVING ? st.yawLag * aero.skydiveWeight : 0;
 
@@ -2529,7 +2661,7 @@ export function createSoldierAvatar(
       for (let i = 0; i < chuteSway.length; i++) swayAngles(st.clock, i, aero.asymArm, ai.moveFwd, chuteSway[i].rotation);
     }
     if (parachute.visible) {
-      parachute.scale.setScalar(aero.canopyInflate);
+      parachute.scale.setScalar(opening ? Math.max(0.001, st.opening.canopy) : aero.canopyInflate);
       if (chuteBike) {
         // La bicicleta va con el cuerpo: mismo giro que `flight` y alrededor de su mismo punto
         parachute.quaternion.copy(flight.quaternion);

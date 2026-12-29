@@ -3,6 +3,7 @@
 // izquierda), con las animaciones y los ajustes de verdad y sin navegador. De aquí salen las cápsulas de shared/hitbox.js.
 // Uso: node tools/hitbox_measure.mjs [posturas separadas por comas] [personajes separados por comas]
 //   HITBOX_PIEL=1: en vez de los huesos, cuánta piel dibujada queda fuera de las cápsulas (más de 5 cm) y por dónde.
+//   HITBOX_PARACAIDAS=parachute_umbrella: con ese paracaídas (la postura «paracaidas»).
 import { register } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import fs from 'node:fs';
@@ -54,7 +55,8 @@ const STATES = {
   salta: [G, 'rifle', M.JUMP, 5], nada: [G, 'rifle', M.SWIM, 2.5], flota: [G, 'rifle', M.SWIM_IDLE, 0], reanima: [G, 'rifle', M.REVIVING, 0, { heal: true }], emplazado: [G, 'hmg_m2', M.DEPLOYED, 0],
   miraArriba: [G, 'assault_rifle', M.IDLE, 0, { ads: true, pitch: 0.5 }], miraAbajo: [G, 'assault_rifle', M.IDLE, 0, { ads: true, pitch: -0.5 }], agachadoArriba: [G, 'rifle', M.CROUCH_IDLE, 0, { crouch: true, pitch: 0.5 }],
   abatido: [G, 'fists', M.PRONE_IDLE, 0, { down: true }], abatidoAnda: [G, 'fists', M.PRONE_CRAWL, 1.0, { down: true }],
-  planea: [PLAYER_STATE.SKYDIVING, 'fists', M.IDLE, 14], paracaidas: [PLAYER_STATE.PARACHUTING, 'fists', M.IDLE, 8]
+  // (en el aire, fwd: 0 sin teclas, que es como se cae casi siempre; picada: con W)
+  planea: [PLAYER_STATE.SKYDIVING, 'fists', M.IDLE, 8.9, { fwd: 0 }], picada: [PLAYER_STATE.SKYDIVING, 'fists', M.IDLE, 23, { fwd: 1 }], paracaidas: [PLAYER_STATE.PARACHUTING, 'fists', M.IDLE, 8, { fwd: 0 }]
 };
 const BONES = ['Head', 'head_end', 'neck', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm', 'LeftHand', 'RightHand', 'Spine02', 'Spine', 'Hips', 'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg', 'LeftFoot', 'RightFoot', 'LeftToeBase'];
 const only = process.argv[2] ? process.argv[2].split(',') : ['quieto', ...Object.keys(STATES).filter((k) => k !== 'quieto')];
@@ -95,7 +97,7 @@ function checkSkin(a, pose, out) {
   });
 }
 for (const c of chars) {
-  const a = createVoxelAvatar('x', 0, false, null, c);
+  const a = createVoxelAvatar('x', 0, false, null, c, process.env.HITBOX_PARACAIDAS || 'auto');
   a.setCastShadows?.(false);
   const bones = {};
   a.root.traverse((o) => { if (o.isBone && BONES.includes(o.name)) bones[o.name] ??= o; });
@@ -110,9 +112,9 @@ for (const c of chars) {
     const pose = hitboxPoseOf({ vx: 0, vz: spd, yaw: 0, state: st, moveMode: mm, isCrouching: o.crouch, isSliding: o.slide, isProne: mm === M.PRONE_IDLE || mm === M.PRONE_CRAWL, isSwimming: mm === M.SWIM || mm === M.SWIM_IDLE, reviving: mm === M.REVIVING, downed: o.down ? 60 : 0 });
     // (el deslizamiento dura un instante: sus primeros fotogramas)
     const F = o.slide ? 18 : 150;
-    if (o.slide) for (let f = 0; f < 40; f++) a.animate(f * 0.8, G, gun, 0, M.SPRINT, 1 / 30, false, false, false, 8.2, -1, { vy: 0, moveFwd: 1, moveSide: 0 });
+    if (o.slide) for (let f = 0; f < 40; f++) a.animate(f * 0.8, G, gun, 0, M.SPRINT, 1 / 30, false, false, false, 8.2, -1, { vy: 0, moveFwd: o.fwd ?? 1, moveSide: 0 });
     for (let f = o.slide ? -6 : -90; f < F; f++) {
-      a.animate(f * 0.12 * (spd || 1), st, gun, o.pitch || 0, mm, 1 / 30, Boolean(o.slide), Boolean(o.crouch), Boolean(o.heal), spd, -1, { vy: 0, moveFwd: 1, moveSide: 0 });
+      a.animate(f * 0.12 * (spd || 1), st, gun, o.pitch || 0, mm, 1 / 30, Boolean(o.slide), Boolean(o.crouch), Boolean(o.heal), spd, -1, { vy: 0, moveFwd: o.fwd ?? 1, moveSide: 0 });
       if (f < 0) continue;
       if (SKIN) {
         if (f % 9 === 0) checkSkin(a, pose, skin);

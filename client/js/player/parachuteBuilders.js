@@ -288,8 +288,36 @@ function buildUmbrella() {
   part(hard, new THREE.SphereGeometry(0.026, 6, 5), '#7a4a21', [X, hookY, Z - 0.15]);
   root.add(meshOf(cloth, matte(), 'funUmbrellaCloth'));
   root.add(meshOf(hard, glossy(), 'funUmbrellaFrame'));
-  root.userData.grip = { right: [...ONE_HAND] };
+  // (`poppins`: se baja derecho, con los talones juntos y el bolso en la otra mano)
+  root.userData.grip = { right: [...ONE_HAND], poppins: true };
   return root;
+}
+
+let _carpetBag = null;
+
+/**
+ * El bolso que va en la otra mano con la sombrilla: de tela estampada y boca de cuero. Origen en el asa (donde va el
+ * puño), largo hacia +Z. Geometría y material compartidos entre copias.
+ * @returns {THREE.Mesh}
+ */
+export function createCarpetBag() {
+  if (!_carpetBag) {
+    const bits = [];
+    // Asa en arco, boca de cuero con broche, cuerpo de alfombra (más ancho abajo) y sus franjas
+    part(bits, new THREE.TorusGeometry(0.085, 0.014, 6, 12, Math.PI), '#4a2c14', [0, -0.085, 0], [0, Math.PI / 2, 0]);
+    part(bits, new THREE.BoxGeometry(0.11, 0.035, 0.3), '#4a2c14', [0, -0.095, 0]);
+    part(bits, new THREE.SphereGeometry(0.018, 6, 5), '#c9a227', [0.052, -0.095, 0]);
+    part(bits, new THREE.CylinderGeometry(0.62, 0.8, 1, 4, 1), '#7a2230', [0, -0.22, 0], [0, Math.PI / 4, 0], [0.13, 0.22, 0.32]);
+    for (const [y, color] of [[-0.17, '#c9a227'], [-0.225, '#2f5d50'], [-0.28, '#c9a227']]) {
+      const k = 0.65 + ((-0.11 - y) / 0.22) * 0.17;
+      part(bits, new THREE.BoxGeometry(0.13 * k * 1.45, 0.02, 0.32 * k * 1.45), color, [0, y, 0]);
+    }
+    part(bits, new THREE.BoxGeometry(0.15, 0.025, 0.365), '#4a2c14', [0, -0.335, 0]);
+    _carpetBag = meshOf(bits, matte(), 'funCarpetBag');
+  }
+  const bag = _carpetBag.clone();
+  bag.visible = false;
+  return bag;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

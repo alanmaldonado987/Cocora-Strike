@@ -273,3 +273,21 @@ fn la_fruta_cura_se_acaba_y_vuelve_a_crecer_racimo_a_racimo() {
         assert_eq!(quedan(&s), hay);
     }
 }
+
+/// Cayendo sin abrir: tendido o en picada según cuánto avanza hacia donde mira (`isHeadFirst` de `shared/hitbox.js`).
+#[test]
+fn en_caida_libre_las_zonas_son_tendido_o_picada() {
+    use cocora_rules::impacto::postura;
+    use cocora_sim::estado::EstadoJugador;
+
+    let cae = |vz: f64, pitch: f64| {
+        let mut p = EstadoJugador::nuevo();
+        p.state = player_state::SKYDIVING;
+        [p.vx, p.vz, p.yaw, p.pitch] = [0.0, vz, 0.0, pitch];
+        postura(&p, false)
+    };
+    assert_eq!(cae(8.9, 0.0), "dive", "el planeo sin teclas");
+    assert_eq!(cae(23.0, 0.0), "diveHead", "avanzando con W");
+    assert_eq!(cae(7.0, -1.0), "diveHead", "mirando muy abajo");
+    assert_eq!(cae(2.0, -1.0), "dive", "frenando");
+}

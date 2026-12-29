@@ -387,7 +387,8 @@ function lineasImpacto() {
       isCrouching: si(0.4), coverMode: mezcla ? uno([0, 1, 1, 2], rng) : 0, coverPeek: mezcla ? uno([0, 1, 2], rng) : 0,
       coverSide: mezcla ? uno([-1, 0, 1], rng) : 0, coverTop: mezcla ? uno([0, 0.72, 1.48, entre(rng, 0.7, 1.5)], rng) : 0,
       coverNx: entre(rng, -1, 1), coverNz: entre(rng, -1, 1), x: entre(rng, -90, 90), y: entre(rng, 0, 20), z: entre(rng, -90, 90), yaw: entre(rng, -7, 7),
-      vx: uno([0, entre(rng, -8, 8)], rng), vz: uno([0, entre(rng, -8, 8)], rng)
+      vx: uno([0, entre(rng, -8, 8), entre(rng, -24, 24)], rng), vz: uno([0, entre(rng, -8, 8), entre(rng, -24, 24)], rng),
+      pitch: uno([0, entre(rng, -1.5, 1)], rng)
     };
     const zona = /** @type {any} */ (uno(ZONAS, rng));
     const pose = hitboxPoseOf(p);
@@ -396,7 +397,7 @@ function lineasImpacto() {
     const asoma = coverPeekPart(p);
     out.push(
       `cuerpo ${p.state} ${p.moveMode} ${[p.isSwimming, p.downed, p.isProne, p.isDiving, p.isSliding, p.reviving, p.isCrouching].map(b01).join(' ')} ` +
-        `${ds([p.coverMode, p.coverPeek, p.coverSide, p.coverTop, p.coverNx, p.coverNz, p.x, p.y, p.z, p.yaw])} ${zona} ${p.vx} ${p.vz} = ${pose} ${bits(coverBodyDrop(p))} ` +
+        `${ds([p.coverMode, p.coverPeek, p.coverSide, p.coverTop, p.coverNx, p.coverNz, p.x, p.y, p.z, p.yaw])} ${zona} ${p.vx} ${p.vz} ${p.pitch} = ${pose} ${bits(coverBodyDrop(p))} ` +
         `${alto === null ? '-' : bits(alto)} ${ojos === null ? '-' : bits(ojos)} ${asoma ? hs([asoma.dx, asoma.dz, asoma.minY, asoma.maxY, asoma.r]) : '-'} ${hs(L(bodyPoint(p, zona, { x: 0, y: 0, z: 0 })))}`
     );
   }

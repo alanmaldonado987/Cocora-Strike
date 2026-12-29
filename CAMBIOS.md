@@ -13,6 +13,14 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Posturas del salto al aterrizaje (29 de diciembre de 2026)
+
+Traído de la rama `feat/texturas-casas-ventanas-puertas-paracaidas`.
+
+- Posturas de caída libre, apertura, colgado, sombrilla y aterrizaje (`client/js/player/airPose.js`) y vaivén bajo el paracaídas (`chuteSwing.js`). Solo dibujo. Pruebas: `paracaidasPoses`, `paracaidasVaiven`.
+- Zonas de impacto `dive` y `chute` rehechas y `diveHead` nueva para la picada, en `shared/hitbox.js` y en el servidor de Rust (`impacto.rs`, `datos.rs`). Prueba de paridad: `cargo test -p cocora-rules --test impacto_paridad`.
+- Sin probar en una partida.
+
 ## Mapa nuevo: Castillo San Felipe (29 de diciembre de 2026)
 
 Traído de la rama `feat/texturas-casas-ventanas-puertas-paracaidas`.

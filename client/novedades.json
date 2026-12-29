@@ -1,5 +1,16 @@
 [
   {
+    "id": 22,
+    "fecha": "2026-12-29",
+    "titulo": "Salto y paracaídas con vida",
+    "cambios": [
+      "En caída libre el personaje va arqueado como un paracaidista, y al abrir el paracaídas se le ve lanzar el piloto y enderezarse con el tirón.",
+      "Planeando va sentado en el arnés, se mece, maneja los mandos y junta los pies cerca del suelo.",
+      "Con la sombrilla bajas como Mary Poppins, con un bolso en la otra mano; con los globos el brazo libre va suelto.",
+      "En el aire los disparos aciertan donde se ve el cuerpo: cayendo y colgado del paracaídas."
+    ]
+  },
+  {
     "id": 21,
     "fecha": "2026-12-29",
     "titulo": "Mapa nuevo: Castillo San Felipe",

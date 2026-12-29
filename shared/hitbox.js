@@ -54,6 +54,14 @@ const legs = (hip, knee, foot, thigh, shin) => [1, -1].flatMap((s) => [
   ['leg', s * knee[0], knee[1], knee[2], s * foot[0], foot[1], foot[2], shin]
 ]);
 
+/** Cabeza y tronco cayendo sin abrir (tendido boca abajo, a la altura del vientre). */
+const DIVE_TORSO = [
+  ['head', 0, 1.3, 0.47, 0, 1.4, 0.53, 0.14],
+  ['chest', 0, 1.1, 0.1, 0, 1.18, 0.33, 0.19],
+  ['chest', -0.13, 1.19, 0.36, 0.13, 1.19, 0.36, 0.1],
+  ['stomach', 0, 1.04, -0.1, 0, 1.05, 0.04, 0.17]
+];
+
 export const HITBOX_POSES = /** @type {Record<string, any[][]>} */ ({
   stand: [
     ...TORSO,
@@ -138,21 +146,30 @@ export const HITBOX_POSES = /** @type {Record<string, any[][]>} */ ({
     ['arm', 0.21, 1.27, 0.15, 0.38, 1.2, 0.43, 0.1], ['arm', -0.18, 1.27, 0.12, -0.37, 1.2, 0.4, 0.1],
     ...legs([0.09, 0.85, -0.18], [0.15, 0.59, 0.05], [0.19, 0.28, -0.14], 0.13, 0.16)
   ],
-  // Cayendo sin abrir: casi tumbado en el aire
+  // Cayendo sin abrir, tendido: arco con la cadera abajo, brazos abiertos con las manos junto a la cabeza y las
+  // pantorrillas hacia arriba (client/js/player/airPose.js)
   dive: [
-    ['head', 0, 1.18, 0.53, 0, 1.3, 0.61, 0.14],
-    ['chest', 0, 1.01, 0.11, 0, 1.08, 0.36, 0.19],
-    ['stomach', 0, 0.99, -0.03, 0, 1, 0.08, 0.17],
-    ['arm', 0.2, 1.15, 0.38, 0.22, 1.1, 0.17, 0.1], ['arm', -0.2, 1.15, 0.38, -0.22, 1.1, 0.17, 0.1],
-    ...legs([0.09, 0.96, -0.1], [0.16, 0.87, -0.45], [0.2, 0.97, -0.85], 0.12, 0.1)
+    ...DIVE_TORSO,
+    ['arm', 0.19, 1.19, 0.36, 0.4, 1.21, 0.36, 0.07], ['arm', 0.4, 1.21, 0.36, 0.44, 1.19, 0.63, 0.07],
+    ['arm', -0.19, 1.19, 0.36, -0.4, 1.21, 0.36, 0.07], ['arm', -0.4, 1.21, 0.36, -0.43, 1.19, 0.63, 0.07],
+    ...legs([0.1, 1.04, -0.11], [0.155, 1.13, -0.47], [0.21, 1.49, -0.68], 0.11, 0.09)
   ],
+  // En picada (avanzando con W): el mismo tronco, brazos a los costados y piernas rectas hacia atrás
+  diveHead: [
+    ...DIVE_TORSO,
+    ['arm', 0.19, 1.19, 0.36, 0.35, 1.33, 0.31, 0.07], ['arm', 0.35, 1.33, 0.31, 0.27, 1.18, 0.14, 0.06],
+    ['arm', -0.19, 1.19, 0.36, -0.35, 1.33, 0.31, 0.07], ['arm', -0.35, 1.33, 0.31, -0.27, 1.18, 0.14, 0.06],
+    ...legs([0.1, 1.03, -0.12], [0.115, 0.98, -0.49], [0.14, 1.03, -0.93], 0.11, 0.09)
+  ],
+  // Bajo el paracaídas: algo sentado y manos arriba. Las piernas son anchas para cubrir también las rectas de la sombrilla
   chute: [
-    ['head', 0, 1.56, 0.11, 0, 1.7, 0.15, 0.14],
-    ['chest', 0, 1.1, 0.02, 0, 1.34, 0.06, 0.19],
-    ['stomach', 0, 0.96, 0.01, 0, 1.06, 0.02, 0.17],
-    ['arm', 0.2, 1.41, 0.04, 0.33, 1.44, 0.24, 0.08], ['arm', 0.33, 1.44, 0.24, 0.21, 1.64, 0.26, 0.07],
-    ['arm', -0.2, 1.41, 0.04, -0.36, 1.47, 0.2, 0.08], ['arm', -0.36, 1.47, 0.2, -0.21, 1.64, 0.26, 0.07],
-    ...legs([0.09, 0.88, 0], [0.12, 0.53, 0.01], [0.14, 0.16, -0.18], 0.11, 0.09)
+    ['head', 0, 1.55, -0.08, 0, 1.7, -0.05, 0.14],
+    ['chest', 0, 1.12, -0.06, 0, 1.33, -0.07, 0.19],
+    ['chest', -0.13, 1.38, -0.07, 0.13, 1.38, -0.07, 0.1],
+    ['stomach', 0, 0.94, -0.06, 0, 1.04, -0.06, 0.17],
+    ['arm', 0.19, 1.4, -0.07, 0.38, 1.47, 0.01, 0.07], ['arm', 0.38, 1.47, 0.01, 0.25, 1.72, 0.06, 0.07],
+    ['arm', -0.19, 1.4, -0.07, -0.38, 1.47, 0.01, 0.07], ['arm', -0.38, 1.47, 0.01, -0.25, 1.72, 0.06, 0.07],
+    ...legs([0.1, 0.89, -0.06], [0.09, 0.56, 0.06], [0.08, 0.17, -0.03], 0.12, 0.11)
   ],
   // Sentado en un vehículo: solo de la cadera para arriba (las piernas van dentro). Sin frente: cada asiento mira a un lado
   seat: [
@@ -202,12 +219,22 @@ const MID_Y = 0.85;
 const REACH = Math.max(...Object.values(HITBOX_POSES).flat().map((c) => Math.max(Math.hypot(c[1], c[2] - MID_Y, c[3]), Math.hypot(c[4], c[5] - MID_Y, c[6])) + c[7])) + 0.2;
 
 /**
+ * ¿Cae en picada? La misma cuenta con la que se dibuja a los demás: la velocidad hacia donde mira (network.js) y, sin
+ * avanzar mucho, mirando muy abajo (stepAerodynamicFallPose en client/js/player/animation.js).
+ * @param {any} p
+ */
+function isHeadFirst(p) {
+  const fwd = (p.vx || 0) * dsin(p.yaw || 0) + (p.vz || 0) * dcos(p.yaw || 0);
+  return fwd > 9.1 || (fwd >= 5.6 && (p.pitch || 0) < -0.7);
+}
+
+/**
  * Postura de impacto de un jugador (la misma información con la que los clientes eligen su animación).
  * @param {any} p
  */
 export function hitboxPoseOf(p) {
   if (p.state === PLAYER_STATE.VEHICLE) return 'seat';
-  if (p.state === PLAYER_STATE.SKYDIVING) return 'dive';
+  if (p.state === PLAYER_STATE.SKYDIVING) return isHeadFirst(p) ? 'diveHead' : 'dive';
   if (p.state === PLAYER_STATE.PARACHUTING) return 'chute';
   const m = p.moveMode;
   if (p.isSwimming || p.state === PLAYER_STATE.SWIMMING || m === MOVE_MODE.SWIM || m === MOVE_MODE.SWIM_FAST) return m === MOVE_MODE.SWIM_IDLE ? 'float' : 'swim';

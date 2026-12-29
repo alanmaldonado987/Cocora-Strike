@@ -83,11 +83,18 @@ fn postura_al_avanzar(
         .unwrap_or(base)
 }
 
+/// `isHeadFirst(p)`: cae en picada (avanza rápido hacia donde mira, o mira muy abajo sin frenar).
+fn en_picada(p: &EstadoJugador) -> bool {
+    let yaw = o(p.yaw, 0.0);
+    let de_frente = o(p.vx, 0.0) * js::sin(yaw) + o(p.vz, 0.0) * js::cos(yaw);
+    de_frente > 9.1 || (de_frente >= 5.6 && o(p.pitch, 0.0) < -0.7)
+}
+
 /// `hitboxPoseOf(p)`; `reviviendo` es `p.reviving`, que lo lleva la sala.
 pub fn postura(p: &EstadoJugador, reviviendo: bool) -> &'static str {
     match p.state {
         ps::VEHICLE => return "seat",
-        ps::SKYDIVING => return "dive",
+        ps::SKYDIVING => return if en_picada(p) { "diveHead" } else { "dive" },
         ps::PARACHUTING => return "chute",
         _ => {}
     }

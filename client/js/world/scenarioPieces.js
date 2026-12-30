@@ -12,6 +12,8 @@ import { containersHdDistance } from './containersHd.js';
 import { detectMobile } from '../core/autoQuality.js';
 import { buildPuebloTownSteps } from './puebloTown.js';
 import { yieldToMain } from '../core/yieldToMain.js';
+import { usesCheapMaterials } from '../core/textureBudget.js';
+import { enhanceCastleByName } from './castilloSurface.js';
 
 const CHUNK = 40;
 const _q = new THREE.Quaternion();
@@ -98,6 +100,13 @@ export async function buildScenarioPieces(group, map, { loadGltf = loadCocoraGlt
     return [];
   }
   const built = mergeScenarioPieces(map.scenarioPieces || [], meshes, (x, z) => map.getTerrainHeightAt(x, z));
+  // Castillo: luz de ambiente, relieve y grano fino en sus materiales (castilloSurface.js); en calidades bajas, solo la luz
+  if (map.groundStyle === 'castillo') {
+    // ?castillo=simple lo apaga para comparar (tools/perf/mapa_fps.mjs con MAPA_FPS_QUERY)
+    const off = typeof location !== 'undefined' && new URLSearchParams(location.search).get('castillo') === 'simple';
+    const fine = !off && !usesCheapMaterials() && !world?.qualityPreset?.lowDetail;
+    for (const mesh of built) enhanceCastleByName(/** @type {any} */ (mesh.material), fine);
+  }
   for (const mesh of built) group.add(mesh);
   return built;
 }

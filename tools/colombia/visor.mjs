@@ -6,6 +6,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CASTILLO_CHUNK } from '../../shared/map/scenarios/castillo.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const models = path.join(root, 'Modelos 3D', 'Colombia');
@@ -13,15 +14,16 @@ const three = path.join(root, 'node_modules', 'three');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.glb': 'model/gltf-binary', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg' };
 
 const PAGE = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Visor Colombia</title>
-<style>html,body{margin:0;height:100%;overflow:hidden;background:#9fc4e6;font:13px system-ui}#i{position:fixed;left:8px;top:8px;background:#0008;color:#fff;padding:6px 9px;border-radius:6px;white-space:pre}</style>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#9fc4e6;font:13px system-ui}#i{position:fixed;left:8px;top:8px;background:#0008;color:#fff;padding:6px 9px;border-radius:6px;white-space:pre}#menu{position:fixed;right:8px;top:8px;background:#0008;color:#fff;padding:6px 9px;border-radius:6px}#menu a{color:#ffd76a}</style>
 <script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script>
-</head><body><div id="i">cargando…</div><script type="module">
+</head><body><div id="i">cargando…</div><div id="menu"><a href="/?m=castillo_san_felipe.glb">Castillo San Felipe</a> · <a href="/?ciudad=barranquilla">Barranquilla</a></div><script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 const q = new URLSearchParams(location.search);
+const CHUNK = __CHUNK__;
 const info = document.getElementById('i');
 const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -77,6 +79,9 @@ if (q.get('ciudad')) {
   info.textContent = man.name + '\\n' + Math.round(tris).toLocaleString('es') + ' triángulos\\n' + man.credit;
 } else {
   const o = await load('/m/' + (q.get('m') || 'castillo_san_felipe.glb'));
+  // El castillo va en cuadrantes, cada uno alrededor de su centro: el juego los coloca (scenarioPieces); aquí también
+  for (const c of o.children) { const m = /^castillo_(-?\\d+)_(-?\\d+)$/.exec(c.name); if (m) c.position.set((+m[1] + 0.5) * CHUNK, 0, (+m[2] + 0.5) * CHUNK); }
+  o.updateMatrixWorld(true);
   count(o); scene.add(o);
   frame(new THREE.Box3().setFromObject(o));
   info.textContent = (q.get('m') || 'castillo_san_felipe.glb') + '\\n' + Math.round(tris).toLocaleString('es') + ' triángulos';
@@ -89,7 +94,7 @@ renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, came
 http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   let file = null;
-  if (url.pathname === '/') { res.writeHead(200, { 'Content-Type': TYPES['.html'] }); res.end(PAGE); return; }
+  if (url.pathname === '/') { res.writeHead(200, { 'Content-Type': TYPES['.html'] }); res.end(PAGE.replace('__CHUNK__', String(CASTILLO_CHUNK))); return; }
   if (url.pathname.startsWith('/three/')) file = path.join(three, decodeURIComponent(url.pathname.slice(7)));
   else if (url.pathname.startsWith('/m/')) file = path.join(models, decodeURIComponent(url.pathname.slice(3)));
   const base = file && (file.startsWith(three) ? three : models);

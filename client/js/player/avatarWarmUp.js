@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { createVoxelAvatar } from './avatar.js';
 import { CHARACTER_VARIANTS, AUTO_VARIANT_COUNT } from './characterModels.js';
 import { prepareAvatarLods } from './avatarLod.js';
+import { addAvatarOutline } from './avatarOutline.js';
 
 /**
  * Avatares de muestra: [personaje, local]. Cada personaje como rival (primero los uniformes que reparte 'auto', los de
@@ -59,6 +60,9 @@ export function addWarmAvatar(group, id, local) {
   avatar.prepareHeal?.();
   prepareAvatarLods(avatar); // cuerpo y armas con menos triángulos para los lejanos: aquí, no al llegar los bots
   const root = avatar.root;
+  // Contorno de los demás soldados (avatarOutline.js): en la partida se crea al dibujar al primer rival, y su programa
+  // (propio: customProgramCacheKey) se compilaba ahí mismo, 0,14-0,16 s al aparecer el primer muñeco o bot
+  if (!local) addAvatarOutline(root);
   // Apoyo de la mano izquierda de las armas largas (tpSupport.js; una vez por modelo): si no, se medía con rayos en el
   // primer fotograma con el arma en la mano. Una medida por tramo del calentamiento (avatarWarmPlan: warmTasks), con
   // las piezas visibles u ocultas como en el juego (se apuntan ahora, antes de hacer visible todo aquí abajo)

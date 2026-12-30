@@ -1,5 +1,15 @@
 [
   {
+    "id": 23,
+    "fecha": "2026-12-30",
+    "titulo": "Marcas en las cercas y Castillo más claro",
+    "cambios": [
+      "Las balas dejan su hueco en las tablas de las cercas, y si las atraviesan se ve la entrada y la salida astillada.",
+      "Las murallas del Castillo San Felipe ya no quedan tan oscuras y la piedra tiene más textura.",
+      "Menos tirones al entrar a la partida y al aparecer el primer rival."
+    ]
+  },
+  {
     "id": 22,
     "fecha": "2026-12-29",
     "titulo": "Salto y paracaídas con vida",

@@ -136,7 +136,7 @@ export const IMPACT_MATERIALS = Object.freeze(['dirt', 'stone', 'wood', 'metal',
 
 /** Etiqueta del colisionador (shared/map*) -> material del impacto. */
 const TAG_MATERIAL = Object.freeze({
-  tree_trunk: 'wood', palm_trunk: 'wood', furniture: 'wood', balcony: 'wood', balcony_rail: 'wood', railing: 'wood',
+  tree_trunk: 'wood', palm_trunk: 'wood', furniture: 'wood', balcony: 'wood', balcony_rail: 'wood', railing: 'wood', fence: 'wood',
   stair_rail: 'wood', stair_guard: 'wood', upper_floor: 'wood', bridge: 'wood', bridge_ramp: 'wood', bridge_pier: 'wood',
   porch: 'wood', porch_step: 'wood', cart: 'wood', logs: 'wood', fallen_log: 'wood', door: 'wood', lintel: 'wood',
   sill: 'wood', sacks: 'dirt',

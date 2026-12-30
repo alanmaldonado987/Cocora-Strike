@@ -279,7 +279,7 @@ const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE
  * mismos parámetros de programa, así el programa queda compilado de antemano).
  * @param {THREE.Object3D} object
  * @param {THREE.Material} material
- * @param {Map<number, THREE.MeshDepthMaterial>} shared variantes simples por lado
+ * @param {Map<number | string, THREE.MeshDepthMaterial>} shared variantes simples por lado y por textura
  */
 export function shadowDepthMaterialFor(object, material, shared) {
   const custom = /** @type {any} */ (object).customDepthMaterial;
@@ -298,10 +298,17 @@ export function shadowDepthMaterialFor(object, material, shared) {
     d.displacementScale = m.displacementScale;
     d.displacementBias = m.displacementBias;
   } else {
-    d = shared.get(side);
+    // three usa un solo material de profundidad para todo lo demás, pero le copia la textura (y la de alfa) del material
+    // de cada objeto antes de dibujarlo: el programa de un objeto con textura lleva USE_MAP aunque no recorte nada. Sin
+    // esta variante, esos programas se compilaban al dibujar la primera sombra de cada tipo de objeto con textura
+    // (casas, puentes, lotes instanciados: 0,04-0,23 s cada uno al entrar a la partida)
+    const key = m.map || m.alphaMap ? `${side}|${m.map ? m.map.channel : '-'}|${m.alphaMap ? m.alphaMap.channel : '-'}` : side;
+    d = shared.get(key);
     if (!d) {
       d = new THREE.MeshDepthMaterial();
-      shared.set(side, d);
+      d.map = m.map || null;
+      d.alphaMap = m.alphaMap || null;
+      shared.set(key, d);
     }
   }
   d.side = side;
@@ -442,13 +449,16 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
         for (const root of unit) {
           root.traverse((o) => {
             if (!(o.isMesh || o.isLine || o.isPoints || o.isSprite)) return;
-            if (!o.castShadow || !o.material || Array.isArray(o.material)) {
+            if (!o.castShadow || !o.material) {
               if (o.material) bare.push([o, o.material]);
               o.material = null;
               return;
             }
             swapped.push([o, o.material]);
-            o.material = shadowDepthMaterialFor(o, o.material, shared);
+            // Varios materiales por malla (casas destructibles): la pasada de sombras usa el de profundidad de cada uno
+            o.material = Array.isArray(o.material)
+              ? o.material.map((m) => shadowDepthMaterialFor(o, m, shared))
+              : shadowDepthMaterialFor(o, o.material, shared);
           });
         }
         if (swapped.length > 0) {

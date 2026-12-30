@@ -4,16 +4,24 @@
 // - Cada tipo es un InstancedMesh (una sola llamada de dibujo) con un tope de marcas: al llenarse se reemplaza la
 //   más vieja. Se borran al empezar otra partida.
 // - Las marcas no se ponen sobre puertas (se abren o se rompen y la marca quedaría flotando).
+// - En las cercas la marca va sobre la tabla dibujada, no sobre su caja de choque (fenceCrossing.js). Si la bala la
+//   atraviesa (shared/bulletSim.js pierceRuleFor), queda el hueco de entrada y, por detrás, el de salida astillado.
 
 import * as THREE from 'three';
 import { raycastVoxels } from '/shared/mapData.js';
 import { classifyFootstepSurface } from '/shared/footstepSurface.js';
+import { boxExitDistance } from '/shared/bulletSim.js';
+import { createFenceCrossing, findFenceCrossing } from './fenceCrossing.js';
 
 const BULLET_CAPACITY = 500;
+const EXIT_CAPACITY = 160;
 const SCORCH_CAPACITY = 90;
 const FOOTPRINT_CAPACITY = 260; // huellas en la arena: las más viejas se borran al pisar de nuevo
 const SURFACE_OFFSET = 0.012; // separación de la superficie para que no parpadee contra ella
 const MAX_DECAL_DISTANCE = 140; // disparos más lejanos que esto del jugador no dejan marca (no se verían)
+/** Colisionadores de madera delgada que una bala atraviesa y que se dibujan con huecos: la marca va en su malla. */
+const FENCE_TAGS = new Set(['fence', 'balcony_rail']);
+const FENCE_SLACK = 0.7; // la caja de choque sobresale de las tablas: margen al buscar el cruce con la malla (m)
 
 const _q = new THREE.Quaternion();
 const _qRoll = new THREE.Quaternion();
@@ -62,6 +70,34 @@ function bulletHoleTexture() {
     g.fillStyle = grad;
     g.beginPath();
     g.arc(c, c, S * 0.13, 0, Math.PI * 2);
+    g.fill();
+  });
+}
+
+/** Salida de una bala por una tabla: madera clara arrancada en astillas alrededor del hueco. */
+function exitHoleTexture() {
+  return canvasTexture(64, (g, S) => {
+    const c = S / 2;
+    // Astillas claras (la madera de adentro), más largas a lo largo de la veta
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + Math.random() * 0.4;
+      const r1 = S * (0.2 + Math.random() * 0.2) * (0.65 + 0.35 * Math.abs(Math.cos(a)));
+      const w = 0.16 + Math.random() * 0.14;
+      g.fillStyle = `rgba(${196 + ((Math.random() * 30) | 0)},${160 + ((Math.random() * 26) | 0)},112,${0.75 + Math.random() * 0.2})`;
+      g.beginPath();
+      g.moveTo(c + Math.cos(a - w) * S * 0.09, c + Math.sin(a - w) * S * 0.09);
+      g.lineTo(c + Math.cos(a) * r1, c + Math.sin(a) * r1);
+      g.lineTo(c + Math.cos(a + w) * S * 0.09, c + Math.sin(a + w) * S * 0.09);
+      g.closePath();
+      g.fill();
+    }
+    const grad = g.createRadialGradient(c, c, 0, c, c, S * 0.15);
+    grad.addColorStop(0, 'rgba(6,5,4,1)');
+    grad.addColorStop(0.7, 'rgba(30,20,12,0.95)');
+    grad.addColorStop(1, 'rgba(60,40,22,0)');
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(c, c, S * 0.15, 0, Math.PI * 2);
     g.fill();
   });
 }
@@ -243,9 +279,19 @@ function raycastSurface(map, origin, dir, maxDist, info = null) {
  * @param {THREE.Scene} scene
  * @param {() => any} getMap mapa vigente (sus colisionadores / mundo Rapier)
  * @param {() => {x:number,y:number,z:number}} getViewer posición del jugador (para no gastar en marcas lejanas)
+ * @param {(() => any) | null} [getFoliage] quien tiene las cercas dibujadas (`foliageTiles` y `prototypes.fences`)
  */
-export function createDecals(scene, getMap, getViewer) {
+export function createDecals(scene, getMap, getViewer, getFoliage = null) {
   const bullets = createDecalBatch(scene, decalMaterial(bulletHoleTexture(), 0.95), BULLET_CAPACITY);
+  const exits = createDecalBatch(scene, decalMaterial(exitHoleTexture(), 1), EXIT_CAPACITY);
+  const _cross = createFenceCrossing();
+  const _from = { x: 0, y: 0, z: 0 };
+
+  /** Cruce del tiro con la cerca dibujada, buscando desde poco antes de `at` (donde tocó su caja de choque). */
+  function fenceCrossing(origin, dir, at, far) {
+    const f = getFoliage?.();
+    return findFenceCrossing(f?.foliageTiles, f?.prototypes?.fences, origin, dir, Math.max(0, at - FENCE_SLACK), far, _cross);
+  }
   const scorches = createDecalBatch(scene, decalMaterial(scorchTexture(), 0.92), SCORCH_CAPACITY);
   const footprints = createDecalBatch(scene, decalMaterial(footprintTexture(), 0.9), FOOTPRINT_CAPACITY);
   footprints.mesh.name = 'footprints';
@@ -282,17 +328,73 @@ export function createDecals(scene, getMap, getViewer) {
     _dir.x = dx / len;
     _dir.y = dy / len;
     _dir.z = dz / len;
-    _hit.collider = null;
-    const s = raycastSurface(map, origin, _dir, len + 0.4, _hit);
-    // Puertas: sin marca, pero suenan a madera
-    if (!s) return _hit.collider ? hitInfo(map, _hit.collider, end) : null;
-    // Si la superficie está bastante antes del final, la bala terminó en otra cosa (un jugador, un animal)
-    if (s.dist < len - 0.6) return null;
+    // Lo que la bala atravesó por el camino (una cerca: addPierceMarks) se salta: el hueco va donde terminó
+    _from.x = origin.x;
+    _from.y = origin.y;
+    _from.z = origin.z;
+    let left = len;
+    let s = null;
+    for (let k = 0; k < 6; k++) {
+      _hit.collider = null;
+      s = raycastSurface(map, _from, _dir, left + 0.4, _hit);
+      // Puertas: sin marca, pero suenan a madera
+      if (!s) return _hit.collider ? hitInfo(map, _hit.collider, end) : null;
+      if (s.dist >= left - 0.6) break;
+      // Si la superficie está bastante antes del final, la bala terminó en otra cosa (un jugador, un animal)
+      const col = /** @type {any} */ (_hit.collider);
+      if (!col || !FENCE_TAGS.has(col.tag)) return null;
+      const skip = s.dist + boxExitDistance(col, s.point.x, s.point.y, s.point.z, _dir.x, _dir.y, _dir.z) + 0.02;
+      _from.x += _dir.x * skip;
+      _from.y += _dir.y * skip;
+      _from.z += _dir.z * skip;
+      left -= skip;
+      s = null;
+      if (left < 0.05) return null;
+    }
+    if (!s) return null;
     const info = hitInfo(map, _hit.collider, s.point);
     // En el agua no queda hueco (salpica: gunFx.js)
     if (info.terrain === 'water') return info;
+    if (FENCE_TAGS.has(info.tag)) {
+      // Bala que se quedó en la cerca: el hueco, en la tabla (si pasó entre dos, no hay dónde)
+      if (fenceCrossing(_from, _dir, s.dist, s.dist + FENCE_SLACK)) bullets.add(_cross.entry, _cross.entryNormal, 0.08 + Math.random() * 0.025);
+      return info;
+    }
     bullets.add(s.point, s.normal, 0.11 + Math.random() * 0.05);
     return info;
+  }
+
+  /**
+   * Bala que atravesó una cerca camino de `end`: hueco en la cara por donde entró y salida astillada en la de atrás.
+   * @param {{x:number,y:number,z:number}} origin
+   * @param {{x:number,y:number,z:number}} end
+   * @param {{ entry: {x:number,y:number,z:number}, exit: {x:number,y:number,z:number} }} out dónde entró y salió
+   * @returns {boolean} dejó las marcas
+   */
+  function addPierceMarks(origin, end, out) {
+    const map = getMap();
+    if (!map || !origin || !end || !getFoliage) return false;
+    const dx = end.x - origin.x;
+    const dy = end.y - origin.y;
+    const dz = end.z - origin.z;
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 0.5) return false;
+    _dir.x = dx / len;
+    _dir.y = dy / len;
+    _dir.z = dz / len;
+    const hit = raycastVoxels(map, origin, _dir, len);
+    if (!hit.hit || hit.dist >= len - 0.6 || !FENCE_TAGS.has(hit.collider?.tag)) return false;
+    if (!fenceCrossing(origin, _dir, hit.dist, Math.min(len, hit.dist + 2 + FENCE_SLACK)) || !_cross.hasExit) return false;
+    if (!nearViewer(_cross.entry)) return false;
+    bullets.add(_cross.entry, _cross.entryNormal, 0.08 + Math.random() * 0.025);
+    exits.add(_cross.exit, _cross.exitNormal, 0.12 + Math.random() * 0.03);
+    out.entry.x = _cross.entry.x;
+    out.entry.y = _cross.entry.y;
+    out.entry.z = _cross.entry.z;
+    out.exit.x = _cross.exit.x;
+    out.exit.y = _cross.exit.y;
+    out.exit.z = _cross.exit.z;
+    return true;
   }
 
   /** Quemado de una explosión: en el suelo bajo ella y en las paredes que tenga cerca. */
@@ -342,10 +444,12 @@ export function createDecals(scene, getMap, getViewer) {
 
   return {
     addBulletHole,
+    addPierceMarks,
     addScorch,
     addFootprint,
     clear() {
       bullets.clear();
+      exits.clear();
       scorches.clear();
       footprints.clear();
     }

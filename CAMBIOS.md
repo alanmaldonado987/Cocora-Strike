@@ -13,6 +13,116 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## La culata ya no se mete en el pecho (30 de diciembre de 2026)
+
+Solo cliente, tercera persona. La guardia, el apuntado y el caminar ponen la muñeca igual para todos los cuerpos (`tpCarry.js`): con un pecho ancho, chaqueta, chaleco o ruana, el arma quedaba de 2 a 8 cm dentro del tronco (mediana según arma y postura), y en 17 de los 21 personajes casi siempre.
+
+- **`client/js/player/tpChest.js` (nuevo):**
+  - Al cargar cada cuerpo, mide el frente y la espalda de su tronco, ropa incluida y sin brazos, cabeza ni piernas. Es una rejilla de 2 cm en el espacio del hueso del pecho, así que sigue al tronco cuando se inclina o se agacha. Se rellenan los triángulos, no solo los vértices: en los cuerpos de 4 mil triángulos (el Paisa) la rejilla quedaba con huecos y ahí no se veía el pecho.
+  - En cada pose (`pushWeaponOffChest`, paso 3 de `soldierAvatar.js`, antes del IK de la derecha), si alguno de los ~40 puntos de la silueta del arma queda dentro, adelanta la muñeca lo justo para dejar 8 mm de aire, con un tope de 16 cm.
+  - Solo armas largas (`CHEST_WEAPONS`).
+- **Resultado** (`node tools/medir_culata.mjs`, nuevo; 10 armas largas × guardia, apuntando y caminando × 21 personajes):
+  - Puntos del arma dentro del tronco: de 85.678 a 25.470.
+  - Con la M4, la AK y la escopeta casi desaparece. Paisa caminando con la M4: de 895 a 17 puntos. Comando apuntando: de 136 a 0. AK en guardia: de 2 a 11 personajes sin nada metido. Escopeta en guardia: de 1 a 13.
+- **Lo que queda:** en los francotiradores, el fusil de ráfagas y la ametralladora, la punta de la culata larga sigue metida en la unión del hombro con el brazo, de 4 a 8 cm de mediana. En la guardia baja va bajo el brazo, y esa zona se mueve con el brazo: el perfil del pecho no la incluye.
+- Visto en el visor con el Comando, de lado: la culata queda apoyada en la superficie de la chaqueta en vez de hundida, con los brazos algo más adelante. `?sinpecho` en la URL apaga la corrección para comparar.
+- Prueba nueva: `culataPecho`. Pasan, además, `skinStretch` (los 21), `recargaCargador`, `empunaduras`, `tpSupport`, `tpCarry`, `soldierClips`, `avatarMatrices`, `avatarWarmPlan`, `gpuWarmUp`, `handRig`, `origenDisparo`, `hitbox`, `emoteCull`, `animLod`, `avatarCulling`, `rigRegistry`, `paracaidasPoses`, `weaponAnchors`, `armasNuevas`, `tpWeaponMerge`, `huesosTorsion`, `muertes`, `saltoFases`, `parkourClips` y `swimAnim`, además del lint y los tipos. No lo probé en una partida.
+- **`npm run check` completo** (con todo lo de la plantilla, la recarga, los dedos y la culata):
+  - Lint sin errores; los 8 avisos son de archivos de otros chats.
+  - Tipos bien.
+  - Pruebas: 2.418 de 2.421, con 1 saltada.
+  - `emotesCoexistencia` buscaba en el código la expresión vieja del agarre de la derecha; se ajustó a la nueva, que hace lo mismo (pinza con el porro y, si no, `handleGripFor`).
+  - `botsMalecon` (un bot se mete al río y nada unos 4 s) falla a ratos con y sin estos cambios: quitando la línea del Comando falló 3 de 4 veces y con ella 3 de 4. Es la intermitencia que ya se anota en `CLAUDE.md`.
+
+## Dedos de la derecha en la empuñadura de cada arma (30 de diciembre de 2026)
+
+Solo cliente, tercera persona. Antes la mano derecha cerraba igual en todas las armas (agarre `handle`) y las yemas quedaban a 1,5–2,5 cm de la empuñadura en la M4, la AK, la MP5 y la escopeta de tambor.
+
+- **Qué se mide:** los dedos que se ven son la mano de cinco dedos de `handModel.js`; la manopla del cuerpo va encogida. `tools/medir_empunaduras.mjs` (nuevo) prueba cierres con el mismo `applyHandGrip` del juego y elige el que deja más pegadas a la empuñadura las yemas de medio, anular y meñique (el índice sigue en el gatillo) y la del pulgar. Contar cualquier punto de la piel no sirve: la base de los dedos siempre roza el arma. Mediana de los 20 personajes con dedos.
+- **Cierre por arma:** `HANDLE_GRIPS` en `handGrip.js`, usado por `soldierAvatar.js` con `handleGripFor`. Un arma sin entrada usa `handle`. La primera persona no cambia.
+- **Arma corrida en el puño:** en M4, AK y MP5 ningún cierre bastaba, porque la empuñadura quedaba fuera del puño: 2 cm por delante de las yemas en la M4 y la AK, 1,2 cm de lado en la MP5. Se corrigió su `hand` en `cocoraAssets.js`, que ahora acepta un tercer valor para el lado. El arma no se mete más en el pecho por eso: medido en guardia y apuntando con el soldado base, el Comando y la Exploradora, igual que antes salvo un punto del Comando con la M4 en guardia (2,3 → 4,1 cm).
+- **Resultado** (mediana de las yemas a la empuñadura): MP5 2,0 → 0,5 cm; AK 2,3 → 0,5; M4 2,3 → 0,9; escopeta de tambor 2,5 → 1,3; francotirador 0,6 → 0,4; recortada 1,3 → 0,5; fusil de infantería 1,2 → 0,5. La pistola y el revólver ya estaban bien (0,8 y 0,3). Visto de cerca en el visor con la M4, la AK, la MP5 y la pistola.
+- La M4 es la que menos cierra (0,9–1,2 cm): su empuñadura va inclinada. El pulgar no mejora tanto: en varias armas su yema queda más cerca con la mano poco cerrada, así que su valor es solo la mediana.
+- `soldierAvatar.js` expone `handRigs` para las herramientas, como `footIK` y `animGraph`.
+- Prueba nueva: `empunaduras`. Pasan, además, `recargaCargador`, `tpSupport`, `tpCarry`, `weaponAnchors`, `viewmodelPose`, `viewmodelMuzzle`, `viewmodelVisible`, `viewmodelInteract`, `viewmodelBuildQueue`, `fpGripPoses`, `fpArmsOutfit`, `handRig`, `hitbox`, `origenDisparo`, `armasNuevas`, `armasMirasBalistica`, `actionParts`, `tpWeaponMerge`, `soldierClips`, `avatarMatrices` y `avatarWarmPlan`, y el lint de los archivos tocados.
+
+## Recarga en tercera persona: la mano coge el cargador (30 de diciembre de 2026)
+
+Solo cliente. Al recargar en tercera persona, la mano izquierda quedaba abierta debajo del arma. Antes se hizo una auditoría de las 18 armas; aquí se arreglan las cuatro clásicas y, de paso, el agarre de las seis nuevas.
+
+- **Causas encontradas:**
+  - El brocal de la Makarov, la MP5, la M4 y la AK era una fórmula, no una medida.
+  - El IK llevaba la muñeca, no la palma, al cargador.
+  - La mano dejaba de orientarse y quedaba con el agarre `relaxed`, abierta.
+  - El cargador de esas cuatro, aunque viene aparte en su `.glb`, iba fundido con el arma y no se movía.
+- **Puntos medidos** en el nodo `magazine` de cada `.glb` (`MAG_POINTS` de `reloadMotion.js`): la palma va bajo la base del cargador. También la manija o la corredera de cada una: la M4 la T de atrás, la AK la manija derecha, la MP5 la palanca del tubo y la Makarov la corredera.
+- **Palma y mano cerrada** en las diez armas con cargador de verdad (`PALM_RELOAD_WEAPONS`): la palma, no la muñeca, va al cargador; la mano sigue orientada como en el guardamanos; y se cierra sobre el cargador (`cup`) y luego sobre la manija (`pinch`), con `reloadHandGrip`.
+- **Cargador que se mueve en las cuatro, sin una malla más por soldado:** fuera de la recarga siguen fundidas con su cargador, en la mano y colgadas, como antes. `mergeHeldWeapon` les arma además una versión sin cargador, compartida y oculta, y `looseMagazine` la cambia solo mientras se recarga en la mano. Al cambiar de arma a media recarga, la anterior vuelve a la de siempre. El cargador de la MP5 ya era una pieza aparte (su propio material). Corredera y manija no se mueven con el disparo: eso sigue siendo de `MOVING_PART_WEAPONS`.
+- La malla fundida ya no puede llamarse `magazine`: en la Makarov tomaba ese nombre de su primera pieza y `magazinePart` podía coger la malla entera en lugar del cargador.
+- **Medido:** la palma queda a 0–3 cm del cargador al cogerlo y al sacarlo, con el Comando y el soldado base. Antes, el centro del cargador quedaba a 16–19 cm de la palma. Visto en el visor con las cuatro (el visor tiene ahora «Recargar AK-47», «Recargar MP5» y «Recargar pistola»). Prueba nueva: `recargaCargador`.
+- Pasan `recargaCargador`, `tpWeaponMerge`, `reloadPlan`, `armasMirasBalistica`, `soldierClips`, `avatarMatrices`, `avatarWarmPlan`, `gpuWarmUp`, `emoteCull`, `animLod`, `avatarCulling`, `handRig`, `tpCarry`, `tpSupport`, `actionParts` y `armasNuevas`, además del lint de los archivos tocados y `npm run typecheck`. No lo vi en una partida con otros jugadores. La primera persona no cambia: esas cuatro usan sus paquetes con recarga animada.
+- **Pendiente de la auditoría:**
+  - AWM, revólver y M2: separar en Blender el cargador o el tambor.
+  - M249: la caja va de lado y necesita sus propias fases.
+  - Escopeta y recortada: falta el cartucho en la mano en tercera persona.
+  - ~~Dedos de la derecha~~: hecho (ver «Dedos de la derecha en la empuñadura de cada arma»).
+  - ~~Culata en el pecho~~: hecho en las armas largas (ver «La culata ya no se mete en el pecho»); queda la unión del hombro con el brazo en las de culata larga.
+
+## El Comando: la plantilla entra al selector (30 de diciembre de 2026)
+
+Personaje 21 en Equipamiento: **El Comando** (`comando`), chaqueta táctica oliva sobre traje de licra. Es la plantilla modular de abajo: cuerpo cerrado y chaqueta como malla aparte, con huesos de torsión. Como los demás de Meshy, `bots: false`.
+
+- Modelo en `client/assets/models/characters/character_comando.glb` (568 KB). Línea en `characterModels.js` y `shared/loadout.js`. En `rigRegistry.js`, el ajuste del machete (`beltSlope 0.04`, `beltMaxOut 0.14`), sin `reachScale`.
+- **Armadura en centímetros:** el rigging v2 de Meshy la da en metros, y el juego mide la empuñadura en el espacio del hueso con la escala de los demás (la prueba `rigRegistry` lo detectó: empuñadura en 0,1 en vez de ~11). `build_meshy_character.mjs` la pasa a centímetros bajo un nodo a ×0,01 (`armatureToCentimetres`), sin mover nada en el mundo: las medidas extremas dieron lo mismo antes y después.
+- **Primera persona:** manga oliva de la chaqueta, el puño negro de la licra asomando en la muñeca y manos al aire (`OUTFITS.comando` en `fpArmsOutfit.js`, muestra `fp/outfit/comando.jpg`). `tools/build_fp_outfits.mjs` toma la manga del material de la prenda (`SLEEVE_MATERIAL`) y la piel del cuerpo. Tiene `--ids` para no reescribir las muestras de los demás. Además fallaba en esta carpeta por el espacio del nombre (`Gemini%20Carbon`): ahora usa `fileURLToPath`.
+- **Piel:** 13,1 cm y 96 láminas en `skinStretch`, sobre el límite común (12 y 40). Tiene su propio límite en la prueba (14 y 105). `fix_skin_weights.mjs` no se aplicó porque corta axilas e ingles (el cuerpo de la plantilla va cerrado), deja la chaqueta con los pesos viejos y subía el peor caso a 16 cm.
+- Probado en partida (Práctica, servidor de prueba en el 3191): retrato del selector, lobby, avión, caída libre, aterrizaje, caminar, correr y nadar en tercera persona, y brazos en primera persona. Sin errores en la consola. No lo probé con otros jugadores ni de noche.
+- Pasan `skinStretch` (del Comando), `rigRegistry`, `handRig` (con su archivo agregado), `loadout`, `fpArmsOutfit`, `emotePorro`, `hitbox`, `itemClip`, `munecas`, `skinSeams`, `rigProfile`, `characterRig`, `hostAndSkins`, `huesosTorsion`, `avatarWarmPlan`, `soldierClips`, `avatarMatrices` y `novedades`, además del lint y los tipos. No corrí `npm run check` completo.
+- Novedad agregada a la entrada 7, que aún no está en GitHub. `CLAUDE.md` cuenta 21 personajes.
+
+## Plantilla de personaje base: torsión, anillos y pesos (30 de diciembre de 2026)
+
+El personaje modular de prueba (más abajo) pasa a ser la plantilla para los personajes nuevos. Flujo, medidas y lista de revisión en [docs/PLANTILLA_PERSONAJE_BASE.md](docs/PLANTILLA_PERSONAJE_BASE.md). Ningún personaje del juego cambia.
+
+- **Huesos de torsión** (nuevo `client/js/player/twistBones.js`): `<Lado>ArmTwist` y `<Lado>ForeArmTwist`. Toman el 50 % del giro de la mano o deshacen el 50 % del giro del brazo. `soldierAvatar.js` los mueve después del IK (`poseWithTwist`) y solo en los cuerpos que los traen: los 20 de hoy no. Con la muñeca girada 90° el área aplastada pasó de 1,9 a 0 cm², y con el brazo girado 60°, de 25,8 a 4,1. Prueba `huesosTorsion`.
+- **Anillos, suavizado y torsión sobre el cuerpo de Meshy** (nuevo `tools/lib/plantillaPesos.mjs`, lo llama `meshy_modular_fit.mjs` antes de copiar los pesos a la ropa).
+  - Los codos pasaron de 2,3 a 4,3 anillos y las rodillas de 2,3 a 4,1. El cuerpo sigue cerrado y quedó en 12.394 triángulos.
+  - Pesos suavizados poco en codos y rodillas y mucho en hombros, cuello y cadera.
+  - La torsión del hombro no toma la piel del tronco. En la primera versión la tomaba, y apuntar estiraba medio centímetro más.
+- **Medida nueva:** `node tools/medir_plantilla.mjs <glb> [--dqs]`. Nueve poses extremas: estiramiento, área aplastada, ropa dentro del cuerpo y anillos. `--dqs` mide la piel por cuaterniones duales (*Preserve Volume*), que bajaría el pellizco del codo de 81 a 23 cm². El juego no la tiene: three.js solo trae piel lineal, y llevarla exige un sombreador propio, que se deja para después.
+- **Posturas del juego, de la v1 a la plantilla:** ninguna empeora y 16 mejoran (agachado 8,4 → 6,4 cm, recargar 6,6 → 4,9, pistola 9,1 → 7,5). Las láminas pasan de 112 a 126, todas en los brazos. El peor caso sigue siendo trepar (15,7 cm).
+- **Machete:** con la chaqueta, la hoja bajaba en diagonal apartándose del muslo. La plantilla necesitará `holster: { beltSlope: 0.04, beltMaxOut: 0.14 }` en `rigRegistry.js` al entrar al juego (probado en el visor; la entrada no se agregó).
+- `skinStretch.mjs` cuenta los huesos de torsión como brazo (antes los contaba como tronco).
+- El visor de prueba suma las 9 poses extremas y lee `rig_override.json` en lugar del ajuste de la Operadora.
+- Pasan `huesosTorsion`, `rigProfile`, `avatarMatrices`, `soldierClips` y `skinStretch`, además del lint de los archivos tocados y `npm run typecheck`. No corrí `npm run check` completo y no lo vi en partida.
+- **Pendiente:** piel por cuaterniones duales en el juego, separar otras prendas que no sean una chaqueta, meter la plantilla al selector y revisar el borde de silueta con dos mallas.
+
+## Pesos de la muñeca de los personajes (30 de diciembre de 2026)
+
+Solo los modelos de dos personajes y herramientas. En tres cuerpos el peso de la mano subía por el antebrazo, y al doblar la mano se doblaba medio antebrazo, como de goma: la Ejecutiva (por dentro de la manga), el brazo izquierdo del Guerrillero (el del reloj: el rigging automático se confundió con él) y la Novia (toda la manga). Los otros 17 cortan en la muñeca.
+
+- `tools/lib/wristWeights.mjs` (nuevo) mide en la pose de enlace hasta dónde llega el peso de la mano antes de la muñeca. Límite: el 10 % a 5 cm como mucho y el 50 % a 1,5 cm. Comandos: `tools/medir_munecas.mjs` y `tools/fix_munecas.mjs`; prueba `munecas`.
+- **Corrección:** el peso de la mano se limita a una rampa suave que va de 6,5 cm antes de la muñeca a 6 cm después, y lo que sobra va al antebrazo: primero del hueso de la mano y luego de los dedos, sin bajarlos de 0,53 (el pulgar izquierdo de la Ejecutiva nace en la muñeca y `handRig` exige que siga siendo del pulgar). Con una franja más corta, de 3 cm antes y 1 después, la piel se estiraba al doblar mucho la mano: en la Ejecutiva, de 29 a 48 láminas en `skinStretch`.
+- Ejecutiva, los dos brazos: el 10 % pasó de 9,4 y 6,6 cm a 4 y 4,2 cm. Láminas: de 29 a 32 (límite 35). Guerrillero, brazo izquierdo: de 12,4 a 4 cm; sus láminas siguen en 32.
+- **La Novia queda como estaba** (`WRIST_EXCEPTIONS`). Su antebrazo va dentro de la manga acampanada, unida a la mano: quitarle a la manga el peso de la mano la estiraba al curarse y al correr (de 123 a entre 244 y 313 láminas). Su antebrazo de goma no se ve.
+- Revisado con capturas de la muñeca doblada y el mapa de pesos (las imágenes quedaron en `capturas/munecas/`, fuera de git). En las posturas probadas la diferencia es pequeña: el antebrazo se curva menos cerca de la muñeca. Pasan `munecas`, `skinStretch`, `skinSeams`, `handRig`, `rigRegistry`, `hostAndSkins` y `characterRig`. No lo vi jugando.
+- **Para personajes nuevos:** pedir la imagen sin nada en la muñeca (reloj, pulsera, puño ancho, guante con caña), con las mangas ceñidas que terminen antes de la muñeca y las manos separadas del cuerpo. Después de `build_meshy_character.mjs` y `fix_skin_weights.mjs`, correr `medir_munecas`. Los 20 cuerpos no tienen hueso de giro del antebrazo, así que girar mucho la mano les aplana la muñeca a todos (la plantilla nueva sí lo trae).
+- **Guía:** [docs/PESOS_MUNECA.md](docs/PESOS_MUNECA.md) explica qué son los pesos, las medidas de los 20, cómo funciona la corrección y por qué la franja tiene ese ancho (tabla de variantes probadas), la excepción de la Novia y los pasos para un personaje nuevo.
+- **Imágenes:** `node tools/capturar_munecas.mjs [--ids …] [--glb <carpeta>]` (nuevo, con `tools/capturar_munecas.html`). Por cada personaje dibuja el mapa de pesos de la mano como en Blender y la muñeca doblada y girada; con `--glb` compara otros `.glb` sin tocar los del juego. Levanta su propio servidor en el 3191 con cuentas temporales.
+- En cuerpos con hueso de giro (`ForeArmTwist`, de la plantilla), lo que se le quita a la mano va a ese hueso. `character_modular.glb` de la plantilla mide 3,3 y 3,6 cm: dentro del límite. Un GLB sin `head_end` se mide con la altura de la malla.
+
+## Prueba: personaje modular con la API v2 de Meshy (30 de diciembre de 2026)
+
+Prueba aparte, fuera del juego: no toca ninguno de los 20 personajes. Un personaje nuevo con el cuerpo base y la chaqueta como dos mallas que comparten el esqueleto.
+
+- La API de Meshy no separa la ropa del cuerpo: no hay endpoint para eso (Auto Split es para impresión y devuelve una sola malla). Se generan las dos versiones desde la misma imagen: `text-to-image` en pose A con traje ceñido, `image-to-image` que solo le pone la chaqueta, `image-to-3d` de cada una (meshy-7.5, 12.000 y 20.000 triángulos) y `rigging` v2 del cuerpo (plantilla `mixamo`, 1,75 m). Gastó 86 créditos; quedan unos 940.
+- `tools/meshy_modular_fit.mjs` alinea el vestido sobre el cuerpo con piernas y cabeza (2,6 mm de error medio), toma como chaqueta las caras de color oliva sobre el tronco, los brazos y la cadera, las separa 15 mm del cuerpo y les copia los pesos del cuerpo (suavizados en las mangas).
+- Resultado en `tools/_tmp_meshy_test/personaje_modular.glb` (fuera de git, 1,3 MB): cuerpo de 12.000 triángulos, cerrado y de una cara; chaqueta de 8.575, de dos caras. En reposo ninguna parte de la chaqueta queda a menos de 15 mm del cuerpo. Al caminar y correr con los clips de Meshy, hasta 26 vértices entran en el cuerpo en algún cuadro, casi todos en el pliegue del codo. En las capturas no se ve.
+- Para usarlo en el juego falta: agregarlo a `characterModels.js` y al selector, medir el estiramiento con `skinStretch` y decidir si el borde de silueta y la ropa de primera persona (`fpArmsOutfit.js`) deben tratar la chaqueta aparte.
+- Pasos: `node --env-file=.env tools/meshy_modular.mjs tools/_tmp_meshy_test` y `node tools/meshy_modular_fit.mjs tools/_tmp_meshy_test`. La clave nueva está en `.env` (`MESHY_API_KEY`, ignorado por git).
+- Versión del juego: `node tools/build_meshy_character.mjs tools/_tmp_meshy_test/personaje_modular.glb tools/_tmp_meshy_test/character_modular.glb --sin-separar` (nombres de huesos del juego, dedos, meshopt; 557 KB). `build_meshy_character` ya sirve con dos mallas y un esqueleto. Con `--sin-separar` porque los despegues de pesos, aplicados a cada malla por separado, harían que cuerpo y chaqueta se doblaran distinto.
+- Visor con el avatar del juego y todos sus movimientos (33, de quieto a bailes y muertes): `node tools/_tmp_meshy_visor.mjs` y abrir `http://localhost:3197/__modular.html`. Levanta un servidor del juego en 3196 sin cuentas y, solo en esa página, sirve el personaje en lugar del `.glb` de la Operadora. Se vio bien en todo lo probado. Nadar sale en el aire porque el visor no tiene agua.
+
 ## Varias salas y arranque que no saca a nadie, portados de la rama de Node (30 de diciembre de 2026)
 
 - Cada sala es una partida aparte: su hilo y su espacio de Socket.IO (la 1 en `/`, las demás en `/sN`). El botón «Salas» lista las del servidor, deja pasar a otra o abrir una nueva (hasta `MAX_ROOMS`, 4 por defecto, 12 como tope) y a quien entra a una en partida le ofrece las que esperan. La sala va en la dirección (`?sala=N`). Rutas: `GET` y `POST /api/rooms`; `/api/next-seed` acepta `?sala=N`. Código: `rust/cocora-server/src/salas.rs`.

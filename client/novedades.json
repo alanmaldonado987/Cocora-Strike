@@ -1,5 +1,24 @@
 [
   {
+    "id": 28,
+    "fecha": "2026-12-30",
+    "titulo": "El Comando, manos y paracaídas",
+    "cambios": [
+      "La Ejecutiva y el Guerrillero (en la mano del reloj) ya no doblan medio antebrazo al girar la mano: ahora la muñeca dobla en su sitio.",
+      "En caída libre el personaje va arqueado como un paracaidista: brazos abiertos con los codos doblados, rodillas dobladas y puntas estiradas.",
+      "Al abrir el paracaídas lleva la mano atrás para lanzar el piloto, la tela sale después y el tirón lo pone de pie con las piernas balanceándose.",
+      "Planeando va sentado en el arnés, con las manos en los mandos y las piernas sueltas. Al frenar baja las manos hasta la cadera y, cerca del suelo, junta los pies y los pone por delante.",
+      "Con la sombrilla bajas como Mary Poppins: derecho, talones juntos, puntas abiertas y un bolso en la otra mano.",
+      "Con los globos el brazo libre va suelto y las piernas cuelgan.",
+      "Personaje nuevo en Equipamiento: El Comando, con chaqueta táctica oliva sobre un traje de licra. Al girar la mano o el brazo, sus mangas no se retuercen.",
+      "Al recargar la pistola, la MP5, la M4 o la AK, los demás ven cómo la mano izquierda coge el cargador, lo saca y mete el nuevo; antes la mano se quedaba abierta debajo del arma. En las demás armas con cargador, la mano también lo agarra cerrada.",
+      "La mano derecha rodea de verdad la empuñadura de cada arma: los dedos se cierran según su grosor y en la M4, la AK y la MP5 el arma ya no queda corrida fuera del puño.",
+      "Los fusiles, subfusiles, escopetas y ametralladoras ya no se meten en el pecho del personaje en guardia, apuntando ni caminando: el arma se adelanta lo justo según el cuerpo y la ropa de cada uno.",
+      "Menos tirones al empezar la partida: la imagen ya no se frena un instante al aparecer la sombra de las casas y los puentes ni al ver al primer rival.",
+      "Las balas que atraviesan una cerca de madera ya dejan rastro: el hueco por donde entran y, por detrás, la tabla astillada por donde salen, con astillas que saltan hacia adelante. La marca queda en la tabla y, si el tiro pasa entre dos tablas, no deja nada. Las cercas además suenan a madera al recibir un tiro."
+    ]
+  },
+  {
     "id": 27,
     "fecha": "2026-12-30",
     "titulo": "Salas",

@@ -48,8 +48,30 @@ const MAG_POINTS = Object.freeze({
   burst_rifle: Object.freeze({ well: [0, -0.01, -0.17], charge: [-0.05, 0.11, 0.05], back: 0.07 }),
   battle_rifle: Object.freeze({ well: [0, -0.04, 0.13], charge: [-0.05, 0.09, 0.12], back: 0.07 }),
   drum_shotgun: Object.freeze({ well: [0, -0.06, 0.17], charge: [-0.05, 0.1, 0.12], back: 0.07 }),
-  heavy_sniper: Object.freeze({ well: [0, -0.01, 0.135], charge: [0.06, 0.035, 0.045], back: 0.075 })
+  heavy_sniper: Object.freeze({ well: [0, -0.01, 0.135], charge: [0.06, 0.035, 0.045], back: 0.075 }),
+  // Las cuatro clásicas, medidas en su GLB (nodo 'magazine'; la mano va bajo la base del cargador, como en el
+  // guardamanos, con la palma arriba): Makarov, el cargador entra por abajo en la empuñadura y se tira de la corredera
+  // por detrás; MP5, palanca arriba a la izquierda del tubo; M4, la manija en T detrás de la mira; AK, la manija a la
+  // derecha del cajón de mecanismos
+  pistol: Object.freeze({ well: [0, -0.07, 0.004], charge: [0, 0.055, 0.01], back: 0.05 }),
+  smg: Object.freeze({ well: [-0.007, -0.135, 0.19], charge: [-0.035, 0.1, 0.17], back: 0.07 }),
+  assault_rifle: Object.freeze({ well: [0.001, -0.13, 0.18], charge: [-0.01, 0.11, 0.0], back: 0.06 }),
+  rifle: Object.freeze({ well: [0.005, -0.13, 0.27], charge: [0.04, 0.095, 0.2], back: 0.08 })
 });
+
+/**
+ * Agarre de la mano izquierda (handGrip.GRIP_POSES) mientras la coreografía la tiene en el cargador o en la manija, o
+ * null (el de siempre). Solo en las armas cuya mano va con la palma al cargador de verdad (PALM_RELOAD_WEAPONS).
+ * @param {number} p progreso 0..1
+ * @param {{ toMag: number, magIn: number, seat: number, charge: number } | undefined} ph fases (out.phases)
+ * @param {boolean} [tactical] recarga táctica: no se toca la manija
+ */
+export function reloadHandGrip(p, ph, tactical = false) {
+  if (!ph || p < 0) return null;
+  if (p >= ph.toMag - 0.04 && p < ph.seat + 0.02) return 'cup';
+  if (!tactical && p >= ph.seat + 0.02 && p < ph.charge) return 'pinch';
+  return null;
+}
 
 // Puntos clave reutilizables (sin asignar memoria por fotograma)
 const _magWell = { x: 0, y: 0, z: 0 };

@@ -31,8 +31,9 @@
 //    128 px, se repite en espejo) con los metros de tela que cubre. Imprime la tabla; los valores elegidos (con las
 //    correcciones a ojo anotadas) están en OUTFITS de fpArmsOutfit.js. CROP fuerza el recorte de un personaje.
 //
-// Uso: node tools/build_fp_outfits.mjs [masks] [characters] [--debug <carpeta>]
-//   sin partes = las dos; --debug escribe las máscaras a color y las zonas de cada personaje sobre su atlas.
+// Uso: node tools/build_fp_outfits.mjs [masks] [characters] [--debug <carpeta>] [--ids comando,novia]
+//   sin partes = las dos; --debug escribe las máscaras a color y las zonas de cada personaje sobre su atlas;
+//   --ids: solo esos personajes (no reescribe las muestras de los demás).
 
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
@@ -42,10 +43,12 @@ import * as THREE from 'three';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { CHARACTER_VARIANTS, characterFile } from '../client/js/player/characterModels.js';
 import { boneClass, wristDistance, WRIST_RANGE_M, skinScore, rasterizeUV, dilate, localMean, largestSquare, srgbToLinear, luminance, medianColor, toHex } from './lib/fpOutfitMask.mjs';
 
-const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
+// (fileURLToPath: con la ruta del URL, una carpeta con espacios quedaba como «Gemini%20Carbon» y no se encontraba nada)
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FP_DIR = path.join(REPO, 'client/assets/models/fp');
 const MODELS_DIR = path.join(REPO, 'client/assets/models');
 const OUT_DIR = path.join(FP_DIR, 'outfit');
@@ -75,6 +78,12 @@ const CHARACTER_FILES = Object.fromEntries(['base', ...CHARACTER_VARIANTS.map((v
  */
 const CROP = { base: { x: 448, y: 415, size: 58 }, paisa: { x: 918, y: 356, size: 38 } };
 
+/**
+ * Personajes modulares (docs/PLANTILLA_PERSONAJE_BASE.md): la ropa es otra malla con su material. La manga sale de ese
+ * material; la piel, las manos y la altura, del cuerpo.
+ */
+const SLEEVE_MATERIAL = { comando: 'chaqueta' };
+
 /** Tela de la manga por su color, si el cuerpo lleva otra ropa encima del hombro: El Vago, la manga azul bajo el chaleco gris. */
 const CLOTH = { drifter: ([r, , b]) => b > r + 5 && r < 70 };
 
@@ -87,7 +96,9 @@ const PAD = 8;
 const args = process.argv.slice(2);
 const debugAt = args.indexOf('--debug');
 const DEBUG = debugAt >= 0 ? args[debugAt + 1] : null;
-const parts = args.filter((a, i) => !a.startsWith('--') && (debugAt < 0 || i !== debugAt + 1));
+const idsAt = args.indexOf('--ids');
+const IDS = idsAt >= 0 ? args[idsAt + 1].split(',') : null;
+const parts = args.filter((a, i) => !a.startsWith('--') && (debugAt < 0 || i !== debugAt + 1) && (idsAt < 0 || i !== idsAt + 1));
 const doMasks = !parts.length || parts.includes('masks');
 const doChars = !parts.length || parts.includes('characters');
 if (DEBUG) fs.mkdirSync(DEBUG, { recursive: true });
@@ -346,14 +357,18 @@ async function buildCharacters() {
   };
   const rows = [];
   for (const [id, file] of Object.entries(CHARACTER_FILES)) {
+    if (IDS && !IDS.includes(id)) continue;
     const doc = await io.read(path.join(MODELS_DIR, file));
-    const mat = doc.getRoot().listMaterials().find((m) => m.getBaseColorTexture());
+    const textured = doc.getRoot().listMaterials().filter((m) => m.getBaseColorTexture());
+    const mat = (SLEEVE_MATERIAL[id] && textured.find((m) => m.getName() === SLEEVE_MATERIAL[id])) || textured[0];
+    const bodyMat = SLEEVE_MATERIAL[id] ? textured.find((m) => m !== mat) : null;
+    const bodyPrims = bodyMat ? skinnedPrims(doc, bodyMat.getName(), classes) : null;
     const tex = await decode(mat.getBaseColorTexture());
     const { W, H, data } = tex;
     const prims = skinnedPrims(doc, mat.getName(), classes);
     // Altura del cuerpo en la pose de enlace -> metros del juego (1.8 m, SOLDIER_HEIGHT_M)
     let minY = Infinity, maxY = -Infinity;
-    for (const pr of prims) for (let i = 0; i < pr.n; i++) { minY = Math.min(minY, pr.world[i * 3 + 1]); maxY = Math.max(maxY, pr.world[i * 3 + 1]); }
+    for (const pr of bodyPrims || prims) for (let i = 0; i < pr.n; i++) { minY = Math.min(minY, pr.world[i * 3 + 1]); maxY = Math.max(maxY, pr.world[i * 3 + 1]); }
     const toM = 1.8 / Math.max(1e-6, maxY - minY);
     const maps = {};
     for (const cls of Object.keys(classes)) {
@@ -402,6 +417,25 @@ async function buildCharacters() {
       swatch: sq,
       swatchMetres: Number(metres.toFixed(3))
     };
+    if (bodyMat) {
+      // Manos y piel del cuerpo, no de la prenda
+      const bt = await decode(bodyMat.getBaseColorTexture());
+      const bm = {};
+      for (const cls of ['hand', 'head']) {
+        const v = new Float32Array(bt.W * bt.H);
+        const cov = new Uint8Array(bt.W * bt.H);
+        for (const pr of bodyPrims) rasterizeUV(bt.W, bt.H, pr.uv, pr.idx, pr.weights[cls], v, cov);
+        bm[cls] = v;
+      }
+      const bpix = (i) => [bt.data[i * 3], bt.data[i * 3 + 1], bt.data[i * 3 + 2]];
+      const hp = [], sp = [];
+      for (let i = 0; i < bt.W * bt.H; i++) {
+        if (bm.hand[i] > 0.6) hp.push(bpix(i));
+        if ((bm.hand[i] > 0.6 || bm.head[i] > 0.6) && skinScore(...bpix(i)) > 0.6) sp.push(bpix(i));
+      }
+      const hc = hp.filter((c) => skinScore(...c) < 0.3);
+      Object.assign(row, { hand: toHex(medianColor(hc.length > hp.length * 0.3 ? hc : hp)), handSkin: Number(skinFrac(hp).toFixed(2)), skin: toHex(medianColor(sp)) });
+    }
     rows.push(row);
     console.log(JSON.stringify(row));
     if (DEBUG) {

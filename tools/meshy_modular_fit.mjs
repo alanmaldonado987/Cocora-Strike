@@ -7,7 +7,10 @@
 //   3. Empuja cada vértice de la chaqueta hasta quedar a CLEARANCE del cuerpo y le copia los pesos del punto del
 //      cuerpo más cercano (así se dobla igual que lo que tiene debajo).
 //   4. Mide: triángulos, bordes abiertos del cuerpo, holgura en reposo y en cada cuadro de caminar y correr.
-// Uso: node tools/meshy_modular_fit.mjs <carpeta> [--holgura 0.015]
+// Antes del paso 3, los ajustes de la plantilla sobre el cuerpo (tools/lib/plantillaPesos.mjs; docs/PLANTILLA_PERSONAJE_BASE.md):
+// anillos en codos, rodillas y hombros, pesos suavizados en las articulaciones y huesos de torsión en los brazos. La ropa
+// los hereda al copiar los pesos. --sin-ajustes los salta (para comparar).
+// Uso: node tools/meshy_modular_fit.mjs <carpeta> [--holgura 0.015] [--sin-ajustes] [--salida personaje_modular.glb]
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
@@ -16,6 +19,7 @@ import sharp from 'sharp';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptDecoder } from 'meshoptimizer';
+import { refineJointLoops, smoothJointWeights, addTwistBones } from './lib/plantillaPesos.mjs';
 
 const dir = process.argv[2];
 if (!dir) throw new Error('Falta la carpeta');
@@ -26,7 +30,8 @@ const arg = (name, def) => {
 const CLEARANCE = Number(arg('holgura', 0.015));
 const HEM_THIGH = Number(arg('bajo', 1));
 // La cadera y el arranque del muslo entran porque el bajo de la chaqueta les queda encima; el color separa la licra.
-const JACKET_BONES = /Hips|UpLeg|Spine|Neck|Shoulder|LeftArm$|RightArm$|ForeArm$/;
+const JACKET_BONES = /Hips|UpLeg|Spine|Neck|Shoulder|LeftArm$|RightArm$|ForeArm$|ArmTwist$/;
+const AJUSTES = !process.argv.includes('--sin-ajustes');
 
 await MeshoptDecoder.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
@@ -49,6 +54,37 @@ console.log('Huesos:', jointNames.length, jointNames.join(' '));
 const bindShape = bindMats[0].clone();
 const bindSpread = Math.max(...bindMats.map((m) => m.elements.reduce((s, v, k) => Math.max(s, Math.abs(v - bindShape.elements[k])), 0)));
 console.log('Diferencia entre matrices de amarre:', bindSpread.toExponential(2));
+
+// ---------- Ajustes de la plantilla sobre el cuerpo (antes de copiar sus pesos a la ropa) ----------
+if (AJUSTES) {
+  const at = (n) => new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().fromArray(joints[jointNames.indexOf(n)].getWorldMatrix()));
+  const zones = [];
+  for (const s of ['Left', 'Right']) {
+    // [articulación, hacia dónde va el hueso, media zona que se dobla, radio del miembro] (m)
+    zones.push({ name: `codo${s}`, center: at(`${s}ForeArm`), tip: at(`${s}Hand`), half: 0.04, radius: 0.075 });
+    zones.push({ name: `rodilla${s}`, center: at(`${s}Leg`), tip: at(`${s}Foot`), half: 0.05, radius: 0.1 });
+    zones.push({ name: `hombro${s}`, center: at(`${s}Arm`), tip: at(`${s}ForeArm`), half: 0.05, radius: 0.1 });
+  }
+  const loops = refineJointLoops(bodyPrim, zones, bindShape);
+  console.log('Anillos en articulaciones:', loops);
+  // Codos y rodillas, poco (más suavizado los pellizca más al doblarse); hombros, cuello y cadera, mucho (estiran menos).
+  // Medido con tools/medir_plantilla.mjs: ver docs/PLANTILLA_PERSONAJE_BASE.md.
+  const hinge = zones.filter((z) => /codo|rodilla/.test(z.name)).map((z) => ({ center: z.center, radius: /codo/.test(z.name) ? 0.07 : 0.08 }));
+  const ball = zones.filter((z) => /hombro/.test(z.name)).map((z) => ({ center: z.center, radius: 0.145 }));
+  for (const s of ['Left', 'Right']) ball.push({ center: at(`${s}UpLeg`), radius: 0.16 });
+  ball.push({ center: at('Neck'), radius: 0.13 });
+  console.log('Pesos suavizados (codos y rodillas):', smoothJointWeights(bodyPrim, hinge, bindShape, { rounds: 3, factor: 0.5 }));
+  const ballRounds = Number(arg('vueltas-hombro', 8));
+  if (ballRounds) console.log('Pesos suavizados (hombros, cuello, cadera):', smoothJointWeights(bodyPrim, ball, bindShape, { rounds: ballRounds, factor: 0.5 }));
+  const prefix = joints[0].getName().match(/^mixamorig\d*:/)?.[0] ?? '';
+  if (!process.argv.includes('--sin-torsion')) console.log('Huesos de torsión:', addTwistBones(bodyDoc, skin, [bodyPrim], bindShape, (n) => prefix + n));
+  // El resto del script ve los huesos nuevos como los demás
+  for (const j of skin.listJoints().slice(joints.length)) {
+    joints.push(j);
+    jointNames.push(j.getName().replace(/^mixamorig:?/, ''));
+    bindMats.push(bindShape.clone());
+  }
+}
 
 function skinnedPositions(prim, mats) {
   const pos = prim.getAttribute('POSITION').getArray();
@@ -419,7 +455,7 @@ for (let w = 0; w < gWeldCount; w++) {
     } else weldW[w].set(j, (weldW[w].get(j) ?? 0) + ww);
   }
 }
-const ARM = /Arm$|ForeArm$/;
+const ARM = /Arm$|ForeArm$|Twist$/;
 const SMOOTH_W = Number(arg('suavizar', 6));
 for (let it = 0; it < SMOOTH_W; it++) {
   const next = weldW.map((m, w) => {
@@ -496,7 +532,7 @@ bodyNode.getMesh().setName('cuerpo_base');
 for (const p of bodyNode.getMesh().listPrimitives()) p.getMaterial()?.setDoubleSided(false);
 // Sin las animaciones de Meshy dentro del modelo (el juego usa las suyas).
 for (const a of bodyDoc.getRoot().listAnimations()) a.dispose();
-const outFile = path.join(dir, 'personaje_modular.glb');
+const outFile = path.join(dir, arg('salida', 'personaje_modular.glb'));
 await io.write(outFile, bodyDoc);
 
 // ---------- Prueba en movimiento: caminar y correr de Meshy sobre el mismo esqueleto ----------

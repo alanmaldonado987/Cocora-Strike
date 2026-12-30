@@ -3847,6 +3847,15 @@ localPlayer.setWeaponSkins(loadSavedWeaponSkins());
 const mainMenu = createMainMenu({ ui, audio });
 // novedades.json: se abre sola si hay entradas que el jugador no ha visto; lo visto va también a su cuenta
 const newsModal = createNewsModal({ audio, onSeen: (id) => net.sendNewsSeen(id) });
+// Salas del servidor: cambiar de sala o abrir una nueva; al entrar a una que ya está en partida, ofrece las demás
+const roomsPanel = createRoomsPanel({
+  audio,
+  room: currentRoom,
+  // (despedirse a propósito: si no, el servidor deja el cuerpo esperando medio minuto en la sala que se deja)
+  leave: () => net.socket.disconnect(),
+  isInMatch: () => localPlayer.active && localPlayer.state !== PLAYER_STATE.LOBBY
+});
+roomsPanel.checkOnEntry();
 // Cuenta: código de recuperación y traer una cuenta a este navegador
 const accountPanel = createAccountPanel({ audio, onNewCode: () => net.sendRecoveryNew(), onRecover: (code) => net.sendRecover(code) });
 // Modo Equipos: panel de la sala (bandos y opciones) e interfaz en partida (marcador, aliados, revivir)
@@ -3857,15 +3866,6 @@ const resurgenceLobby = createTeamLobby({ root: document.getElementById('rs-root
 const gunGameLobby = createTeamLobby({ root: document.getElementById('gg-root'), net, audio, getSelfId: () => net.selfId, mode: 'gungame' });
 // Modo Captura la bandera: el panel de escuadras con sus opciones (escenario, capturas para ganar, duración, bots)
 const ctfLobby = createTeamLobby({ root: document.getElementById('ctf-root'), net, audio, getSelfId: () => net.selfId, mode: 'ctf' });
-// Salas del servidor: cambiar de sala o abrir una nueva; al entrar a una que ya está en partida, ofrece las demás
-const roomsPanel = createRoomsPanel({
-  audio,
-  room: currentRoom,
-  // (despedirse a propósito: si no, el servidor deja el cuerpo esperando medio minuto en la sala que se deja)
-  leave: () => net.socket.disconnect(),
-  isInMatch: () => localPlayer.active && localPlayer.state !== PLAYER_STATE.LOBBY
-});
-roomsPanel.checkOnEntry();
 const lobbyChat = createLobbyChat({ root: document.getElementById('lb-chat'), net, getSelfId: () => net.selfId });
 const zombieHud = createZombieHud({ getSelfId: () => net.selfId });
 const zombieWorld = createZombieWorld({ scene });

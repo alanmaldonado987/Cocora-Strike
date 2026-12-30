@@ -13,6 +13,13 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Carrera de armas: el arma que llevas y la siguiente (30 de diciembre de 2026)
+
+- **Qué se ve:** arriba al centro, donde los otros modos tienen el marcador, un recuadro con «Arma 3 de 17», el nombre del arma propia y «Siguiente: …». En el último nivel dice «Machete» y «Una baja con el machete y ganas», en amarillo. Al subir de nivel da un destello.
+- **Cómo:** solo cliente. El servidor ya mandaba `order` y `levels` en `GAME_STARTED` y en cada `gun_game_state` (tras cada baja). `gunGameLadderText` (`client/js/ui/gunGameText.js`) arma el texto y `teamHud.js` lo pinta (`renderGunGameLadder`, al empezar y en `gunGameState`). Estilos en `style.css` (`.tm-gg`) y `mobile.css`.
+- Antes el modo no decía en qué arma ibas a propósito; ahora solo muestra la propia, no la de los demás.
+- Prueba nueva en `gunGame`. Visto en el Pueblo atómico (1024 × 768 y en el móvil a 812 × 375): el recuadro coincide con el arma en la mano; la subida y el último nivel, simulando el aviso del servidor desde la consola, sin hacer las 17 bajas.
+
 ## Modo Zombie: muros que no se saltan, zombis que trepan casas y tumban puertas (30 de diciembre de 2026)
 
 Cuatro ajustes al modo en los cinco mapas. Parte quedó en el commit `687d62db` (otro chat lo subió a mitad de trabajo: en ese commit la prueba de la casa, la de la puerta y la de la cerca fallan); lo que falta son los dos archivos de la sala y estas notas.

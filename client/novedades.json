@@ -1,5 +1,14 @@
 [
   {
+    "id": 29,
+    "fecha": "2026-12-30",
+    "titulo": "Carrera de armas: sabes qué arma sigue",
+    "cambios": [
+      "Arriba ves el arma que llevas, en cuál de todas vas y la que te toca con la próxima baja.",
+      "Con el machete el recuadro se pone amarillo: una baja más y ganas."
+    ]
+  },
+  {
     "id": 25,
     "fecha": "2026-12-30",
     "titulo": "Zombis que trepan casas y tumban puertas",

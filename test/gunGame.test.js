@@ -37,3 +37,21 @@ test('carrera de armas: clasificación por nivel, bajas y menos muertes', () => 
   ];
   assert.deepEqual(gunGameStandings(rows).map((r) => r.id), ['b', 'd', 'c', 'a']);
 });
+
+test('carrera de armas: arriba se ve el arma que llevas y la siguiente; en el machete, que una baja gana', async () => {
+  const { gunGameLadderText } = await import('../client/js/ui/gunGameText.js');
+  const order = ['pistol', 'smg', 'fists'];
+  assert.deepEqual(gunGameLadderText(order, 0), {
+    step: 'Arma 1 de 3',
+    current: 'Pistola Makarov PM',
+    next: 'Siguiente: Subfusil HK MP5',
+    final: false
+  });
+  assert.equal(gunGameLadderText(order, 1).next, 'Siguiente: Machete');
+  const last = gunGameLadderText(order, 2);
+  assert.equal(last.current, 'Machete');
+  assert.equal(last.final, true);
+  assert.match(last.next, /machete y ganas/);
+  assert.equal(gunGameLadderText(order, 9).step, 'Arma 3 de 3', 'pasado el último, el último');
+  assert.equal(gunGameLadderText([], 0), null, 'sin orden (otro modo): nada');
+});

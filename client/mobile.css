@@ -696,6 +696,11 @@ html.is-mobile .tm-side-pips i:nth-of-type(n + 6) { display: none; }
 html.is-mobile .tm-score-mid { gap: 3px; font-size: var(--t-xl); }
 html.is-mobile .tm-score-sep { font-size: var(--t-l); }
 html.is-mobile .tm-clock { border-radius: 0; background: var(--hud-panel); font-size: var(--t-s); }
+/* Carrera de armas: el arma y la siguiente, en el sitio del marcador */
+html.is-mobile .tm-gg { top: var(--edge-t); left: calc(50% - 22 * var(--u)); gap: 0; padding: 3px 10px; border: 0; border-radius: 0; background: var(--hud-panel); box-shadow: none; }
+html.is-mobile .tm-gg small { font-size: 10px; letter-spacing: 0.08em; }
+html.is-mobile .tm-gg strong { font-size: var(--t-l); }
+html.is-mobile .tm-gg em { font-size: var(--t-s); }
 html.is-mobile .tm-banner { top: 24%; max-width: 60vw; padding: 8px 34px; border: 0; border-radius: 0; background: linear-gradient(90deg, transparent, rgba(8, 9, 13, 0.85) 18%, rgba(8, 9, 13, 0.85) 82%, transparent); }
 html.is-mobile .tm-banner strong { font-size: calc(28 * var(--u)); line-height: 1.05; text-transform: uppercase; }
 html.is-mobile .tm-banner em { font-size: var(--t-m); }

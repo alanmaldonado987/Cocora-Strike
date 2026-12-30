@@ -9,6 +9,7 @@ import { escapeHtml } from './elements.js';
 import { keyHint } from '../core/settings.js';
 import { formatCountdown, resurgenceBanner, boundsWarningDistance } from './resurgenceText.js';
 import { ctfFlagBanner, ctfFlagLabel } from './ctfText.js';
+import { gunGameLadderText } from './gunGameText.js';
 
 /** Modo Resurgimiento: aviso a esta distancia (m) del borde del escenario (shared/resurgenceMode.js BOUNDS_WARN_M). */
 const BOUNDS_WARN_M = 5;
@@ -39,6 +40,7 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers,
       <div class="tm-clock hidden"></div>
     </div>
     <div class="tm-banner hidden"></div>
+    <div class="tm-gg hidden"><small></small><strong></strong><em></em></div>
     <div class="tm-bounds hidden">¡Vuelve al pueblo! Te sales del área de combate</div>
     <div class="tm-downed hidden"><strong>ABATIDO</strong><b></b><span>Arrástrate hacia un compañero para que te reviva</span></div>
     <div class="tm-revive-bar hidden"><span class="tm-revive-text"></span><span class="tm-revive-track"><i></i></span></div>
@@ -53,6 +55,12 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers,
   const boundsEl = root.querySelector('.tm-bounds');
   const downedEl = root.querySelector('.tm-downed');
   const downedTime = downedEl.querySelector('b');
+  const ggEl = root.querySelector('.tm-gg');
+  const ggStep = ggEl.querySelector('small');
+  const ggCurrent = ggEl.querySelector('strong');
+  const ggNext = ggEl.querySelector('em');
+  /** Carrera de armas: último nivel propio mostrado (-1: ninguno), para el destello al subir. */
+  let ggShownLevel = -1;
   const pipsEl = { A: root.querySelector('[data-team="A"] .tm-side-pips'), B: root.querySelector('[data-team="B"] .tm-side-pips') };
   const scoreEl = { A: root.querySelector('.tm-score-num[data-team="A"]'), B: root.querySelector('.tm-score-num[data-team="B"]') };
   for (const t of ['A', 'B']) {
@@ -88,6 +96,25 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers,
     bannerTimer = setTimeout(() => banner.classList.add('hidden'), ms);
   }
 
+  /** Carrera de armas: el arma que llevas y la que toca después (info.order y info.levels, del servidor). */
+  function renderGunGameLadder() {
+    const level = info?.levels?.[getSelfId()] ?? 0;
+    const text = isGunGame() ? gunGameLadderText(info.order, level) : null;
+    ggEl.classList.toggle('hidden', !text);
+    if (!text) return;
+    ggStep.textContent = text.step;
+    ggCurrent.textContent = text.current;
+    ggNext.textContent = text.next;
+    ggEl.classList.toggle('tm-gg-final', text.final);
+    if (ggShownLevel >= 0 && level > ggShownLevel) {
+      // Destello al subir: se reinicia la animación quitando la clase y forzando el estilo
+      ggEl.classList.remove('tm-gg-up');
+      void ggEl.offsetWidth;
+      ggEl.classList.add('tm-gg-up');
+    }
+    ggShownLevel = level;
+  }
+
   function myTeam() {
     const me = getPlayers()?.[getSelfId()];
     return isTeamId(me?.team) ? me.team : null;
@@ -106,9 +133,11 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers,
     scoreEl.A.textContent = String(teams.score.A);
     scoreEl.B.textContent = String(teams.score.B);
     respawnLocal.clear();
+    ggShownLevel = -1;
+    renderGunGameLadder();
     if (isGunGame()) {
       for (const [id, ms] of Object.entries(teams.respawnAt || {})) respawnLocal.set(id, performance.now() + ms);
-      // Sin cuántas armas hay ni en cuál va cada uno: solo el nombre del modo (y el reloj)
+      // Solo el nombre del modo: el arma propia y la siguiente van en su recuadro (renderGunGameLadder)
       setTimeout(() => {
         showBanner(
           '<small>Todos contra todos</small><strong>CARRERA DE ARMAS</strong>',
@@ -166,6 +195,8 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers,
     banner.classList.add('hidden');
     reviveBar.classList.add('hidden');
     boundsEl.classList.add('hidden');
+    ggEl.classList.add('hidden');
+    ggShownLevel = -1;
     respawnLocal.clear();
     downedEl.classList.add('hidden');
     document.body.classList.remove('is-downed');
@@ -216,13 +247,14 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers,
     showBanner(`<strong style="color:${TEAMS[data.flag]?.color || '#fff'}">${escapeHtml(text)}</strong>`, 2400, tone === 'good' ? 'tm-banner-win' : tone === 'bad' ? 'tm-banner-lose' : '');
   }
 
-  /** Carrera de armas: reloj y reapariciones pendientes (GUN_GAME_STATE; los niveles no se muestran). */
+  /** Carrera de armas: niveles, reloj y reapariciones pendientes (GUN_GAME_STATE; tras cada baja). */
   function gunGameState(data) {
     if (!isGunGame()) return;
     info = { ...info, ...data };
     roundEndsLocal = data.roundTimeLeftMs > 0 ? performance.now() + data.roundTimeLeftMs : roundEndsLocal;
     respawnLocal.clear();
     for (const [id, ms] of Object.entries(data.respawnAt || {})) respawnLocal.set(id, performance.now() + ms);
+    renderGunGameLadder();
   }
 
   /** Modo Resurgimiento: alguien volvió a la partida (RESURGENCE_RESPAWN). */

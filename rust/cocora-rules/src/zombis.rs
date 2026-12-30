@@ -148,11 +148,6 @@ pub fn zombis_de_la_oleada(total: f64, oleada: f64, oleadas: f64) -> f64 {
     js::round((total * hasta(w)) / suma) - js::round((total * hasta(w - 1.0)) / suma)
 }
 
-/// `zombiesClimbInRound(round)`
-pub fn trepan_en_la_ronda(ronda: f64) -> bool {
-    ronda >= cfg::CLIMB_FROM_ROUND
-}
-
 /// `spawnIntervalForRound(round)`
 pub fn intervalo_de_aparicion(ronda: f64) -> f64 {
     let baja = js::pow(cfg::SPAWN_INTERVAL_DECAY, js::max(1.0, ronda) - 1.0);
@@ -184,19 +179,195 @@ pub fn costo_de_ventaja(ventaja: &str, jugadores: usize) -> Option<f64> {
     }
 }
 
-/// `zombieReachable(x, opened)`: ¿se llega a `x` con las barreras compradas?
-pub fn se_llega(x: f64, abierta: impl Fn(&str) -> bool) -> bool {
-    !cfg::BARRIERS
-        .iter()
-        .any(|&(id, bx, _)| !abierta(id) && ((bx > 0.0 && x >= bx) || (bx < 0.0 && x <= bx)))
+// ---------------------------------------------------------------- Distribución por mapa (`ZOMBIE_LAYOUTS`)
+
+/// `axis` de una barrera: `X` es un muro norte-sur en x = `en`; `Z`, uno este-oeste en z = `en`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Eje {
+    X,
+    Z,
 }
 
-/// `zombieSpawnSpots()`: `[x, z]` de los bordes norte y sur.
-pub fn sitios_de_aparicion() -> Vec<[f64; 2]> {
-    let filas = cfg::SPAWN_Z.iter();
-    filas
-        .flat_map(|&z| cfg::SPAWN_X.iter().map(move |&x| [x, z]))
-        .collect()
+/// Una barrera (`layout.barriers[i]`): corta el área de lado a lado en `en` sobre `eje` y se compra por `costo`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Barrera {
+    pub id: &'static str,
+    pub nombre: &'static str,
+    pub eje: Eje,
+    pub en: f64,
+    pub costo: f64,
+}
+
+/// Un puesto de arma de pared (`layout.wallWeapons[i]`): el arma por `costo` o, si ya se tiene, su munición.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ArmaDePared {
+    pub id: &'static str,
+    pub arma: &'static str,
+    pub sitio: [f64; 2],
+    pub costo: f64,
+    pub costo_municion: f64,
+}
+
+/// Un puesto de ventaja (`layout.perkStations[i]`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Puesto {
+    pub id: &'static str,
+    pub ventaja: &'static str,
+    pub sitio: [f64; 2],
+}
+
+/// La distribución del modo en un mapa (`ZOMBIE_LAYOUTS[mapId]`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Distribucion {
+    pub map_id: &'static str,
+    /// `area`: `[minX, maxX, minZ, maxZ]` donde se juega; `None` es el `playBounds` del escenario.
+    pub area: Option<[f64; 4]>,
+    /// `fence`: una cerca de tablas rodea el área (en los mapas grandes).
+    pub cerca: bool,
+    /// `home`: el punto de la franja del centro desde donde se mira si se llega a un sitio.
+    pub centro: [f64; 2],
+    pub barreras: &'static [Barrera],
+    pub armas: &'static [ArmaDePared],
+    /// `mysteryBox`, `upgradeStation`, `grenadeStation` y `reviveStation`
+    pub caja: [f64; 2],
+    pub ventajas: &'static [Puesto],
+    pub mejora: [f64; 2],
+    pub granadas: [f64; 2],
+    pub revivir: [f64; 2],
+    /// `startSpots`
+    pub salidas: &'static [[f64; 2]],
+}
+
+/// `ZOMBIE_LAYOUTS[mapId]`: la distribución del mapa, o `None` si ese mapa no se juega en este modo.
+pub fn distribucion_de(map_id: &str) -> Option<&'static Distribucion> {
+    cfg::DISTRIBUCIONES.iter().find(|d| d.map_id == map_id)
+}
+
+/// `zombieLayoutFor(mapId)` cuando el mapa no tiene la suya: la del Pueblo atómico.
+pub fn distribucion_del_pueblo() -> &'static Distribucion {
+    &cfg::DISTRIBUCIONES[0]
+}
+
+/// `zombieReachable(x, z, opened, layout)`: ¿se llega a (x, z) desde la franja del centro con las barreras compradas?
+/// Cada barrera cerrada tapa el lado del área que queda del otro lado de su muro.
+pub fn se_llega(d: &Distribucion, x: f64, z: f64, abierta: impl Fn(&str) -> bool) -> bool {
+    !d.barreras.iter().any(|b| {
+        if abierta(b.id) {
+            return false;
+        }
+        let (c, h) = match b.eje {
+            Eje::X => (x, d.centro[0]),
+            Eje::Z => (z, d.centro[1]),
+        };
+        (b.en > h && c >= b.en) || (b.en < h && c <= b.en)
+    })
+}
+
+/// `SPAWN_SPOT_STEP` y `SPAWN_SPOT_INSET`: cada cuánto va un sitio de reserva por el borde del área, y a cuánto del borde.
+const PASO_DE_RESERVA: f64 = 12.0;
+const ADENTRO_DE_RESERVA: f64 = 2.0;
+
+/// `zombieSpawnSpots(area)`: `[x, z]` de reserva por los cuatro bordes del área, en el mismo orden que JS.
+pub fn sitios_de_aparicion(area: [f64; 4]) -> Vec<[f64; 2]> {
+    let [x0, x1, z0, z1] = [
+        area[0] + ADENTRO_DE_RESERVA,
+        area[1] - ADENTRO_DE_RESERVA,
+        area[2] + ADENTRO_DE_RESERVA,
+        area[3] - ADENTRO_DE_RESERVA,
+    ];
+    let mut out = Vec::new();
+    let mut x = x0;
+    while x <= x1 {
+        out.push([x, z0]);
+        out.push([x, z1]);
+        x += PASO_DE_RESERVA;
+    }
+    let mut z = z0 + PASO_DE_RESERVA;
+    while z <= z1 - PASO_DE_RESERVA {
+        out.push([x0, z]);
+        out.push([x1, z]);
+        z += PASO_DE_RESERVA;
+    }
+    out
+}
+
+/// `zombieWallBoxes(map, axis, at, from, to)`: las cajas `[minX, maxX, minY, maxY, minZ, maxZ]` de los tramos de un muro
+/// recto de `desde` a `hasta` sobre `eje` en `en`: tramos de `LAYOUT_SEGMENT` m, cada uno desde un metro bajo el terreno
+/// más bajo de su tramo hasta `LAYOUT_BARRIER_HEIGHT + LAYOUT_BLOCK_HEIGHT` m sobre el suelo más alto (lo que se ve y la
+/// pared invisible de encima, que nadie salta desde un techo). `alturas(x, z)` da (terreno, suelo).
+pub fn cajas_de_muro(
+    alturas: &mut dyn FnMut(f64, f64) -> (f64, f64),
+    eje: Eje,
+    en: f64,
+    desde: f64,
+    hasta: f64,
+) -> Vec<[f64; 6]> {
+    let medio = cfg::LAYOUT_BARRIER_THICKNESS / 2.0;
+    let cuenta = js::max(1.0, js::ceil((hasta - desde) / cfg::LAYOUT_SEGMENT));
+    let paso = (hasta - desde) / cuenta;
+    let n = cuenta as usize;
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let a = desde + paso * i as f64;
+        let b = if i == n - 1 {
+            hasta
+        } else {
+            desde + paso * (i + 1) as f64
+        };
+        let (mut bajo, mut alto) = (f64::INFINITY, f64::NEG_INFINITY);
+        for c in [a, (a + b) / 2.0, b] {
+            let (x, z) = match eje {
+                Eje::X => (en, c),
+                Eje::Z => (c, en),
+            };
+            let (terreno, suelo) = alturas(x, z);
+            bajo = js::min(bajo, terreno);
+            alto = js::max(alto, suelo);
+        }
+        let min_y = bajo - 1.0;
+        let max_y = alto + cfg::LAYOUT_BARRIER_HEIGHT + cfg::LAYOUT_BLOCK_HEIGHT;
+        out.push(match eje {
+            Eje::X => [en - medio, en + medio, min_y, max_y, a, b],
+            Eje::Z => [a, b, min_y, max_y, en - medio, en + medio],
+        });
+    }
+    out
+}
+
+/// Id del muro que rodea el área en los mapas grandes (`zombieWalls`).
+pub const CERCA: &str = "cerca";
+
+/// `zombieWalls(map, layout)`: los muros del modo, en orden: las cajas de cada barrera (de lado a lado del área) y, si
+/// la distribución lleva cerca, las de sus cuatro lados con id `CERCA`.
+pub fn muros(
+    d: &Distribucion,
+    area: [f64; 4],
+    alturas: &mut dyn FnMut(f64, f64) -> (f64, f64),
+) -> Vec<(&'static str, Vec<[f64; 6]>)> {
+    let [min_x, max_x, min_z, max_z] = area;
+    let mut out = Vec::new();
+    for b in d.barreras {
+        let (desde, hasta) = match b.eje {
+            Eje::X => (min_z, max_z),
+            Eje::Z => (min_x, max_x),
+        };
+        out.push((b.id, cajas_de_muro(alturas, b.eje, b.en, desde, hasta)));
+    }
+    if d.cerca {
+        let t = cfg::LAYOUT_BARRIER_THICKNESS / 2.0;
+        let mut cajas = cajas_de_muro(alturas, Eje::X, min_x - t, min_z - 2.0 * t, max_z + 2.0 * t);
+        cajas.extend(cajas_de_muro(
+            alturas,
+            Eje::X,
+            max_x + t,
+            min_z - 2.0 * t,
+            max_z + 2.0 * t,
+        ));
+        cajas.extend(cajas_de_muro(alturas, Eje::Z, min_z - t, min_x, max_x));
+        cajas.extend(cajas_de_muro(alturas, Eje::Z, max_z + t, min_x, max_x));
+        out.push((CERCA, cajas));
+    }
+    out
 }
 
 /// `zombieLimbHit(zone, localX, lost)`: la extremidad del lado del golpe o, si ya no está, la otra.
@@ -255,7 +426,6 @@ mod pruebas {
         // Golpe: 20 en la primera, 6 más por ronda, y 50 desde la 6
         let golpes: Vec<f64> = [1.0, 2.0, 4.0, 6.0, 20.0].map(golpe_de_la_ronda).to_vec();
         assert_eq!(golpes, [20.0, 26.0, 38.0, 50.0, 50.0]);
-        assert!(!trepan_en_la_ronda(2.0) && trepan_en_la_ronda(3.0));
         // Tres oleadas por ronda, que suman lo de la ronda
         let oleadas =
             |t: f64| [1.0, 2.0, 3.0].map(|w| zombis_de_la_oleada(t, w, cfg::WAVES_PER_ROUND));
@@ -326,11 +496,40 @@ mod pruebas {
     #[test]
     fn las_barreras_cierran_las_franjas_de_afuera() {
         let nada = |_: &str| false;
-        assert!(se_llega(0.0, nada));
-        assert!(!se_llega(30.0, nada));
-        assert!(!se_llega(-60.0, nada));
-        assert!(se_llega(30.0, |id| id == "este"));
-        assert!(!se_llega(54.0, |id| id == "este"));
+        // El Pueblo: barreras en x = ±24 y ±48, el centro en (0, 0)
+        let d = distribucion_de("pueblo_atomico").expect("hay Pueblo");
+        assert!(se_llega(d, 0.0, 0.0, nada));
+        assert!(se_llega(d, 0.0, 30.0, nada), "en z no hay barreras");
+        assert!(!se_llega(d, 30.0, 0.0, nada));
+        assert!(!se_llega(d, -60.0, 0.0, nada));
+        assert!(se_llega(d, 30.0, 0.0, |id| id == "este"));
+        assert!(!se_llega(d, 54.0, 0.0, |id| id == "este"));
+        // El barco: barreras en z, el centro en (0, 4)
+        let b = distribucion_de("carguero").expect("hay Carguero");
+        assert!(se_llega(b, 10.0, 0.0, nada));
+        assert!(!se_llega(b, 0.0, -30.0, nada));
+        assert!(se_llega(b, 0.0, -30.0, |id| id == "proa"));
+        assert!(distribucion_de("malecon_sur").is_none());
+        // Los sitios de reserva recorren los cuatro bordes del área, 2 m hacia adentro
+        let sitios = sitios_de_aparicion([-10.0, 10.0, -20.0, 20.0]);
+        assert!(sitios.contains(&[-8.0, -18.0]) && sitios.contains(&[-8.0, 18.0]));
+        assert!(sitios.contains(&[-8.0, -6.0]) && sitios.contains(&[8.0, 6.0]));
+        assert!(sitios
+            .iter()
+            .all(|s| s[0].abs() <= 8.0 && s[1].abs() <= 18.0));
+        // Un muro recto va por tramos que siguen el suelo: un metro bajo el terreno y, sobre el suelo, lo que se ve más la
+        // pared invisible
+        let mut alturas = |x: f64, _z: f64| (x, x + 1.0);
+        let cajas = cajas_de_muro(&mut alturas, Eje::Z, 5.0, 0.0, 15.0);
+        assert_eq!(cajas.len(), 3);
+        assert_eq!(cajas[0][..2], [0.0, 5.0]);
+        assert_eq!(cajas[2][..2], [10.0, 15.0]);
+        assert_eq!(cajas[1][4..], [5.0 - 0.25, 5.0 + 0.25]);
+        assert_eq!(cajas[1][2], 5.0 - 1.0);
+        assert_eq!(
+            cajas[1][3],
+            11.0 + cfg::LAYOUT_BARRIER_HEIGHT + cfg::LAYOUT_BLOCK_HEIGHT
+        );
         assert_eq!(
             costo_de_ventaja("revive", 1),
             Some(cfg::PERK_REVIVE_SOLO_COST)

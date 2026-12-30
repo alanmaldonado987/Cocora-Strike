@@ -13,6 +13,23 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Móvil: la partida se veía en negro (30 de diciembre de 2026)
+
+- **Qué pasaba:** en los teléfonos (y en cualquier equipo con calidad «movil») la partida empezaba con el HUD sobre una pantalla negra. Venía del filtro de cine (sección 72, 26 de diciembre): el reescalado de `client/js/core/upscaler.js` quitaba `uCine`, `uLut` y `cineGrade` del programa con filtro de bordes (`UPSCALE_EDGE`), pero `main()` cerraba ese `#ifdef` tras un `return` y el código de RCAS, que los usa, se seguía compilando. El programa no compilaba y la imagen final no se dibujaba.
+- **Arreglo:** RCAS va en el `#else` de `main()`, y `setLut` no enciende `uCine` con el filtro de bordes (el cine es solo de media y alta; antes solo forzaba un pase de más).
+- Visto con `?movil=1` a 812 × 375 en un servidor aparte (`PORT=3100`, `ACCOUNTS=0`): antes negro con el error del shader en la consola, ahora se ve el helicóptero y el mapa, sin errores. Pruebas: `upscaler`, `movilCalidad` y `cineLook` pasan. Falta un teléfono de verdad.
+- Ningún teléfono había dejado este error en `logs/` (la prueba del navegador sí lo dejó): el teléfono con que se vio no estaba jugando contra el servidor de este equipo.
+
+## Modo Zombie en los cinco mapas (29 de diciembre de 2026)
+
+El modo se juega en el mapa del selector de la sala (el botón manda `mapId`); un id sin distribución (los sectores del Malecón) cae al Pueblo atómico.
+
+- `shared/zombieMode.js`: `ZOMBIE_LAYOUTS`, una distribución por mapa (área, `home`, barreras con `axis`/`at`, armas de pared, caja, puestos, salidas y `fence`), `ZOMBIE_WALL` (medidas de los muros) y `zombieLayoutFor(mapId)`. Las barreras cortan el área por cualquier eje y lo alcanzable se mira por medio-planos desde `home` (`zombieReachable(x, z, opened, layout)`). Los muros van por tramos de 6 m que siguen el suelo (`zombieWallBoxes`, `zombieWalls`); en el Valle y el Malecón una cerca de tablas (id `cerca`, no se compra) rodea el área. `ZOMBIE_CONFIG` ya no tiene `mapId` ni `layout`.
+- Dónde se juega: Pueblo (como antes), Carguero (la cubierta, barreras este-oeste en proa, popa, castillo y torre), Castillo (la plataforma de la batería y la calle, barreras norte y sur), Valle (la calle de Salento, x 20..200 y z −60..84) y Malecón (un barrio de la ciudad, x −190..−30 y z 250..410). `test/zombieLayouts.test.js` genera los cinco mapas y comprueba que cada puesto y salida esté dentro del área, en tierra, en llano y libre (y sugiere el sitio libre más cercano si no), que las barreras corten el área, que los muros toquen el suelo y que las franjas tengan sitio para las manadas.
+- Servidor: `tools/rust/hornearZombis.mjs` hornea `DISTRIBUCIONES` (tipos `Distribucion`, `Barrera`, `Eje`, `ArmaDePared` y `Puesto` en `rust/cocora-rules/src/zombis.rs`, con `se_llega`, `sitios_de_aparicion(area)`, `cajas_de_muro` y `muros`). En `rust/cocora-sala/src/zombis.rs`, `empezar_zombis(opciones)` elige la distribución, `Zombis` guarda `dist` y `area`, cada barrera tiene varias cajas, las compras y las salidas salen de `dist`, y la aparición sortea en el área acotada por las barreras cerradas en los dos ejes, exige tierra firme (`nivel_agua` + 0,3 m) y sitio libre, y en el barco mide el suelo con `suelo()` y no con el terreno (`MapaFisico::multinivel`, nuevo en `cocora-sim`). Al nacer, el zombi solo se corre del punto si ahí también cabe (antes podía caer fuera de la cubierta). Prueba nueva: `se_juega_en_los_cinco_mapas_y_los_zombis_nacen_donde_deben`.
+- Cliente: `zombieWorld.js` dibuja cada muro tramo a tramo sobre sus cajas (la cerca sin precio), para los tableros sobre lo que se pisa (`getGroundHeightAt`) y mide las barreras por su eje; `main.js` precarga el mapa de la distribución y la sala manda el mapa del selector.
+- Sin probar en una partida con gente; probado con las pruebas de JS y de Rust.
+
 ## Posturas del salto al aterrizaje (29 de diciembre de 2026)
 
 Traído de la rama `feat/texturas-casas-ventanas-puertas-paracaidas`.

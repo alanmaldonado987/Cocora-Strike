@@ -11,7 +11,6 @@ import {
   zombieSpeedForRound,
   zombieHitForRound,
   zombiesForWave,
-  zombiesClimbInRound,
   spawnIntervalForRound,
   killPoints,
   romanNumeral,
@@ -50,8 +49,6 @@ test('reglas: cantidad, vida, paso, golpe y puntos por ronda', () => {
   assert.deepEqual([1, 2, 3].map((w) => zombiesForWave(12, w)), [3, 4, 5]);
   assert.deepEqual([1, 2, 3].map((w) => zombiesForWave(71, w)), [19, 24, 28]);
   for (let t = 1; t <= 200; t++) assert.equal([1, 2, 3].reduce((s, w) => s + zombiesForWave(t, w), 0), t, `total ${t}`);
-  // Trepan desde la ronda 3
-  assert.deepEqual([1, 2, 3, 9].map((r) => zombiesClimbInRound(r)), [false, false, true, true]);
   assert.ok(spawnIntervalForRound(20) < spawnIntervalForRound(1));
   assert.ok(spawnIntervalForRound(200) >= ZOMBIE_CONFIG.spawnIntervalMinMs);
   assert.equal(killPoints({}), 60);

@@ -102,8 +102,8 @@ const fragmentShader = /* glsl */ `
   void main() {
   #ifdef UPSCALE_EDGE
     gl_FragColor = vec4(edgeUpscale(), 1.0);
-    return;
-  #endif
+  #else
+    // (en #else y no tras un return: con UPSCALE_EDGE no existen uCine ni uLut, y el programa no compilaba)
     //   b
     // d e f
     //   h
@@ -122,6 +122,7 @@ const fragmentShader = /* glsl */ `
     vec3 col = (lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0);
     if (uCine) col = cineGrade(uLut, col);
     gl_FragColor = vec4(col, 1.0);
+  #endif
   }
 `;
 
@@ -204,7 +205,8 @@ export class SceneUpscaler {
    */
   setLut(lut) {
     this.material.uniforms.uLut.value = lut;
-    this.material.uniforms.uCine.value = Boolean(lut);
+    // El filtro de bordes (calidad «movil») no lleva paleta: el cine es solo de calidad media y alta
+    this.material.uniforms.uCine.value = Boolean(lut) && this.filter !== 'edge';
   }
 
   /**

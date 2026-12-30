@@ -40,6 +40,10 @@ pub trait MapaFisico {
     fn colisionador_ventana(&self, id: &str) -> Option<usize>;
     /// `map.playBounds`: `[minX, maxX, minZ, maxZ]`
     fn limites_juego(&self) -> Option<[f64; 4]>;
+    /// `map.multiLevel`: se camina a varias alturas (los pisos del barco), así que el terreno no es el suelo.
+    fn multinivel(&self) -> bool {
+        false
+    }
     /// `map.riverCurrentSpeed` (solo el Malecón)
     fn velocidad_rio(&self) -> Option<f64> {
         None
@@ -149,6 +153,9 @@ impl MapaFisico for Escenario {
     fn limites_juego(&self) -> Option<[f64; 4]> {
         let a = &self.area;
         Some([a.min_x, a.max_x, a.min_z, a.max_z])
+    }
+    fn multinivel(&self) -> bool {
+        self.id == IdEscenario::Carguero
     }
 }
 
@@ -362,6 +369,9 @@ impl MapaJugable {
 impl MapaFisico for MapaJugable {
     fn map_id(&self) -> &str {
         self.interno_ref().map_id()
+    }
+    fn multinivel(&self) -> bool {
+        self.interno_ref().multinivel()
     }
     fn hay_cruces(&self) -> bool {
         self.interno_ref().hay_cruces()

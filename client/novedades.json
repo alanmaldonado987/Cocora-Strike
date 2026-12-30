@@ -1,5 +1,16 @@
 [
   {
+    "id": 23,
+    "fecha": "2026-12-29",
+    "titulo": "Modo Zombie en los cinco mapas",
+    "cambios": [
+      "El Modo Zombie se juega en el mapa que elijas en la sala: Pueblo atómico, Carguero, Castillo San Felipe, Valle del Cocora y Gran Malecón.",
+      "Cada mapa tiene sus propias barreras, armas de pared, caja de armas y puestos de ventajas; en el Valle se juega en la calle de Salento y en el Malecón en un barrio cercado con tablas.",
+      "Los zombis salen en manadas en sitios al azar de las zonas que ya abriste, siempre en tierra firme y donde caben de pie; en el barco bajan por las cubiertas.",
+      "En el celular la partida ya no se queda en negro al entrar: se ve el mapa otra vez."
+    ]
+  },
+  {
     "id": 22,
     "fecha": "2026-12-29",
     "titulo": "Salto y paracaídas con vida",

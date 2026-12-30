@@ -1,13 +1,14 @@
 // tools/rust/hornearZombis.mjs
-// Hornea a Rust los ajustes del Modo Zombie (shared/zombieMode.js): ZOMBIE_CONFIG, su distribución (ZOMBIE_LAYOUT), las
-// ventajas y los potenciadores. Las reglas que los usan están en rust/cocora-rules/src/zombis.rs.
+// Hornea a Rust los ajustes del Modo Zombie (shared/zombieMode.js): ZOMBIE_CONFIG, los muros (ZOMBIE_WALL), la
+// distribución de cada mapa (ZOMBIE_LAYOUTS), las ventajas y los potenciadores. Las reglas que los usan están en
+// rust/cocora-rules/src/zombis.rs, que también define los tipos de la distribución (Distribucion, Barrera, ...).
 //
 //   node tools/rust/hornearZombis.mjs              escribe rust/cocora-rules/src/zombis_datos.rs
 //   node tools/rust/hornearZombis.mjs --comprobar  no escribe: sale con código 1 si no está al día
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { ZOMBIE_CONFIG, ZOMBIE_PERKS, ZOMBIE_POWERUPS, ZOMBIE_BOSSES, ZOMBIE_BOSS_SUFFIX } from '../../shared/zombieMode.js';
+import { ZOMBIE_CONFIG, ZOMBIE_LAYOUTS, ZOMBIE_WALL, ZOMBIE_PERKS, ZOMBIE_POWERUPS, ZOMBIE_BOSSES, ZOMBIE_BOSS_SUFFIX } from '../../shared/zombieMode.js';
 
 const DESTINO = fileURLToPath(new URL('../../rust/cocora-rules/src/zombis_datos.rs', import.meta.url));
 
@@ -31,15 +32,44 @@ function constantes(obj, prefijo = '') {
   return out;
 }
 const textos = (nombre, arr) => `pub const ${nombre}: [&str; ${arr.length}] = [${arr.map(t).join(', ')}];`;
-const numeros = (nombre, arr) => `pub const ${nombre}: [f64; ${arr.length}] = [${arr.map((n) => f(n, nombre)).join(', ')}];`;
+
+const xz = (p) => `[${f(p.x, 'x')}, ${f(p.z, 'z')}]`;
+
+/** Una distribución (ZOMBIE_LAYOUTS[mapId]) como literal de `Distribucion` (rust/cocora-rules/src/zombis.rs). */
+function distribucion(l) {
+  const area = l.area ? `Some([${f(l.area.minX, 'minX')}, ${f(l.area.maxX, 'maxX')}, ${f(l.area.minZ, 'minZ')}, ${f(l.area.maxZ, 'maxZ')}])` : 'None';
+  const barreras = l.barriers.map((b) => {
+    if (b.axis !== 'x' && b.axis !== 'z') throw new Error(`${l.mapId}: barrera ${b.id} con eje ${b.axis}`);
+    return `Barrera { id: ${t(b.id)}, nombre: ${t(b.name)}, eje: Eje::${b.axis.toUpperCase()}, en: ${f(b.at, 'at')}, costo: ${f(b.cost, 'cost')} }`;
+  });
+  const armas = l.wallWeapons.map((w) => `ArmaDePared { id: ${t(w.id)}, arma: ${t(w.weapon)}, sitio: ${xz(w)}, costo: ${f(w.cost, 'cost')}, costo_municion: ${f(w.ammoCost, 'ammoCost')} }`);
+  const ventajas = l.perkStations.map((s) => `Puesto { id: ${t(s.id)}, ventaja: ${t(s.perk)}, sitio: ${xz(s)} }`);
+  return [
+    `    Distribucion {`,
+    `        map_id: ${t(l.mapId)},`,
+    `        area: ${area},`,
+    `        cerca: ${Boolean(l.fence)},`,
+    `        centro: ${xz(l.home)},`,
+    `        barreras: &[${barreras.join(', ')}],`,
+    `        armas: &[${armas.join(', ')}],`,
+    `        caja: ${xz(l.mysteryBox)},`,
+    `        ventajas: &[${ventajas.join(', ')}],`,
+    `        mejora: ${xz(l.upgradeStation)},`,
+    `        granadas: ${xz(l.grenadeStation)},`,
+    `        revivir: ${xz(l.reviveStation)},`,
+    `        salidas: &[${l.startSpots.map(xz).join(', ')}],`,
+    `    },`
+  ].join('\n');
+}
 
 function generar() {
   const c = ZOMBIE_CONFIG;
-  const l = c.layout;
-  const xz = (p) => `[${f(p.x, 'x')}, ${f(p.z, 'z')}]`;
+  const distribuciones = Object.values(ZOMBIE_LAYOUTS);
   const lineas = [
     '//! Ajustes del Modo Zombie (`ZOMBIE_CONFIG` de `shared/zombieMode.js`). Generado por `tools/rust/hornearZombis.mjs`: no',
     '//! se edita a mano.',
+    '',
+    'use crate::zombis::{ArmaDePared, Barrera, Distribucion, Eje, Puesto};',
     '',
     ...constantes(c),
     textos('CHARACTERS', c.characters),
@@ -61,21 +91,12 @@ function generar() {
     '/// `costs`',
     ...constantes(c.costs, 'COSTS_'),
     '',
-    '/// `layout`',
-    ...constantes(l, 'LAYOUT_'),
-    '/// `layout.barriers`: id, x y costo',
-    `pub const BARRIERS: [(&str, f64, f64); ${l.barriers.length}] = [${l.barriers.map((b) => `(${t(b.id)}, ${f(b.x, 'x')}, ${f(b.cost, 'cost')})`).join(', ')}];`,
-    '/// `layout.wallWeapons`: id, arma, [x, z], costo y costo de su munición',
-    `pub const WALL_WEAPONS: [(&str, &str, [f64; 2], f64, f64); ${l.wallWeapons.length}] = [${l.wallWeapons.map((w) => `(${t(w.id)}, ${t(w.weapon)}, ${xz(w)}, ${f(w.cost, 'cost')}, ${f(w.ammoCost, 'ammoCost')})`).join(', ')}];`,
-    `pub const MYSTERY_BOX: [f64; 2] = ${xz(l.mysteryBox)};`,
-    `pub const UPGRADE_STATION: [f64; 2] = ${xz(l.upgradeStation)};`,
-    `pub const GRENADE_STATION: [f64; 2] = ${xz(l.grenadeStation)};`,
-    `pub const REVIVE_STATION: [f64; 2] = ${xz(l.reviveStation)};`,
-    '/// `layout.perkStations`: id, ventaja y [x, z]',
-    `pub const PERK_STATIONS: [(&str, &str, [f64; 2]); ${l.perkStations.length}] = [${l.perkStations.map((s) => `(${t(s.id)}, ${t(s.perk)}, ${xz(s)})`).join(', ')}];`,
-    `pub const START_SPOTS: [[f64; 2]; ${l.startSpots.length}] = [${l.startSpots.map(xz).join(', ')}];`,
-    numeros('SPAWN_Z', l.spawnZ),
-    numeros('SPAWN_X', l.spawnX),
+    '/// `ZOMBIE_WALL`: los muros (barreras y cerca)',
+    ...constantes(ZOMBIE_WALL, 'LAYOUT_'),
+    '/// `ZOMBIE_LAYOUTS`: la distribución de cada mapa, en el orden de `ZOMBIE_MAP_IDS`',
+    `pub const DISTRIBUCIONES: [Distribucion; ${distribuciones.length}] = [`,
+    ...distribuciones.map(distribucion),
+    '];',
     '',
     '/// `ZOMBIE_PERKS`',
     ...Object.entries(ZOMBIE_PERKS).flatMap(([id, p]) => constantes(p, `PERK_${snake(id)}_`).filter((s) => !s.includes(': &str'))),

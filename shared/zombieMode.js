@@ -1,69 +1,236 @@
 // shared/zombieMode.js
-// Modo Zombie: supervivencia cooperativa por rondas en un escenario pequeño. Aquí va TODO lo que se puede ajustar
+// Modo Zombie: supervivencia cooperativa por rondas en cualquiera de los cinco mapas. Aquí va TODO lo que se puede ajustar
 // (costos, vida, tiempos, cantidades) y las reglas puras que comparten servidor (server/room/zombies.js), cliente y
-// pruebas. Las barreras, las armas de pared, la caja de armas y los puestos de ventajas están en ZOMBIE_LAYOUT, y las
+// pruebas. Las barreras, las armas de pared, la caja de armas y los puestos de ventajas de cada mapa están en ZOMBIE_LAYOUTS, y las
 // ventajas en ZOMBIE_PERKS; la máquina de mejora y los potenciadores (ZOMBIE_POWERUPS), más abajo.
 
 import { dpow } from './detMath.js';
 
-/** Escenarios en que se juega (cerrados, con paredes; shared/map/scenarios/). */
-export const ZOMBIE_MAP_IDS = Object.freeze(['pueblo_atomico', 'carguero']);
+/** Mapas en que se juega: los cinco de la sala. Cada uno tiene su distribución en ZOMBIE_LAYOUTS. */
+export const ZOMBIE_MAP_IDS = Object.freeze(['pueblo_atomico', 'carguero', 'castillo_san_felipe', 'cocora', 'malecon_rio']);
 
 /**
- * Distribución del modo en el Pueblo atómico (calles este-oeste en z = ±24, casas en columnas cada 24 m).
- *  - barriers: muros norte-sur en x = `x`, de lado a lado del pueblo, que lo parten en franjas. Se empieza en la del
- *    centro; comprar una barrera la quita entera. Al ser franjas, lo abierto siempre es un rectángulo y los zombis
- *    llegan en línea recta sin que la malla de navegación tenga que conocer los muros.
+ * Muros del modo: alto y grueso (m) de las barreras y de la cerca. Más alto de lo que se trepa (shared/physics/vault.js).
+ * Cada muro va por tramos de `segment` m, cada uno a la altura del suelo que tiene debajo: así siguen el terreno del
+ * Cocora y del Castillo, y en el barco bajan hasta el casco para cerrar también los pisos de abajo. `buyRange` es la
+ * distancia (m) desde la que se compra una barrera o un arma. Sobre la parte que se ve, cada muro sigue `blockHeight` m
+ * más como pared invisible: desde un techo o un edificio nadie lo salta sin comprarlo (la caja de choque mide
+ * `barrierHeight + blockHeight`; el cliente dibuja solo `barrierHeight`).
+ */
+export const ZOMBIE_WALL = Object.freeze({ barrierHeight: 4, barrierThickness: 0.5, segment: 6, buyRange: 3, blockHeight: 60 });
+
+/**
+ * Distribución del modo en cada mapa (mapId -> distribución).
+ *  - area: el rectángulo donde se juega. Los escenarios usan su propio `map.playBounds` (sin `area`); en los mapas
+ *    grandes (Cocora, Malecón) es un pedazo del mapa y `fence` lo rodea con una cerca de tablas que no se compra.
+ *  - home: el punto de la franja del centro desde donde se mira si se llega a un sitio (zombieReachable).
+ *  - barriers: muros de lado a lado del área, en `at` sobre el eje `axis` ('x': muro norte-sur en x = at; 'z': muro
+ *    este-oeste en z = at), que parten el área en franjas. Se empieza en la de `home`; comprar una barrera la quita
+ *    entera. Como son cortes rectos, lo abierto siempre es un rectángulo y los zombis llegan en línea recta sin que la
+ *    malla de navegación tenga que conocer los muros.
  *  - wallWeapons: puestos donde se compra un arma (`cost`) o, si ya se tiene, su munición (`ammoCost`).
  *  - mysteryBox: la caja de armas (un arma al azar de `boxWeapons` por `costs.mysteryBox`).
  *  - perkStations: puestos donde se compra una ventaja de ZOMBIE_PERKS.
  *  - upgradeStation: la máquina que mejora el arma que se lleva en la mano (`costs.upgrade`).
  *  - grenadeStation: donde se compran las granadas (`costs.grenades`).
  *  - reviveStation: el cartel donde se paga (`costs.revive`) para que los aliados caídos vuelvan en la siguiente oleada.
- *  - startSpots: donde empiezan los jugadores (franja del centro).
- *  - spawnZ / spawnX: los bordes norte y sur. Los zombis nacen en manada en cualquier sitio libre de las franjas
- *    abiertas (el servidor lo sortea); estos puntos solo se usan si no encuentra ninguno.
+ *  - startSpots: donde empiezan los jugadores (franja de `home`).
+ * Los zombis nacen en manada en cualquier sitio libre y en tierra de las franjas abiertas (el servidor lo sortea); si
+ * no encuentra ninguno, en los bordes del área (zombieSpawnSpots). Cada sitio de aquí debe quedar libre y en llano:
+ * test/zombieLayouts.test.js lo comprueba en los cinco mapas.
  */
-export const ZOMBIE_LAYOUT = Object.freeze({
-  barriers: Object.freeze([
-    Object.freeze({ id: 'este', name: 'Barrera del Este', x: 24, cost: 750 }),
-    Object.freeze({ id: 'oeste', name: 'Barrera del Oeste', x: -24, cost: 1000 }),
-    Object.freeze({ id: 'lejano_este', name: 'Barrera del Lejano Este', x: 48, cost: 1250 }),
-    Object.freeze({ id: 'lejano_oeste', name: 'Barrera del Lejano Oeste', x: -48, cost: 1250 })
-  ]),
-  /** Muro de una barrera: alto y grueso (m). Más alto de lo que se trepa (shared/physics/vault.js). */
-  barrierHeight: 4,
-  barrierThickness: 0.5,
-  /** Distancia (m) desde la que se compra una barrera o un arma. */
-  buyRange: 3,
-  wallWeapons: Object.freeze([
-    Object.freeze({ id: 'w_revolver', weapon: 'revolver', x: 8, z: -17.6, cost: 500, ammoCost: 250 }),
-    Object.freeze({ id: 'w_smg', weapon: 'smg', x: -8, z: 17.6, cost: 1000, ammoCost: 500 }),
-    Object.freeze({ id: 'w_shotgun', weapon: 'shotgun', x: 36, z: 17.6, cost: 1200, ammoCost: 600 }),
-    Object.freeze({ id: 'w_carbine', weapon: 'assault_rifle', x: -36, z: -17.6, cost: 1500, ammoCost: 750 }),
-    Object.freeze({ id: 'w_rifle', weapon: 'rifle', x: 64, z: -17.6, cost: 1800, ammoCost: 900 }),
-    Object.freeze({ id: 'w_lmg', weapon: 'lmg_m60', x: -64, z: 17.6, cost: 3000, ammoCost: 1500 })
-  ]),
-  mysteryBox: Object.freeze({ x: 10, z: 30.4 }),
-  perkStations: Object.freeze([
-    Object.freeze({ id: 'p_revive', perk: 'revive', x: -10, z: -30.4 }),
-    Object.freeze({ id: 'p_health', perk: 'health', x: 40, z: -30.4 }),
-    Object.freeze({ id: 'p_damage', perk: 'damage', x: -40, z: 30.4 })
-  ]),
-  upgradeStation: Object.freeze({ x: 64, z: 30.4 }),
-  /** Puesto de granadas, en la franja del centro. */
-  grenadeStation: Object.freeze({ x: -10, z: 30.4 }),
-  /** Cartel para revivir aliados, en la franja del centro. */
-  reviveStation: Object.freeze({ x: 10, z: -30.4 }),
-  startSpots: Object.freeze([
-    Object.freeze({ x: -3, z: -24 }),
-    Object.freeze({ x: 3, z: -24 }),
-    Object.freeze({ x: -3, z: 24 }),
-    Object.freeze({ x: 3, z: 24 })
-  ]),
-  spawnZ: Object.freeze([-73, 73]),
-  spawnX: Object.freeze([-66, -54, -42, -30, -18, -6, 6, 18, 30, 42, 54, 66])
+export const ZOMBIE_LAYOUTS = Object.freeze({
+  // Calles este-oeste en z = ±24, casas en columnas cada 24 m
+  pueblo_atomico: Object.freeze({
+    mapId: 'pueblo_atomico',
+    home: Object.freeze({ x: 0, z: 0 }),
+    fence: false,
+    barriers: Object.freeze([
+      Object.freeze({ id: 'este', name: 'Barrera del Este', axis: 'x', at: 24, cost: 750 }),
+      Object.freeze({ id: 'oeste', name: 'Barrera del Oeste', axis: 'x', at: -24, cost: 1000 }),
+      Object.freeze({ id: 'lejano_este', name: 'Barrera del Lejano Este', axis: 'x', at: 48, cost: 1250 }),
+      Object.freeze({ id: 'lejano_oeste', name: 'Barrera del Lejano Oeste', axis: 'x', at: -48, cost: 1250 })
+    ]),
+    wallWeapons: Object.freeze([
+      Object.freeze({ id: 'w_revolver', weapon: 'revolver', x: 8, z: -17.6, cost: 500, ammoCost: 250 }),
+      Object.freeze({ id: 'w_smg', weapon: 'smg', x: -8, z: 17.6, cost: 1000, ammoCost: 500 }),
+      Object.freeze({ id: 'w_shotgun', weapon: 'shotgun', x: 36, z: 17.6, cost: 1200, ammoCost: 600 }),
+      Object.freeze({ id: 'w_carbine', weapon: 'assault_rifle', x: -36, z: -17.6, cost: 1500, ammoCost: 750 }),
+      Object.freeze({ id: 'w_rifle', weapon: 'rifle', x: 64, z: -17.6, cost: 1800, ammoCost: 900 }),
+      Object.freeze({ id: 'w_lmg', weapon: 'lmg_m60', x: -64, z: 17.6, cost: 3000, ammoCost: 1500 })
+    ]),
+    mysteryBox: Object.freeze({ x: 10, z: 30.4 }),
+    perkStations: Object.freeze([
+      Object.freeze({ id: 'p_revive', perk: 'revive', x: -10, z: -30.4 }),
+      Object.freeze({ id: 'p_health', perk: 'health', x: 40, z: -30.4 }),
+      Object.freeze({ id: 'p_damage', perk: 'damage', x: -40, z: 30.4 })
+    ]),
+    upgradeStation: Object.freeze({ x: 64, z: 30.4 }),
+    grenadeStation: Object.freeze({ x: -10, z: 30.4 }),
+    reviveStation: Object.freeze({ x: 11, z: -30.5 }),
+    startSpots: Object.freeze([
+      Object.freeze({ x: -3, z: -24 }),
+      Object.freeze({ x: 3, z: -24 }),
+      Object.freeze({ x: -3, z: 24 }),
+      Object.freeze({ x: 3, z: 24 })
+    ])
+  }),
+  // La cubierta va a lo largo de z (proa en −70, popa en 70): las barreras cortan de banda a banda y bajan hasta el casco
+  carguero: Object.freeze({
+    mapId: 'carguero',
+    home: Object.freeze({ x: 0, z: 4 }),
+    fence: false,
+    barriers: Object.freeze([
+      Object.freeze({ id: 'proa', name: 'Barrera de Proa', axis: 'z', at: -22, cost: 750 }),
+      Object.freeze({ id: 'popa', name: 'Barrera de Popa', axis: 'z', at: 22, cost: 1000 }),
+      Object.freeze({ id: 'castillo_proa', name: 'Barrera del Castillo de Proa', axis: 'z', at: -42, cost: 1250 }),
+      Object.freeze({ id: 'torre', name: 'Barrera de la Torre', axis: 'z', at: 46, cost: 1250 })
+    ]),
+    wallWeapons: Object.freeze([
+      Object.freeze({ id: 'w_revolver', weapon: 'revolver', x: -12, z: -10, cost: 500, ammoCost: 250 }),
+      Object.freeze({ id: 'w_smg', weapon: 'smg', x: 13, z: -12, cost: 1000, ammoCost: 500 }),
+      Object.freeze({ id: 'w_shotgun', weapon: 'shotgun', x: -14, z: 30, cost: 1200, ammoCost: 600 }),
+      Object.freeze({ id: 'w_carbine', weapon: 'assault_rifle', x: 14, z: 30, cost: 1500, ammoCost: 750 }),
+      Object.freeze({ id: 'w_rifle', weapon: 'rifle', x: -14, z: -30, cost: 1800, ammoCost: 900 }),
+      Object.freeze({ id: 'w_lmg', weapon: 'lmg_m60', x: 14, z: -30, cost: 3000, ammoCost: 1500 })
+    ]),
+    mysteryBox: Object.freeze({ x: -12, z: 6 }),
+    perkStations: Object.freeze([
+      Object.freeze({ id: 'p_revive', perk: 'revive', x: -6, z: -56 }),
+      Object.freeze({ id: 'p_health', perk: 'health', x: 6, z: -56 }),
+      Object.freeze({ id: 'p_damage', perk: 'damage', x: 0, z: 55 })
+    ]),
+    upgradeStation: Object.freeze({ x: -8, z: -48 }),
+    grenadeStation: Object.freeze({ x: 12, z: 6 }),
+    reviveStation: Object.freeze({ x: 4, z: -20 }),
+    startSpots: Object.freeze([
+      Object.freeze({ x: -8, z: 6 }),
+      Object.freeze({ x: 8, z: 6 }),
+      Object.freeze({ x: -3, z: 6 }),
+      Object.freeze({ x: 3, z: 6 })
+    ])
+  }),
+  // La fortaleza va a lo largo de z: se empieza en la plataforma del medio y las barreras cortan de lado a lado
+  castillo_san_felipe: Object.freeze({
+    mapId: 'castillo_san_felipe',
+    home: Object.freeze({ x: -18, z: -24 }),
+    fence: false,
+    barriers: Object.freeze([
+      Object.freeze({ id: 'norte', name: 'Barrera del Norte', axis: 'z', at: -60, cost: 750 }),
+      Object.freeze({ id: 'sur', name: 'Barrera del Sur', axis: 'z', at: 60, cost: 1000 }),
+      Object.freeze({ id: 'lejano_norte', name: 'Barrera del Lejano Norte', axis: 'z', at: -120, cost: 1250 }),
+      Object.freeze({ id: 'lejano_sur', name: 'Barrera del Lejano Sur', axis: 'z', at: 120, cost: 1250 })
+    ]),
+    wallWeapons: Object.freeze([
+      Object.freeze({ id: 'w_revolver', weapon: 'revolver', x: -27, z: -36, cost: 500, ammoCost: 250 }),
+      Object.freeze({ id: 'w_smg', weapon: 'smg', x: -9, z: -12, cost: 1000, ammoCost: 500 }),
+      Object.freeze({ id: 'w_shotgun', weapon: 'shotgun', x: 0, z: -78, cost: 1200, ammoCost: 600 }),
+      Object.freeze({ id: 'w_carbine', weapon: 'assault_rifle', x: 6, z: -108, cost: 1500, ammoCost: 750 }),
+      Object.freeze({ id: 'w_rifle', weapon: 'rifle', x: 60, z: 42, cost: 1800, ammoCost: 900 }),
+      Object.freeze({ id: 'w_lmg', weapon: 'lmg_m60', x: 0, z: 66, cost: 3000, ammoCost: 1500 })
+    ]),
+    mysteryBox: Object.freeze({ x: -12, z: -54 }),
+    perkStations: Object.freeze([
+      Object.freeze({ id: 'p_revive', perk: 'revive', x: -27, z: -18 }),
+      Object.freeze({ id: 'p_health', perk: 'health', x: -39, z: 72 }),
+      Object.freeze({ id: 'p_damage', perk: 'damage', x: 6, z: 126 })
+    ]),
+    upgradeStation: Object.freeze({ x: 18, z: -126 }),
+    grenadeStation: Object.freeze({ x: 0, z: -54 }),
+    reviveStation: Object.freeze({ x: -21, z: -42 }),
+    startSpots: Object.freeze([
+      Object.freeze({ x: -24, z: -27 }),
+      Object.freeze({ x: -12, z: -27 }),
+      Object.freeze({ x: -24, z: -21 }),
+      Object.freeze({ x: -12, z: -21 })
+    ])
+  }),
+  // Salento: la calle del pueblo (z = 12, casas a los dos lados entre x = 100 y 180) y la plaza del árbol al oeste
+  cocora: Object.freeze({
+    mapId: 'cocora',
+    area: Object.freeze({ minX: 20, maxX: 200, minZ: -60, maxZ: 84 }),
+    home: Object.freeze({ x: 124, z: 12 }),
+    fence: true,
+    barriers: Object.freeze([
+      Object.freeze({ id: 'oeste', name: 'Barrera del Oeste', axis: 'x', at: 96, cost: 750 }),
+      Object.freeze({ id: 'este', name: 'Barrera del Este', axis: 'x', at: 152, cost: 1000 }),
+      Object.freeze({ id: 'plaza', name: 'Barrera de la Plaza', axis: 'x', at: 48, cost: 1250 })
+    ]),
+    wallWeapons: Object.freeze([
+      Object.freeze({ id: 'w_revolver', weapon: 'revolver', x: 106.5, z: 10, cost: 500, ammoCost: 250 }),
+      Object.freeze({ id: 'w_smg', weapon: 'smg', x: 136, z: 15, cost: 1000, ammoCost: 500 }),
+      Object.freeze({ id: 'w_shotgun', weapon: 'shotgun', x: 160, z: 9, cost: 1200, ammoCost: 600 }),
+      Object.freeze({ id: 'w_carbine', weapon: 'assault_rifle', x: 172, z: 15, cost: 1500, ammoCost: 750 }),
+      Object.freeze({ id: 'w_rifle', weapon: 'rifle', x: 88, z: 9, cost: 1800, ammoCost: 900 }),
+      Object.freeze({ id: 'w_lmg', weapon: 'lmg_m60', x: 77, z: 15, cost: 3000, ammoCost: 1500 })
+    ]),
+    mysteryBox: Object.freeze({ x: 144, z: 15 }),
+    perkStations: Object.freeze([
+      Object.freeze({ id: 'p_revive', perk: 'revive', x: 100, z: 15 }),
+      Object.freeze({ id: 'p_health', perk: 'health', x: 184, z: 12 }),
+      Object.freeze({ id: 'p_damage', perk: 'damage', x: 70, z: -30 })
+    ]),
+    upgradeStation: Object.freeze({ x: 30, z: 40 }),
+    grenadeStation: Object.freeze({ x: 110, z: 15 }),
+    reviveStation: Object.freeze({ x: 130, z: 9 }),
+    startSpots: Object.freeze([
+      Object.freeze({ x: 118, z: 11 }),
+      Object.freeze({ x: 124, z: 11 }),
+      Object.freeze({ x: 118, z: 13 }),
+      Object.freeze({ x: 124, z: 13 })
+    ])
+  }),
+  // Manzanas de la ciudad, del lado de tierra del río: calles en diagonal (el mapa va girado 45°) entre edificios
+  malecon_rio: Object.freeze({
+    mapId: 'malecon_rio',
+    area: Object.freeze({ minX: -190, maxX: -30, minZ: 250, maxZ: 410 }),
+    home: Object.freeze({ x: -110, z: 330 }),
+    fence: true,
+    barriers: Object.freeze([
+      Object.freeze({ id: 'oeste', name: 'Barrera del Oeste', axis: 'x', at: -140, cost: 750 }),
+      Object.freeze({ id: 'este', name: 'Barrera del Este', axis: 'x', at: -80, cost: 1000 }),
+      Object.freeze({ id: 'norte', name: 'Barrera del Norte', axis: 'z', at: 290, cost: 1250 }),
+      Object.freeze({ id: 'sur', name: 'Barrera del Sur', axis: 'z', at: 370, cost: 1250 })
+    ]),
+    wallWeapons: Object.freeze([
+      Object.freeze({ id: 'w_revolver', weapon: 'revolver', x: -130, z: 310, cost: 500, ammoCost: 250 }),
+      Object.freeze({ id: 'w_smg', weapon: 'smg', x: -90, z: 350, cost: 1000, ammoCost: 500 }),
+      Object.freeze({ id: 'w_shotgun', weapon: 'shotgun', x: -59.5, z: 331, cost: 1200, ammoCost: 600 }),
+      Object.freeze({ id: 'w_carbine', weapon: 'assault_rifle', x: -160, z: 330, cost: 1500, ammoCost: 750 }),
+      Object.freeze({ id: 'w_rifle', weapon: 'rifle', x: -110, z: 270, cost: 1800, ammoCost: 900 }),
+      Object.freeze({ id: 'w_lmg', weapon: 'lmg_m60', x: -110, z: 390, cost: 3000, ammoCost: 1500 })
+    ]),
+    mysteryBox: Object.freeze({ x: -100, z: 321 }),
+    perkStations: Object.freeze([
+      Object.freeze({ id: 'p_revive', perk: 'revive', x: -125.5, z: 337.5 }),
+      Object.freeze({ id: 'p_health', perk: 'health', x: -50, z: 360 }),
+      Object.freeze({ id: 'p_damage', perk: 'damage', x: -170, z: 300 })
+    ]),
+    upgradeStation: Object.freeze({ x: -60, z: 270 }),
+    grenadeStation: Object.freeze({ x: -120, z: 320 }),
+    reviveStation: Object.freeze({ x: -100, z: 340 }),
+    startSpots: Object.freeze([
+      Object.freeze({ x: -113, z: 327 }),
+      Object.freeze({ x: -107, z: 327 }),
+      Object.freeze({ x: -113, z: 333 }),
+      Object.freeze({ x: -107, z: 333 })
+    ])
+  })
 });
+
+/** La distribución del Pueblo atómico: la de siempre, y la que se usa cuando el mapa elegido no tiene la suya. */
+export const ZOMBIE_LAYOUT = ZOMBIE_LAYOUTS.pueblo_atomico;
+
+/**
+ * La distribución del mapa, o la del Pueblo atómico si ese mapa no se juega en este modo (el servidor hace lo mismo y
+ * entonces juega en el Pueblo).
+ * @param {unknown} mapId
+ * @returns {typeof ZOMBIE_LAYOUT}
+ */
+export function zombieLayoutFor(mapId) {
+  const layouts = /** @type {Record<string, typeof ZOMBIE_LAYOUT>} */ (/** @type {unknown} */ (ZOMBIE_LAYOUTS));
+  return (typeof mapId === 'string' && layouts[mapId]) || ZOMBIE_LAYOUT;
+}
 
 /**
  * Ventajas: se compran una vez y se pierden al caer.
@@ -160,7 +327,6 @@ export function zombiePerkCost(perk, players = 1) {
 }
 
 export const ZOMBIE_CONFIG = Object.freeze({
-  mapId: 'pueblo_atomico',
   /** Hora de la partida: de noche, con la niebla y la luz tenue del modo. */
   timeOfDay: 'night',
 
@@ -209,11 +375,12 @@ export const ZOMBIE_CONFIG = Object.freeze({
   hitCooldownMs: 650,
   /** Respiro de quien recibe un golpe (ms): rodeado por la manada, no le pegan todos a la vez (al jefe no lo frena). */
   hitGraceMs: 400,
-  /** Trepan desde climbFromRound: si su presa está a más de climbMinHeight m por encima y a menos de climbReach m,
-   *  suben por lo que tengan delante (un árbol, una pared) a climbSpeed m/s. */
-  climbFromRound: 3,
+  /** Trepan: si su presa está a más de climbMinHeight m por encima, suben por lo que tengan delante (un árbol, una
+   *  jardinera, el muro de una casa) a climbSpeed m/s. Pegados a ella, a menos de climbReach m; hasta climbFar m, cuando lo
+   *  que les cierra el paso remata a la altura de la presa o más abajo (el techo donde está subida). */
   climbMinHeight: 1.3,
   climbReach: 3,
+  climbFar: 12,
   climbSpeed: 4.2,
   /** Personajes con que se dibujan los zombis (shared/loadout.js). */
   characters: Object.freeze(['zombi1', 'zombi2', 'zombi3', 'zombi4', 'zombi5', 'zombi6', 'zombi7']),
@@ -241,9 +408,6 @@ export const ZOMBIE_CONFIG = Object.freeze({
     killMelee: 130,
     repairBoard: 10
   }),
-
-  /** Barreras, armas de pared y sitios de aparición (del mapa de `mapId`). */
-  layout: ZOMBIE_LAYOUT,
 
   /** Armas que pueden salir de la caja (nunca una que ya se tiene). */
   boxWeapons: Object.freeze(['revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper', 'lmg_m60', 'rocket_launcher']),
@@ -441,13 +605,6 @@ export function zombieHitForRound(round, cfg = ZOMBIE_CONFIG) {
 }
 
 /**
- * ¿Trepan los zombis de esta ronda?
- * @param {number} round
- * @param {typeof ZOMBIE_CONFIG} [cfg]
- */
-export const zombiesClimbInRound = (round, cfg = ZOMBIE_CONFIG) => round >= cfg.climbFromRound;
-
-/**
  * Tiempo entre zombis en la ronda (ms).
  * @param {number} round
  * @param {typeof ZOMBIE_CONFIG} [cfg]
@@ -482,42 +639,130 @@ export function romanNumeral(n) {
 }
 
 /**
- * ¿Se llega a la coordenada x desde la franja del centro? Sí, si están abiertas todas las barreras que hay en medio.
+ * El rectángulo donde se juega: el `area` de la distribución o, en un escenario, su `playBounds`.
+ * @param {any} map
+ * @param {typeof ZOMBIE_LAYOUT} [layout]
+ * @returns {{ minX: number, maxX: number, minZ: number, maxZ: number } | null}
+ */
+export function zombieArea(map, layout = zombieLayoutFor(map?.mapId)) {
+  const a = /** @type {any} */ (layout).area ?? map?.playBounds;
+  return a ? { minX: a.minX, maxX: a.maxX, minZ: a.minZ, maxZ: a.maxZ } : null;
+}
+
+/**
+ * ¿Se llega a (x, z) desde la franja de `home`? Sí, si están abiertas todas las barreras que hay en medio: cada barrera
+ * cerrada tapa el lado del área que queda del otro lado de su muro.
  * @param {number} x
+ * @param {number} z
  * @param {{ has(id: string): boolean }} opened ids de las barreras compradas
  * @param {typeof ZOMBIE_LAYOUT} [layout]
  */
-export function zombieReachable(x, opened, layout = ZOMBIE_LAYOUT) {
+export function zombieReachable(x, z, opened, layout = ZOMBIE_LAYOUT) {
   for (const b of layout.barriers) {
     if (opened.has(b.id)) continue;
-    if ((b.x > 0 && x >= b.x) || (b.x < 0 && x <= b.x)) return false;
+    const c = b.axis === 'x' ? x : z;
+    const h = b.axis === 'x' ? layout.home.x : layout.home.z;
+    if ((b.at > h && c >= b.at) || (b.at < h && c <= b.at)) return false;
   }
   return true;
 }
 
-/** Sitios donde puede nacer un zombi (bordes norte y sur): { x, z }[]. */
-export function zombieSpawnSpots(layout = ZOMBIE_LAYOUT) {
+/** Cada cuántos metros va un sitio de aparición de reserva por el borde del área, y a cuánto del borde. */
+const SPAWN_SPOT_STEP = 12;
+const SPAWN_SPOT_INSET = 2;
+
+/**
+ * Sitios de reserva donde puede nacer un zombi, por los cuatro bordes del área: { x, z }[]. Solo se usan si el sorteo
+ * no encuentra un sitio libre en las franjas abiertas.
+ * @param {{ minX: number, maxX: number, minZ: number, maxZ: number }} area
+ */
+export function zombieSpawnSpots(area) {
   const out = [];
-  for (const z of layout.spawnZ) for (const x of layout.spawnX) out.push({ x, z });
+  const [x0, x1, z0, z1] = [area.minX + SPAWN_SPOT_INSET, area.maxX - SPAWN_SPOT_INSET, area.minZ + SPAWN_SPOT_INSET, area.maxZ - SPAWN_SPOT_INSET];
+  for (let x = x0; x <= x1; x += SPAWN_SPOT_STEP) out.push({ x, z: z0 }, { x, z: z1 });
+  for (let z = z0 + SPAWN_SPOT_STEP; z <= z1 - SPAWN_SPOT_STEP; z += SPAWN_SPOT_STEP) out.push({ x: x0, z }, { x: x1, z });
   return out;
 }
 
 /**
- * Pone en el mapa el muro de cada barrera (una caja de lado a lado del área jugable). Lo llaman el servidor y el
- * cliente con el mismo mapa: el choque es idéntico en los dos. Abrir una barrera es `collider.enabled = false`.
- * @param {any} map mapa del escenario (playBounds, colliders, getTerrainHeightAt)
- * @param {typeof ZOMBIE_LAYOUT} [layout]
- * @returns {Map<string, any>} id de la barrera -> su caja de colisión
+ * Los tramos de un muro recto (una barrera o un lado de la cerca) de `from` a `to` sobre el eje `axis` en `at`: cajas
+ * `[minX, maxX, minY, maxY, minZ, maxZ]` de `ZOMBIE_WALL.segment` m, cada una desde un metro bajo el terreno más bajo de
+ * su tramo hasta `barrierHeight + blockHeight` m sobre el suelo más alto (lo que se ve y la pared invisible de encima).
+ * Servidor y cliente hacen la misma cuenta.
+ * @param {any} map mapa con getTerrainHeightAt y, si tiene pisos, getGroundHeightAt
+ * @param {'x' | 'z'} axis
+ * @param {number} at
+ * @param {number} from
+ * @param {number} to
+ * @returns {number[][]}
  */
-export function addZombieBarriers(map, layout = ZOMBIE_LAYOUT) {
+export function zombieWallBoxes(map, axis, at, from, to) {
+  const ground = typeof map.getGroundHeightAt === 'function' ? (/** @type {number} */ x, /** @type {number} */ z) => map.getGroundHeightAt(x, z) : (/** @type {number} */ x, /** @type {number} */ z) => map.getTerrainHeightAt(x, z);
+  const half = ZOMBIE_WALL.barrierThickness / 2;
+  const count = Math.max(1, Math.ceil((to - from) / ZOMBIE_WALL.segment));
+  const step = (to - from) / count;
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const a = from + step * i;
+    const b = i === count - 1 ? to : from + step * (i + 1);
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const c of [a, (a + b) / 2, b]) {
+      const [x, z] = axis === 'x' ? [at, c] : [c, at];
+      lo = Math.min(lo, map.getTerrainHeightAt(x, z));
+      hi = Math.max(hi, ground(x, z));
+    }
+    const minY = lo - 1;
+    const maxY = hi + ZOMBIE_WALL.barrierHeight + ZOMBIE_WALL.blockHeight;
+    out.push(axis === 'x' ? [at - half, at + half, minY, maxY, a, b] : [a, b, minY, maxY, at - half, at + half]);
+  }
+  return out;
+}
+
+/**
+ * Los muros del modo en el mapa: las cajas de cada barrera (de lado a lado del área) y, si la distribución lleva cerca,
+ * las de sus cuatro lados (id 'cerca').
+ * @param {any} map
+ * @param {typeof ZOMBIE_LAYOUT} layout
+ * @returns {{ id: string, boxes: number[][] }[]}
+ */
+export function zombieWalls(map, layout = zombieLayoutFor(map?.mapId)) {
+  const area = zombieArea(map, layout);
+  if (!area) return [];
+  const out = [];
+  for (const b of layout.barriers) {
+    const [from, to] = b.axis === 'x' ? [area.minZ, area.maxZ] : [area.minX, area.maxX];
+    out.push({ id: b.id, boxes: zombieWallBoxes(map, b.axis, b.at, from, to) });
+  }
+  if (layout.fence) {
+    const t = ZOMBIE_WALL.barrierThickness / 2;
+    out.push({
+      id: 'cerca',
+      boxes: [
+        ...zombieWallBoxes(map, 'x', area.minX - t, area.minZ - 2 * t, area.maxZ + 2 * t),
+        ...zombieWallBoxes(map, 'x', area.maxX + t, area.minZ - 2 * t, area.maxZ + 2 * t),
+        ...zombieWallBoxes(map, 'z', area.minZ - t, area.minX, area.maxX),
+        ...zombieWallBoxes(map, 'z', area.maxZ + t, area.minX, area.maxX)
+      ]
+    });
+  }
+  return out;
+}
+
+/**
+ * Pone en el mapa los muros del modo (barreras y cerca). Lo llaman el servidor y el cliente con el mismo mapa: el
+ * choque es idéntico en los dos. Abrir una barrera es `collider.enabled = false` en cada una de sus cajas.
+ * @param {any} map mapa (colliders, getTerrainHeightAt)
+ * @param {typeof ZOMBIE_LAYOUT} [layout]
+ * @returns {Map<string, any[]>} id de la barrera (o 'cerca') -> sus cajas de colisión
+ */
+export function addZombieBarriers(map, layout = zombieLayoutFor(map?.mapId)) {
   const out = new Map();
-  const b = map.playBounds;
-  if (!b || !map.colliders?.addBox) return out;
-  const half = layout.barrierThickness / 2;
-  for (const def of layout.barriers) {
-    const y = map.getTerrainHeightAt(def.x, 0);
-    const col = map.colliders.addBox(def.x - half, def.x + half, y - 1, y + layout.barrierHeight, b.minZ, b.maxZ, false, 'wall', { zombieBarrier: def.id });
-    out.set(def.id, col);
+  if (!map.colliders?.addBox) return out;
+  for (const wall of zombieWalls(map, layout)) {
+    const meta = wall.id === 'cerca' ? { zombieFence: true } : { zombieBarrier: wall.id };
+    const cols = wall.boxes.map(([x0, x1, y0, y1, z0, z1]) => map.colliders.addBox(x0, x1, y0, y1, z0, z1, false, 'wall', meta));
+    out.set(wall.id, cols);
   }
   return out;
 }

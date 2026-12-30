@@ -109,7 +109,7 @@ import { createTeamHud } from './ui/teamHud.js';
 import { createZombieHud } from './ui/zombieHud.js';
 import { createZombieWorld, wallWeaponLabel } from './world/zombieWorld.js';
 import { createCtfFlags } from './world/ctfFlags.js';
-import { ZOMBIE_CONFIG, ZOMBIE_LAYOUT, ZOMBIE_PERKS, ZOMBIE_POWERUPS, ZOMBIE_LIMBS, ZOMBIE_BOSSES, ZOMBIE_BOSS_SUFFIX, zombiePerkCost, isZombieId } from '/shared/zombieMode.js';
+import { ZOMBIE_CONFIG, zombieLayoutFor, ZOMBIE_PERKS, ZOMBIE_POWERUPS, ZOMBIE_LIMBS, ZOMBIE_BOSSES, ZOMBIE_BOSS_SUFFIX, zombiePerkCost, isZombieId } from '/shared/zombieMode.js';
 import { applyZombiePose, zombieHandsPosition, ZOMBIE_SWIPE_MS } from './player/zombiePose.js';
 import { createZombieThrows } from './world/zombieThrows.js';
 import { createSettingsMenu } from './ui/settingsMenu.js';
@@ -2547,7 +2547,7 @@ const net = new NetworkManager(scene, {
 
   onZombieBarrier(data) {
     zombieWorld.openBarrier(data.id);
-    const def = ZOMBIE_LAYOUT.barriers.find((b) => b.id === data.id);
+    const def = zombieLayoutFor(currentMap?.mapId).barriers.find((b) => b.id === data.id);
     hud.showToast(`${data.by === net.selfId ? 'Abriste' : `${data.name} abrió`} la ${def?.name || 'barrera'}`);
     audio.playSelect?.();
   },
@@ -4879,8 +4879,8 @@ net.startGame = (options = {}) => {
     return;
   }
   // Resurgimiento se juega en su escenario, no en el mapa del selector
-  // (y el Modo Zombie, siempre en el suyo, con su propia pantalla de carga)
-  const scenarioId = options?.zombies ? ZOMBIE_CONFIG.mapId : options?.resurgence ? lobbyNextMap.scenarioId : options?.gunGame ? lobbyNextMap.gunGameScenarioId : options?.ctf ? lobbyNextMap.ctfScenarioId : null;
+  // (y el Modo Zombie, en el del selector si tiene distribución, con su propia pantalla de carga)
+  const scenarioId = options?.zombies ? zombieLayoutFor(options?.mapId ?? lobbyNextMap.mapId).mapId : options?.resurgence ? lobbyNextMap.scenarioId : options?.gunGame ? lobbyNextMap.gunGameScenarioId : options?.ctf ? lobbyNextMap.ctfScenarioId : null;
   const mapId = sanitizeMapId(scenarioId ?? options?.mapId ?? lobbyNextMap.mapId);
   const seed = lobbyNextMap.seed;
   // Otro mapa que el anunciado (el selector cambió y la sala aún no contestó): lo arma el inicio de la partida

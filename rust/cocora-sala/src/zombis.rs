@@ -16,25 +16,30 @@ use crate::equipos::{Partida, Tipo};
 use crate::explosivos::LANZABLE;
 use crate::jugador::{accesorios_json, armas_json, mapa_json, Jugador};
 use crate::paquetes::Paquetes;
+use crate::puertas::puerta_de;
 use crate::resurgimiento::cuantizar;
 use crate::sala::{NoEntra, Sala, TICK_DT};
 use crate::tormenta::{Tormenta, SIN_TORMENTA};
+use crate::vestibulo::limpiar_mapa;
 use cocora_map::escenarios::base::Salida;
+use cocora_map::espacial::{Forma, Meta};
 use cocora_math::{js, Mulberry32};
 use cocora_rules::arma::{arma, Arma};
-use cocora_rules::datos::EQUIPOS_DE_FABRICA;
+use cocora_rules::datos::{fall_damage_config, EQUIPOS_DE_FABRICA};
 use cocora_rules::equipos::ConfigEquipos;
 use cocora_rules::grupos::{arma_del_grupo, Inventario, Mapa};
 use cocora_rules::rayos::V3;
 use cocora_rules::zombis::{
-    brazos_perdidos, costo_de_ventaja, escala_por_jugadores, extremidad_golpeada,
-    golpe_de_la_ronda, intervalo_de_aparicion, jefe_de_la_ronda, piernas_perdidas, puntos_por_baja,
-    rapidez_de_la_ronda, se_llega, sitios_de_aparicion, talla_de_la_manada, trepan_en_la_ronda,
-    vida_de_la_ronda, zombis_de_la_oleada, zombis_de_la_ronda, Escala,
+    brazos_perdidos, costo_de_ventaja, distribucion_de, distribucion_del_pueblo,
+    escala_por_jugadores, extremidad_golpeada, golpe_de_la_ronda, intervalo_de_aparicion,
+    jefe_de_la_ronda, muros, piernas_perdidas, puntos_por_baja, rapidez_de_la_ronda, se_llega,
+    sitios_de_aparicion, talla_de_la_manada, vida_de_la_ronda,
+    zombis_de_la_oleada, zombis_de_la_ronda, ArmaDePared, Distribucion, Eje, Escala, Puesto,
 };
 use cocora_rules::zombis_datos as cfg;
-use cocora_sim::config_datos::move_mode;
-use cocora_sim::mapa::MapaFisico;
+use cocora_sim::colision::{medio_ancho, nivel_agua, sondear, Estorbo};
+use cocora_sim::config_datos::{move_mode, PLAYER_RADIUS};
+use cocora_sim::mapa::{MapaFisico, MapaJugable};
 use indexmap::IndexMap;
 use serde_json::{json, Map, Value};
 use std::f64::consts::PI;
@@ -47,14 +52,22 @@ const ALTO_DEL_GOLPE: f64 = 1.7;
 const ALTO_DEL_GOLPE_ARRIBA: f64 = 2.3;
 /// Alcance de lado (m) que gana al pegarle a quien tiene más de un metro por encima (brazos estirados).
 const ALCANCE_HACIA_ARRIBA: f64 = 0.5;
-/// Hasta esta altura sobre sus pies (m) sube cualquier zombi, en cualquier ronda, a lo que tenga delante; más arriba (un
-/// árbol, un techo) solo trepan desde `climbFromRound`.
-const SUBE_A_LO_BAJO: f64 = 2.3;
+/// Alcance (m) al que un zombi golpea la puerta, o estalla el vidrio, que tiene delante.
+const ALCANCE_A_LA_PUERTA: f64 = 1.6;
 /// Radio libre que pide un zombi para nacer, y cuántos sitios se sortean antes de usar los de los bordes.
 const RADIO_AL_NACER: f64 = 0.7;
 const INTENTOS_DE_SITIO: usize = 30;
 /// El jefe avisa su vida como mucho cada tanto (ms).
 const AVISO_DEL_JEFE_MS: f64 = 200.0;
+
+/// Lo que pega un zombi según los brazos que le quedan (`zombieLimbDamageScale`).
+fn factor_de_brazos(brazos: u32) -> f64 {
+    match brazos {
+        0 => 1.0,
+        1 => cfg::LIMBS_ONE_ARM_DAMAGE,
+        _ => cfg::LIMBS_NO_ARMS_DAMAGE,
+    }
+}
 
 /// `MELEE_SOURCES`: el machete es el arma `fists`.
 fn es_cuerpo_a_cuerpo(causa: &str) -> bool {
@@ -87,8 +100,7 @@ pub struct Zombi {
     /// El jefe: cuándo vuelve a arrojar algo y hasta cuándo se queda quieto arrojándolo (`zombis_lanzar.rs`).
     pub(crate) lanza_en: f64,
     pub(crate) lanza_hasta: f64,
-    /// Trepan los zombis de su ronda (`climbFromRound`), y si va trepando ahora.
-    trepa: bool,
+    /// Si va trepando ahora (un árbol, una jardinera, el muro de una casa).
     trepando: bool,
 }
 
@@ -158,8 +170,11 @@ pub struct Zombis {
     serie: u32,
     azar: Mulberry32,
     escala: Escala,
-    /// `barriers`: el colisionador del muro de cada barrera, y `opened`, las compradas.
-    pub(crate) barreras: Vec<(&'static str, usize)>,
+    /// La distribución del mapa (`ZOMBIE_LAYOUTS[mapId]`) y el área donde se juega, `[minX, maxX, minZ, maxZ]`.
+    pub(crate) dist: &'static Distribucion,
+    pub(crate) area: [f64; 4],
+    /// `barriers`: las cajas del muro de cada barrera (un tramo por cada `LAYOUT_SEGMENT` m), y `opened`, las compradas.
+    pub(crate) barreras: Vec<(&'static str, Vec<usize>)>,
     pub abiertas: Vec<&'static str>,
     potenciadores: IndexMap<String, Potenciador>,
     serie_potenciadores: u32,
@@ -252,14 +267,24 @@ impl Partida {
     }
 }
 
-/// `zombieStartSpots()`: los de la distribución, mirando al centro.
-fn salidas_de_personas() -> Vec<Salida> {
+/// `zombieStartSpots()`: los de la distribución, mirando al centro de su franja.
+fn salidas_de_personas(d: &Distribucion) -> Vec<Salida> {
+    let [cx, cz] = d.centro;
     let sitio = |&[x, z]: &[f64; 2]| Salida {
         x,
         z,
-        yaw: js::atan2(-x, -z),
+        yaw: js::atan2(cx - x, cz - z),
     };
-    cfg::START_SPOTS.iter().map(sitio).collect()
+    d.salidas.iter().map(sitio).collect()
+}
+
+/// Altura donde se pisa en (x, z): el terreno o, en un mapa con pisos (el barco), el suelo más alto.
+fn piso(mapa: &mut MapaJugable, x: f64, z: f64) -> f64 {
+    if mapa.multinivel() {
+        mapa.suelo(x, z, None)
+    } else {
+        mapa.terreno(x, z)
+    }
 }
 
 /// `weapons[id]` de un arma que carga balas (`spec?.magSize`).
@@ -288,8 +313,13 @@ impl Sala {
         self.jugadores.get(id).is_some_and(|p| p.zombi.is_some())
     }
 
-    /// `startZombies()`: todas las personas juntas en el escenario, con la pistola, las granadas y los puntos iniciales.
-    pub(crate) fn empezar_zombis(&mut self) -> Result<(), NoEntra> {
+    /// `startZombies()`: todas las personas juntas en el mapa elegido en la sala (el que pida `mapId` o, si no viene,
+    /// el del selector; si no tiene distribución, el Pueblo atómico), con la pistola y los puntos iniciales.
+    pub(crate) fn empezar_zombis(&mut self, opciones: &Value) -> Result<(), NoEntra> {
+        let pedido = { opciones["mapId"].as_str() }
+            .filter(|s| !s.is_empty())
+            .map_or(self.mapa_siguiente, limpiar_mapa);
+        let dist = distribucion_de(pedido).unwrap_or_else(distribucion_del_pueblo);
         self.dejar_la_practica();
         // Solo personas: los bots de la sala no juegan este modo
         self.jugadores.retain(|_, p| !p.es_bot);
@@ -298,11 +328,12 @@ impl Sala {
             p.bando = None;
         }
         let noche_antes = self.de_noche;
-        self.poner_mapa_siguiente(cfg::MAP_ID);
+        self.poner_mapa_siguiente(dist.map_id);
         self.armar_mapa()?;
         self.de_noche = cfg::TIME_OF_DAY == "night";
 
-        let barreras = self.levantar_barreras();
+        let area = self.area_de_zombis(dist);
+        let barreras = self.levantar_barreras(dist, area);
         let mut cuentas = IndexMap::new();
         for p in self.jugadores.values() {
             let cuenta = Cuenta {
@@ -323,6 +354,8 @@ impl Sala {
             serie: 0,
             azar: Mulberry32::new(js::to_uint32(self.seed + 31.0)),
             escala: escala_por_jugadores(1.0),
+            dist,
+            area,
             barreras,
             abiertas: Vec::new(),
             potenciadores: IndexMap::new(),
@@ -363,7 +396,7 @@ impl Sala {
         self.paquetes = Paquetes::default();
         self.botin.clear(); // sin botín en el suelo: las armas se compran con puntos
 
-        let salidas = salidas_de_personas();
+        let salidas = salidas_de_personas(dist);
         for i in 0..self.jugadores.len() {
             self.empezar_ronda(i, salidas[i % salidas.len()]);
         }
@@ -371,31 +404,41 @@ impl Sala {
         Ok(())
     }
 
-    /// `addZombieBarriers(map)`: el muro de cada barrera, una caja de lado a lado del área jugable. El cliente pone las
-    /// mismas en su mapa (`client/js/world/zombieWorld.js`).
-    fn levantar_barreras(&mut self) -> Vec<(&'static str, usize)> {
+    /// `zombieArea(map, layout)`: el `area` de la distribución o, en un escenario, su `playBounds`.
+    fn area_de_zombis(&self, d: &Distribucion) -> [f64; 4] {
+        let mapa = &self.campo.as_ref().expect("sin mapa").mapa;
+        d.area.or_else(|| mapa.limites_juego()).unwrap_or_else(|| {
+            let h = medio_ancho(mapa);
+            [-h, h, -h, h]
+        })
+    }
+
+    /// `addZombieBarriers(map)`: los muros del modo, las barreras y la cerca, por tramos que siguen el suelo. El cliente
+    /// pone los mismos en su mapa (`client/js/world/zombieWorld.js`). Devuelve las cajas de cada barrera.
+    fn levantar_barreras(
+        &mut self,
+        d: &Distribucion,
+        area: [f64; 4],
+    ) -> Vec<(&'static str, Vec<usize>)> {
         let campo = self.campo.as_mut().expect("sin mapa");
-        let Some([_, _, min_z, max_z]) = campo.mapa.limites_juego() else {
-            return Vec::new();
-        };
-        let medio = cfg::LAYOUT_BARRIER_THICKNESS / 2.0;
+        let mapa = &mut campo.mapa;
+        let muros = muros(d, area, &mut |x, z| {
+            (mapa.terreno(x, z), mapa.suelo(x, z, None))
+        });
         let mut barreras = Vec::new();
-        for (id, x, _) in cfg::BARRIERS {
-            let y = campo.mapa.terreno(x, 0.0);
-            let caja = campo.mapa.colisiones().agregar_caja(
-                x - medio,
-                x + medio,
-                y - 1.0,
-                y + cfg::LAYOUT_BARRIER_HEIGHT,
-                min_z,
-                max_z,
-                false,
-                "wall",
-                None,
-                false,
-            );
-            campo.mundo.agregar(campo.mapa.colisionadores(), caja);
-            barreras.push((id, caja));
+        for (id, cajas) in muros {
+            let mut puestas = Vec::with_capacity(cajas.len());
+            for [x0, x1, y0, y1, z0, z1] in cajas {
+                let caja = campo
+                    .mapa
+                    .colisiones()
+                    .agregar_caja(x0, x1, y0, y1, z0, z1, false, "wall", None, false);
+                campo.mundo.agregar(campo.mapa.colisionadores(), caja);
+                puestas.push(caja);
+            }
+            if id != cocora_rules::zombis::CERCA {
+                barreras.push((id, puestas));
+            }
         }
         campo.mundo.refrescar();
         barreras
@@ -655,18 +698,36 @@ impl Sala {
         }
     }
 
-    /// ¿Está `x` en una franja a la que ya se llega (sin barrera cerrada de por medio)?
-    fn en_lo_abierto(&mut self, x: f64) -> bool {
-        // Medio cuerpo de margen: pegado a la barrera, el zombi la tocaría desde el otro lado
-        let lado = if x >= 0.0 { x + 0.5 } else { x - 0.5 };
-        self.zm().is_some_and(|z| se_llega(lado, |b| z.abierta(b)))
+    /// ¿Está (x, z) en una franja a la que ya se llega (sin barrera cerrada de por medio)?
+    fn en_lo_abierto(&mut self, x: f64, z: f64) -> bool {
+        let Some(zm) = self.zm() else {
+            return false;
+        };
+        // Medio cuerpo de margen hacia afuera del centro: pegado a la barrera, el zombi la tocaría desde el otro lado
+        let d = zm.dist;
+        let afuera = |c: f64, centro: f64| if c >= centro { c + 0.5 } else { c - 0.5 };
+        let (lx, lz) = (afuera(x, d.centro[0]), afuera(z, d.centro[1]));
+        se_llega(d, lx, lz, |b| zm.abierta(b))
     }
 
-    /// ¿Cabe un zombi de pie en ese punto? Nada que choque a la altura de su cuerpo.
-    fn sitio_libre(&mut self, x: f64, z: f64) -> bool {
+    /// ¿Está (x, z) dentro del área del modo, con un cuerpo de margen? Lo que naciera más afuera quedaría tras la cerca.
+    fn dentro_del_area(&mut self, x: f64, z: f64) -> bool {
+        let Some(zm) = self.zm() else {
+            return false;
+        };
+        let [min_x, max_x, min_z, max_z] = zm.area;
+        let m = RADIO_AL_NACER + 0.3;
+        x >= min_x + m && x <= max_x - m && z >= min_z + m && z <= max_z - m
+    }
+
+    /// ¿Cabe un zombi de pie en ese punto? En tierra firme y sin nada que choque a la altura de su cuerpo.
+    pub(crate) fn sitio_libre(&mut self, x: f64, z: f64) -> bool {
         const R: f64 = RADIO_AL_NACER;
         let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
-        let y = mapa.terreno(x, z);
+        let y = piso(mapa, x, z);
+        if y <= nivel_agua(mapa) + 0.3 {
+            return false;
+        }
         let cerca = mapa.colisiones().cerca(x, z, R + 0.5, R + 0.5);
         let colisiones = mapa.colisionadores();
         !cerca.into_iter().any(|col| {
@@ -682,7 +743,7 @@ impl Sala {
     /// ¿Se llega andando de ese punto a la persona? Sin malla de navegación se da por bueno.
     fn hay_camino(&mut self, [x, z]: [f64; 2], a: V3) -> bool {
         let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
-        let y = mapa.terreno(x, z);
+        let y = piso(mapa, x, z);
         let Some(nav) = self.navegacion.as_mut() else {
             return true;
         };
@@ -698,30 +759,35 @@ impl Sala {
             .filter(|p| p.zombi.is_none() && p.vivo)
             .map(Jugador::pies)
             .collect();
-        let campo = self.campo.as_ref()?;
-        let limites = campo.mapa.limites_juego();
-        let (Some([min_x, max_x, min_z, max_z]), false) = (limites, personas.is_empty()) else {
+        if personas.is_empty() {
             return self.sitio_para_zombi();
-        };
-        // Solo en las franjas a las que ya se llega (barreras compradas), y tan lejos de una barrera cerrada que la manada
-        // entera, que se reparte alrededor, nazca de este lado
+        }
+        // Solo en las franjas a las que ya se llega (barreras compradas), y tan lejos de una barrera cerrada y de los bordes
+        // del área (la cerca) que la manada entera, que se reparte alrededor, nazca de este lado
         let z = self.zm()?;
-        let (mut desde, mut hasta) = (min_x + 2.0, max_x - 2.0);
+        let d = z.dist;
+        let [min_x, max_x, min_z, max_z] = z.area;
         let margen = cfg::PACK_RADIUS + 1.5;
-        for (id, x, _) in cfg::BARRIERS {
-            if z.abierta(id) {
+        let (mut desde_x, mut hasta_x) = (min_x + margen, max_x - margen);
+        let (mut desde_z, mut hasta_z) = (min_z + margen, max_z - margen);
+        for b in d.barreras {
+            if z.abierta(b.id) {
                 continue;
             }
-            if x > 0.0 {
-                hasta = js::min(hasta, x - margen);
+            let (desde, hasta, centro) = match b.eje {
+                Eje::X => (&mut desde_x, &mut hasta_x, d.centro[0]),
+                Eje::Z => (&mut desde_z, &mut hasta_z, d.centro[1]),
+            };
+            if b.en > centro {
+                *hasta = js::min(*hasta, b.en - margen);
             } else {
-                desde = js::max(desde, x + margen);
+                *desde = js::max(*desde, b.en + margen);
             }
         }
         for _ in 0..INTENTOS_DE_SITIO {
             let z = self.zm()?;
-            let x = desde + z.pedir() * (hasta - desde);
-            let z = min_z + 2.0 + z.pedir() * (max_z - min_z - 4.0);
+            let x = desde_x + z.pedir() * (hasta_x - desde_x);
+            let z = desde_z + z.pedir() * (hasta_z - desde_z);
             let a = |h: &V3| js::hypot(&[h[0] - x, h[2] - z]);
             let Some(presa) = personas.iter().min_by(|p, q| a(p).total_cmp(&a(q))) else {
                 break;
@@ -750,7 +816,7 @@ impl Sala {
         let cuantos = js::min(cupo, talla_de_la_manada(z.ronda, suerte));
         let mut salieron = 0.0;
         while salieron < cuantos {
-            // Cada uno en su hueco, cerca del centro; si no lo encuentra, en el centro (se separan al andar)
+            // Cada uno en su hueco, cerca del centro y dentro del área; si no lo encuentra, en el centro (se separan al andar)
             let mut sitio = [cx, cz];
             for _ in 0..4 {
                 let Some(z) = self.zm() else {
@@ -761,7 +827,7 @@ impl Sala {
                     0.9 + z.pedir() * (cfg::PACK_RADIUS - 0.9),
                 );
                 let [x, z] = [cx + js::cos(a) * r, cz + js::sin(a) * r];
-                if self.en_lo_abierto(x) && self.sitio_libre(x, z) {
+                if self.en_lo_abierto(x, z) && self.dentro_del_area(x, z) && self.sitio_libre(x, z) {
                     sitio = [x, z];
                     break;
                 }
@@ -772,22 +838,24 @@ impl Sala {
         salieron
     }
 
-    /// `pickZombieSpawn()`: un punto de los bordes entre `spawnMinDist` y `spawnMaxDist` de la persona más cercana; si
-    /// no hay, uno más lejano, y si tampoco, el más lejano de todos.
+    /// `pickZombieSpawn()`: un punto de los bordes del área, en tierra y libre, entre `spawnMinDist` y `spawnMaxDist`
+    /// de la persona más cercana; si no hay, uno más lejano, y si tampoco, el más lejano de todos.
     fn sitio_para_zombi(&mut self) -> Option<[f64; 2]> {
         let personas: Vec<[f64; 2]> = { self.jugadores.values() }
             .filter(|p| p.zombi.is_none() && p.vivo)
             .map(|p| [p.cuerpo.x, p.cuerpo.z])
             .collect();
         let z = self.zm()?;
+        let (d, area, abiertas) = (z.dist, z.area, z.abiertas.clone());
+        // Solo en las franjas a las que ya se llega (barreras compradas), y donde quepa de pie
+        let sitios: Vec<[f64; 2]> = { sitios_de_aparicion(area).into_iter() }
+            .filter(|s| se_llega(d, s[0], s[1], |b| abiertas.contains(&b)))
+            .filter(|s| self.sitio_libre(s[0], s[1]))
+            .collect();
+        let z = self.zm()?;
         let (mut lejos, mut que_tan_lejos) = (None, -1.0);
         let (mut bien, mut lejanos) = (Vec::new(), Vec::new());
-        // Solo en las franjas a las que ya se llega (barreras compradas)
-        let sitios = sitios_de_aparicion();
-        for sitio in sitios
-            .into_iter()
-            .filter(|s| se_llega(s[0], |b| z.abierta(b)))
-        {
+        for sitio in sitios {
             let mut cerca = f64::INFINITY;
             for h in &personas {
                 cerca = js::min(cerca, js::hypot(&[h[0] - sitio[0], h[1] - sitio[1]]));
@@ -836,19 +904,16 @@ impl Sala {
         p.zombi = Some(Box::new(Zombi {
             rapidez: rapidez_de_la_ronda(ronda + escala.pace_rounds, suerte) * escala.speed,
             golpe: golpe_de_la_ronda(ronda) * escala.hit_damage,
-            trepa: trepan_en_la_ronda(ronda),
             ..Zombi::default()
         }));
         let i = self.jugadores.insert_full(id, p).0;
-        // Sin pasar a una franja cerrada por correrlo
-        let corrido = x + js::cos(a) * 0.8;
+        // Sin pasar a una franja cerrada, fuera del área ni a donde no quepa (el borde de la cubierta) por correrlo
+        let (cx, cz) = (x + js::cos(a) * 0.8, z + js::sin(a) * 0.8);
+        let corrido =
+            self.en_lo_abierto(cx, cz) && self.dentro_del_area(cx, cz) && self.sitio_libre(cx, cz);
         let sitio = Salida {
-            x: if self.en_lo_abierto(corrido) {
-                corrido
-            } else {
-                x
-            },
-            z: z + js::sin(a) * 0.8,
+            x: if corrido { cx } else { x },
+            z: if corrido { cz } else { z },
             yaw: 0.0,
         };
         self.empezar_ronda(i, sitio);
@@ -887,7 +952,6 @@ impl Sala {
             habilidad_en: ahora + cfg::BOSS_LEAP_EVERY_MS,
             // Ni arroja nada más salir
             lanza_en: ahora + cfg::BOSS_THROW_EVERY_MS,
-            trepa: true,
             ..Zombi::default()
         }));
         let i = self.jugadores.insert_full(id.clone(), p).0;
@@ -1085,7 +1149,7 @@ impl Sala {
         let Some(z) = self.zm() else {
             return;
         };
-        let salidas = salidas_de_personas();
+        let salidas = salidas_de_personas(z.dist);
         let sitio = junto_a.unwrap_or_else(|| salidas[z.indice(salidas.len())]);
         // Las ventajas y las mejoras se pierden al caer
         let cuenta = z.cuenta(&id);
@@ -1140,7 +1204,7 @@ impl Sala {
         let (paso_suyo, golpe_suyo, pega_en) = (zombi.rapidez, zombi.golpe, zombi.pega_en);
         let (jefe, embiste) = (zombi.es_jefe(), ahora < zombi.embiste_hasta);
         let embiste_yaw = zombi.embiste_yaw;
-        let (trepa_alto, trepaba) = (zombi.trepa, zombi.trepando);
+        let trepaba = zombi.trepando;
         let mut lanza = ahora < zombi.lanza_hasta;
         let mut trepando = false;
         let alcance = if jefe {
@@ -1172,15 +1236,17 @@ impl Sala {
                     lanza = self.lanzar_del_jefe(i, k, d);
                 }
             }
-            // Trepa por lo que tenga delante (un árbol, una pared) si su presa está en alto y cerca, hasta pasar su altura.
-            // A lo bajo (una jardinera, un carro) sube cualquiera; a lo alto, solo desde su ronda. Sin piernas, nada
+            // Trepa por lo que tenga delante si su presa está en alto, hasta pasar su altura: pegado a ella (un árbol, una
+            // jardinera) o, más lejos, cuando lo que le cierra el paso remata a la altura de la presa o más abajo (el muro
+            // de la casa en cuyo techo está subida). Sin piernas, nada
             let sobre = t[1] - y;
-            let trepa = piernas < 2 && (trepa_alto || trepaba || sobre <= SUBE_A_LO_BAJO);
-            trepando = trepa
+            trepando = piernas < 2
                 && if trepaba {
-                    sobre > -0.3 && d < cfg::CLIMB_REACH + 1.0
+                    sobre > -0.3 && d < cfg::CLIMB_FAR + 1.0
                 } else {
-                    sobre > cfg::CLIMB_MIN_HEIGHT && d < cfg::CLIMB_REACH
+                    sobre > cfg::CLIMB_MIN_HEIGHT
+                        && (d < cfg::CLIMB_REACH
+                            || d < cfg::CLIMB_FAR && self.pared_que_se_remata(i, yaw, t[1]))
                 };
             if alcanza {
                 // Rodeada por la manada, a una persona no le pegan todos a la vez
@@ -1199,6 +1265,8 @@ impl Sala {
                 // La embestida: en línea recta hacia donde estaba su presa al saltar
                 yaw = embiste_yaw;
                 rapidez = cfg::BOSS_LEAP_SPEED;
+            } else if self.romper_lo_que_estorba(i, yaw, golpe_suyo * factor_de_brazos(brazos), ahora) {
+                // Quieto frente a la puerta que le cierra el paso, tumbándola a golpes
             } else {
                 rapidez = if se_arrastra {
                     js::min(paso_suyo, cfg::LIMBS_CRAWL_SPEED)
@@ -1272,16 +1340,100 @@ impl Sala {
         let atacante = Atacante::es(p);
         let datos = json!({ "zombieId": p.id, "targetId": self.jugadores[a].id });
         self.emitir("zombie_attack", datos);
-        let factor = match brazos {
-            0 => 1.0,
-            1 => cfg::LIMBS_ONE_ARM_DAMAGE,
-            _ => cfg::LIMBS_NO_ARMS_DAMAGE,
-        };
+        let factor = factor_de_brazos(brazos);
         let dano = Dano {
             atacante: Some(atacante),
             ..Dano::de("zombie")
         };
         self.danar(a, golpe * factor, dano);
+    }
+
+    /// ¿Lo que el zombi tiene delante (hacia `yaw`) le cierra el paso y remata, a lo más, a la altura de su presa? Entonces
+    /// trepándolo llega a donde está ella (el techo de una casa, un contenedor). Si la pared sigue hacia arriba (la persona
+    /// está adentro, en un piso alto) o no hay nada que estorbe, no: va a pie.
+    fn pared_que_se_remata(&mut self, i: usize, yaw: f64, alto_presa: f64) -> bool {
+        let pies = self.jugadores[i].pies();
+        let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
+        let segura = fall_damage_config::SAFE_FALL_HEIGHT;
+        let sonda = sondear(mapa, pies, yaw, 1.3, segura, PLAYER_RADIUS);
+        if !matches!(sonda.estorbo, Some(Estorbo::Pared | Estorbo::Escalon)) {
+            return false;
+        }
+        let (px, pz) = (pies[0] + js::sin(yaw) * 1.2, pies[2] + js::cos(yaw) * 1.2);
+        let remate = mapa.suelo(px, pz, Some(alto_presa + 0.5));
+        remate >= pies[1] + cfg::CLIMB_MIN_HEIGHT - 0.2 && remate <= alto_presa + 0.5
+    }
+
+    /// Un zombi no abre puertas: la cerrada que tiene delante, hacia su presa, la golpea cada `hitCooldownMs` con su golpe
+    /// hasta tumbarla (también las contraventanas), y el vidrio que toca lo estalla. `true` mientras tenga una puerta que
+    /// tumbar: se queda quieto frente a ella.
+    fn romper_lo_que_estorba(&mut self, i: usize, hacia: f64, golpe: f64, ahora: f64) -> bool {
+        let c = &self.jugadores[i].cuerpo;
+        let (x, y, z) = (c.x, c.y, c.z);
+        let (mx, mz) = (js::sin(hacia), js::cos(hacia));
+        let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
+        let colisiones = mapa.colisiones();
+        let (mut puerta, mut vidrio) = (None, None);
+        for col in colisiones.cerca(x, z, ALCANCE_A_LA_PUERTA, ALCANCE_A_LA_PUERTA) {
+            let caja = colisiones.colisionador(col);
+            if !caja.enabled || (caja.tag != "door" && caja.tag != "window") {
+                continue;
+            }
+            let Forma::Caja {
+                min_x,
+                max_x,
+                min_y,
+                max_y,
+                min_z,
+                max_z,
+            } = caja.forma
+            else {
+                continue;
+            };
+            // A la altura de su cuerpo, al alcance del brazo y hacia donde va
+            if max_y < y + 0.3 || min_y > y + 1.9 {
+                continue;
+            }
+            let dx = js::max(min_x, js::min(max_x, x)) - x;
+            let dz = js::max(min_z, js::min(max_z, z)) - z;
+            let dist = js::hypot(&[dx, dz]);
+            if dist > ALCANCE_A_LA_PUERTA || dist > 0.0 && (dx * mx + dz * mz) / dist < 0.5 {
+                continue;
+            }
+            let Some(meta) = caja.meta else {
+                continue;
+            };
+            match colisiones.meta(meta) {
+                Meta::Puerta { .. } => {
+                    puerta = puerta.or_else(|| puerta_de(colisiones, &self.plano.puertas, col));
+                }
+                Meta::Ventana { window_id } => {
+                    vidrio =
+                        vidrio.or_else(|| self.plano.vidrios.iter().position(|v| v.id == *window_id));
+                }
+                _ => {}
+            }
+        }
+        if let Some(v) = vidrio {
+            self.estallar_vidrio(v);
+        }
+        let Some(k) = puerta else {
+            return false;
+        };
+        let zombi = self.jugadores[i].zombi.as_deref_mut().expect("no es un zombi");
+        if ahora < zombi.pega_en {
+            return true;
+        }
+        zombi.pega_en = ahora
+            + if zombi.es_jefe() {
+                cfg::BOSS_HIT_COOLDOWN_MS
+            } else {
+                cfg::HIT_COOLDOWN_MS
+            };
+        let datos = json!({ "zombieId": self.jugadores[i].id, "targetId": Value::Null });
+        self.emitir("zombie_attack", datos);
+        self.danar_puerta(k, golpe);
+        true
     }
 
     /// `steerZombie(z, target, speed, now)`: el rumbo hacia su presa, la rapidez y si toca saltar. Con malla lo lleva la
@@ -1783,6 +1935,9 @@ impl Sala {
         if self.zm().is_none() || self.fase != crate::sala::Fase::Jugando {
             return false;
         }
+        let Some(dist) = self.zm().map(|zm| zm.dist) else {
+            return false;
+        };
         let p = &self.jugadores[i];
         if p.zombi.is_some() || !p.vivo || p.es_bot {
             return false;
@@ -1792,11 +1947,17 @@ impl Sala {
         let junto_a = |[sx, sz]: [f64; 2]| js::hypot(&[x - sx, z - sz]) <= alcance;
         match clase {
             "barrier" => {
-                let Some(&(barrera, bx, costo)) = cfg::BARRIERS.iter().find(|b| b.0 == cual) else {
+                let Some(b) = dist.barreras.iter().find(|b| b.id == cual) else {
                     return false;
                 };
+                let (barrera, costo) = (b.id, b.costo);
                 let abierta = self.zm().is_some_and(|z| z.abierta(barrera));
-                if abierta || js::abs(x - bx) > alcance || !self.gastar_puntos(id, costo) {
+                // A un paso del muro, de cualquiera de sus dos lados
+                let hasta_el_muro = match b.eje {
+                    Eje::X => js::abs(x - b.en),
+                    Eje::Z => js::abs(z - b.en),
+                };
+                if abierta || hasta_el_muro > alcance || !self.gastar_puntos(id, costo) {
                     return false;
                 }
                 self.abrir_barrera(barrera);
@@ -1806,8 +1967,15 @@ impl Sala {
                 true
             }
             "weapon" => {
-                let puesto = cfg::WALL_WEAPONS.iter().find(|w| w.0 == cual);
-                let Some(&(_, tipo, sitio, costo, costo_municion)) = puesto else {
+                let puesto = dist.armas.iter().find(|w| w.id == cual);
+                let Some(&ArmaDePared {
+                    arma: tipo,
+                    sitio,
+                    costo,
+                    costo_municion,
+                    ..
+                }) = puesto
+                else {
                     return false;
                 };
                 let Some(a) = arma(tipo).filter(|_| junto_a(sitio)) else {
@@ -1829,7 +1997,7 @@ impl Sala {
                 true
             }
             "box" => {
-                if !junto_a(cfg::MYSTERY_BOX) {
+                if !junto_a(dist.caja) {
                     return false;
                 }
                 let faltan: Vec<&'static Arma> = { cfg::BOX_WEAPONS.iter() }
@@ -1854,7 +2022,7 @@ impl Sala {
                 // Las granadas no se dan al empezar: se compran aquí, de a pocas y con tope
                 let tipo = cfg::START_GRENADE_TYPE;
                 let tiene = p.lleva.throwables.get(tipo).unwrap_or(0.0);
-                if !junto_a(cfg::GRENADE_STATION) || tiene >= cfg::GRENADE_MAX {
+                if !junto_a(dist.granadas) || tiene >= cfg::GRENADE_MAX {
                     return false;
                 }
                 if !self.gastar_puntos(id, cfg::COSTS_GRENADES) {
@@ -1878,7 +2046,7 @@ impl Sala {
                 let ya = |c: &Cuenta| c.mejoradas.contains(&a.id);
                 let mejorada = self.zm().is_some_and(|z| z.cuentas.get(id).is_some_and(ya));
                 let p = &self.jugadores[i];
-                if !junto_a(cfg::UPGRADE_STATION) || !p.lleva.armas.tiene(a.id) || mejorada {
+                if !junto_a(dist.mejora) || !p.lleva.armas.tiene(a.id) || mejorada {
                     return false;
                 }
                 if !self.gastar_puntos(id, cfg::COSTS_UPGRADE) {
@@ -1906,7 +2074,7 @@ impl Sala {
                 let caidos = { self.jugadores.values() }
                     .any(|q| q.zombi.is_none() && !q.es_bot && !q.vivo && !q.mirando && !q.se_fue);
                 let pagado = self.zm().is_some_and(|z| z.revivir);
-                if !junto_a(cfg::REVIVE_STATION)
+                if !junto_a(dist.revivir)
                     || !caidos
                     || pagado
                     || !self.gastar_puntos(id, cfg::COSTS_REVIVE)
@@ -1923,8 +2091,8 @@ impl Sala {
                 true
             }
             "perk" => {
-                let puesto = cfg::PERK_STATIONS.iter().find(|s| s.0 == cual);
-                let Some(&(_, ventaja, sitio)) = puesto else {
+                let puesto = dist.ventajas.iter().find(|s| s.id == cual);
+                let Some(&Puesto { ventaja, sitio, .. }) = puesto else {
                     return false;
                 };
                 let personas = self.personas_en_partida().count();
@@ -1956,11 +2124,17 @@ impl Sala {
             return;
         };
         z.abiertas.push(barrera);
-        let caja = z.barreras.iter().find(|b| b.0 == barrera).map(|b| b.1);
-        let (Some(caja), Some(campo)) = (caja, self.campo.as_mut()) else {
+        let cajas = z
+            .barreras
+            .iter()
+            .find(|b| b.0 == barrera)
+            .map(|b| b.1.clone());
+        let (Some(cajas), Some(campo)) = (cajas, self.campo.as_mut()) else {
             return;
         };
-        campo.mapa.colisiones().colisionador_mut(caja).enabled = false;
+        for caja in cajas {
+            campo.mapa.colisiones().colisionador_mut(caja).enabled = false;
+        }
         campo.mundo.refrescar();
     }
 

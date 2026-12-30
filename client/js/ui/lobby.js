@@ -350,10 +350,10 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
       net.startGame({ resurgence: true, timeOfDay, cloudiness });
     });
 
-    // Modo Zombie: el servidor pone el escenario y la noche (shared/zombieMode.js)
+    // Modo Zombie: en el mapa del selector (cada uno con su distribución, shared/zombieMode.js); la noche la pone el servidor
     ui.btnStartZombies?.addEventListener('click', () => {
       audio.init();
-      net.startGame({ zombies: true });
+      net.startGame({ zombies: true, mapId: ui.mapSelect?.value || 'cocora' });
     });
 
     ui.btnStartCtf?.addEventListener('click', () => {

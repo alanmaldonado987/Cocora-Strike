@@ -11,8 +11,9 @@ use crate::Sala;
 use cocora_math::js;
 use cocora_rules::arma::{arma, Zona};
 use cocora_rules::zombis::{
-    escala_por_jugadores, golpe_de_la_ronda, vida_de_la_ronda, zombis_de_la_oleada,
-    zombis_de_la_ronda, BRAZO_DER, BRAZO_IZQ, PIERNA_DER, PIERNA_IZQ,
+    distribucion_de, escala_por_jugadores, golpe_de_la_ronda, se_llega, vida_de_la_ronda,
+    zombis_de_la_oleada, zombis_de_la_ronda, ArmaDePared, Barrera, Distribucion, Eje, BRAZO_DER,
+    BRAZO_IZQ, PIERNA_DER, PIERNA_IZQ,
 };
 use cocora_rules::zombis_datos as cfg;
 use cocora_sim::config_datos::move_mode;
@@ -21,9 +22,19 @@ use serde_json::json;
 
 /// Una partida de zombis recién empezada, con los avisos del inicio ya sacados.
 fn partida(personas: usize) -> Sala {
-    let mut s = jugando(personas, json!({ "zombies": true }));
+    partida_en(personas, "pueblo_atomico")
+}
+
+/// Una partida del modo en ese mapa.
+fn partida_en(personas: usize, mapa: &str) -> Sala {
+    let mut s = jugando(personas, json!({ "zombies": true, "mapId": mapa }));
     s.sacar_avisos();
     s
+}
+
+/// La distribución del Pueblo atómico, la de las pruebas de siempre.
+fn dist() -> &'static Distribucion {
+    distribucion_de("pueblo_atomico").expect("el Pueblo tiene distribución")
 }
 
 fn zm(s: &Sala) -> &Zombis {
@@ -116,7 +127,7 @@ fn empieza_en_el_escenario_de_noche_solo_con_la_pistola_y_500_puntos_sin_bots() 
     pedir(&mut s, "add_bot", "p1", json!({}));
     pedir(&mut s, "start_game", "p1", json!({ "zombies": true }));
     assert_eq!(s.fase, Fase::Jugando);
-    assert_eq!(s.map_id, cfg::MAP_ID);
+    assert_eq!(s.map_id, "cocora", "sin mapId, el mapa elegido en la sala");
     assert!(s.de_noche);
     assert_eq!(puntos(&s, "p1"), cfg::START_POINTS);
     let l = &s.jugadores["p1"].lleva;
@@ -513,7 +524,7 @@ fn la_vida_vuelve_sola_y_quien_cae_vuelve_en_la_ronda_siguiente() {
     // p1 paga el cartel de revivir: lejos de él no se puede, y vuelve al empezar la siguiente oleada
     dar_puntos(&mut s, "p1", cfg::COSTS_REVIVE + 100.0);
     assert!(!comprar(&mut s, "revive", "revive"), "lejos del cartel");
-    llevar_a(&mut s, "p1", cfg::REVIVE_STATION);
+    llevar_a(&mut s, "p1", dist().revivir);
     assert!(comprar(&mut s, "revive", "revive"));
     assert_eq!(puntos(&s, "p1"), 100.0);
     assert_eq!(avisos(&mut s, "zombie_revive")[0]["by"], "p1");
@@ -534,6 +545,108 @@ fn la_vida_vuelve_sola_y_quien_cae_vuelve_en_la_ronda_siguiente() {
     assert_eq!(puntos(&s, "p1"), 9_000.0);
 }
 
+/// En cada uno de los cinco mapas: se empieza en la franja del centro, en tierra; los zombis nacen dentro del área, en
+/// las franjas abiertas, en tierra y donde caben de pie; y una barrera se compra junto a su muro y abre su franja.
+#[test]
+fn se_juega_en_los_cinco_mapas_y_los_zombis_nacen_donde_deben() {
+    for d in cfg::DISTRIBUCIONES.iter() {
+        let mut s = partida_en(2, d.map_id);
+        assert_eq!(s.map_id, d.map_id, "{}", d.map_id);
+        assert!(s.de_noche);
+        let area = zm(&s).area;
+        if let Some(a) = d.area {
+            assert_eq!(area, a);
+        }
+        let dentro = |x: f64, z: f64| x >= area[0] && x <= area[1] && z >= area[2] && z <= area[3];
+        let agua = cocora_sim::colision::nivel_agua(mapa(&mut s));
+        for id in ["p1", "p2"] {
+            let c = &s.jugadores[id].cuerpo;
+            assert!(
+                dentro(c.x, c.z),
+                "{}: {id} empieza fuera del área",
+                d.map_id
+            );
+            assert!(c.y > agua, "{}: {id} empieza en el agua", d.map_id);
+            assert!(
+                se_llega(d, c.x, c.z, |_| false),
+                "{}: {id} empieza en una franja cerrada",
+                d.map_id
+            );
+        }
+        // Tantas barreras como dice la distribución, cada una con sus tramos, y la cerca solo donde toca
+        assert_eq!(zm(&s).barreras.len(), d.barreras.len(), "{}", d.map_id);
+        for (id, cajas) in &zm(&s).barreras {
+            assert!(!cajas.is_empty(), "{}: {id} sin tramos", d.map_id);
+        }
+        // Nacen manadas: todas dentro del área, en la franja del centro, en tierra y de pie
+        for id in ["p1", "p2"] {
+            let i = lugar(&s, id);
+            s.jugadores[i].dios = true;
+        }
+        // Dónde nace cada uno: se mira en el tick en que aparece, antes de que se separen o echen a andar
+        s.empezar_ronda_de_zombis(1.0);
+        let mut nacidos: Vec<(String, f64, f64, f64)> = Vec::new();
+        for _ in 0..4 {
+            ticks(&mut s, 1);
+            for i in zombis_vivos(&s) {
+                let id = &s.jugadores[i].id;
+                if !nacidos.iter().any(|n| &n.0 == id) {
+                    let c = &s.jugadores[i].cuerpo;
+                    nacidos.push((id.clone(), c.x, c.y, c.z));
+                }
+            }
+        }
+        assert!(
+            nacidos.len() >= 4,
+            "{}: solo {} zombis",
+            d.map_id,
+            nacidos.len()
+        );
+        for (id, x, y, z) in nacidos {
+            assert!(
+                dentro(x, z),
+                "{}: {id} nació fuera del área ({x}, {z})",
+                d.map_id
+            );
+            assert!(y > agua, "{}: {id} nació en el agua", d.map_id);
+            assert!(
+                se_llega(d, x, z, |_| false),
+                "{}: {id} nació en una franja cerrada ({x}, {z})",
+                d.map_id
+            );
+            assert!(
+                s.sitio_libre(x, z),
+                "{}: {id} nació donde no cabe ({x}, {z})",
+                d.map_id
+            );
+        }
+        // La primera barrera se compra a un paso de su muro, desde el lado del centro
+        let b = d.barreras[0];
+        let [cx, cz] = d.centro;
+        let junto = match b.eje {
+            Eje::X => [b.en + if cx < b.en { -1.5 } else { 1.5 }, cz],
+            Eje::Z => [cx, b.en + if cz < b.en { -1.5 } else { 1.5 }],
+        };
+        dar_puntos(&mut s, "p1", b.costo);
+        assert!(
+            !comprar(&mut s, "barrier", b.id),
+            "{}: lejos del muro",
+            d.map_id
+        );
+        llevar_a(&mut s, "p1", junto);
+        assert!(
+            comprar(&mut s, "barrier", b.id),
+            "{}: no se compró {}",
+            d.map_id,
+            b.id
+        );
+        assert!(zm(&s).abiertas.contains(&b.id));
+        for &caja in &zm(&s).barreras[0].1.clone() {
+            assert!(!mapa(&mut s).colisionadores().colisionador(caja).enabled);
+        }
+    }
+}
+
 #[test]
 fn sin_barreras_compradas_los_zombis_solo_nacen_en_la_franja_del_centro() {
     let mut s = partida(1);
@@ -543,8 +656,8 @@ fn sin_barreras_compradas_los_zombis_solo_nacen_en_la_franja_del_centro() {
     sin_cola(&mut s);
     // Manadas alrededor de un punto pegado a la barrera cerrada del este (como la que llama un jefe a su lado): se
     // reparten hasta 3,5 m, pero ninguna nace del otro lado
-    let borde = { cfg::BARRIERS.iter() }
-        .map(|b| b.1.abs())
+    let borde = { dist().barreras.iter() }
+        .map(|b| b.en.abs())
         .fold(f64::INFINITY, f64::min);
     let mut vistos = 0;
     for k in 0..40 {
@@ -582,9 +695,17 @@ fn al_volver_a_la_sala_no_queda_nada_del_modo() {
 #[test]
 fn las_barreras_cierran_el_paso_y_se_compran_con_puntos_junto_a_ellas() {
     let mut s = en_la_primera_ronda(1);
-    let (este, x_este, costo) = cfg::BARRIERS[0];
-    let muro = zm(&s).barreras[0].1;
-    assert!(mapa(&mut s).colisionadores().colisionador(muro).enabled);
+    let Barrera {
+        id: este,
+        en: x_este,
+        costo,
+        ..
+    } = dist().barreras[0];
+    let muro = zm(&s).barreras[0].1.clone();
+    assert!(!muro.is_empty());
+    for &caja in &muro {
+        assert!(mapa(&mut s).colisionadores().colisionador(caja).enabled);
+    }
     // Los zombis solo nacen en la franja abierta
     for _ in 0..12 {
         let z = zombi_nuevo(&mut s);
@@ -605,7 +726,9 @@ fn las_barreras_cierran_el_paso_y_se_compran_con_puntos_junto_a_ellas() {
     assert!(comprar(&mut s, "barrier", este));
     assert_eq!(puntos(&s, "p1"), 2000.0 - costo);
     assert_eq!(zm(&s).abiertas, vec![este]);
-    assert!(!mapa(&mut s).colisionadores().colisionador(muro).enabled);
+    for &caja in &muro {
+        assert!(!mapa(&mut s).colisionadores().colisionador(caja).enabled);
+    }
     let aviso = avisos(&mut s, "zombie_barrier").pop().expect("avisó");
     assert_eq!(aviso, json!({ "id": este, "by": "p1", "name": "J1" }));
     assert!(!comprar(&mut s, "barrier", este), "ya estaba abierta");
@@ -624,7 +747,13 @@ fn las_barreras_cierran_el_paso_y_se_compran_con_puntos_junto_a_ellas() {
 #[test]
 fn un_arma_de_pared_se_compra_y_si_ya_se_tiene_se_compra_su_municion() {
     let mut s = en_la_primera_ronda(1);
-    let (puesto, tipo, sitio, costo, costo_municion) = cfg::WALL_WEAPONS[0];
+    let ArmaDePared {
+        id: puesto,
+        arma: tipo,
+        sitio,
+        costo,
+        costo_municion,
+    } = dist().armas[0];
     dar_puntos(&mut s, "p1", 2000.0);
     assert!(!comprar(&mut s, "weapon", puesto), "lejos del puesto");
     llevar_a(&mut s, "p1", sitio);
@@ -656,7 +785,7 @@ fn un_arma_de_pared_se_compra_y_si_ya_se_tiene_se_compra_su_municion() {
 #[test]
 fn la_caja_de_armas_da_una_al_azar_que_no_se_tiene_y_la_deja_en_la_mano() {
     let mut s = en_la_primera_ronda(1);
-    llevar_a(&mut s, "p1", cfg::MYSTERY_BOX);
+    llevar_a(&mut s, "p1", dist().caja);
     assert!(!comprar(&mut s, "box", "box"), "no le alcanza");
     dar_puntos(&mut s, "p1", 1000.0);
     assert!(comprar(&mut s, "box", "box"));
@@ -679,7 +808,7 @@ fn las_granadas_se_compran_en_su_puesto_de_a_dos_y_hasta_cuatro() {
     };
     // Lejos del puesto no se compra
     assert!(!comprar(&mut s, "grenade", "grenade"));
-    llevar_a(&mut s, "p1", cfg::GRENADE_STATION);
+    llevar_a(&mut s, "p1", dist().granadas);
     s.sacar_avisos();
     assert!(comprar(&mut s, "grenade", "grenade"));
     assert_eq!(granadas(&s), cfg::GRENADE_PACK);
@@ -703,11 +832,12 @@ fn las_ventajas_se_compran_una_vez_y_se_pierden_al_caer() {
     let mut s = en_la_primera_ronda(1);
     dar_puntos(&mut s, "p1", 10_000.0);
     let puesto = |ventaja: &str| {
-        let hallado = cfg::PERK_STATIONS.iter().find(|p| p.1 == ventaja);
-        *hallado.expect("hay puesto")
+        let hallado = dist().ventajas.iter().find(|p| p.ventaja == ventaja);
+        let p = hallado.expect("hay puesto");
+        (p.id, p.sitio)
     };
     // Vida 250
-    let (id, _, sitio) = puesto("health");
+    let (id, sitio) = puesto("health");
     llevar_a(&mut s, "p1", sitio);
     s.sacar_avisos();
     assert!(comprar(&mut s, "perk", id));
@@ -719,7 +849,7 @@ fn las_ventajas_se_compran_una_vez_y_se_pierden_al_caer() {
     assert_eq!(aviso["bought"], "health");
     assert!(!comprar(&mut s, "perk", id), "una sola vez");
     // Daño +50 %
-    let (id, _, sitio) = puesto("damage");
+    let (id, sitio) = puesto("damage");
     llevar_a(&mut s, "p1", sitio);
     assert!(comprar(&mut s, "perk", id));
     let z = zombi_nuevo(&mut s);
@@ -733,7 +863,7 @@ fn las_ventajas_se_compran_una_vez_y_se_pierden_al_caer() {
         "la ventaja vale para todo golpe suyo que no mate de una"
     );
     // Segundo Aire: jugando solo cuesta menos, y levanta una vez
-    let (id, _, sitio) = puesto("revive");
+    let (id, sitio) = puesto("revive");
     llevar_a(&mut s, "p1", sitio);
     let antes = puntos(&s, "p1");
     assert!(comprar(&mut s, "perk", id));
@@ -756,7 +886,7 @@ fn las_ventajas_se_compran_una_vez_y_se_pierden_al_caer() {
 #[test]
 fn la_maquina_de_mejora_dobla_el_dano_del_arma_de_la_mano_una_vez_por_arma() {
     let mut s = en_la_primera_ronda(1);
-    llevar_a(&mut s, "p1", cfg::UPGRADE_STATION);
+    llevar_a(&mut s, "p1", dist().mejora);
     assert!(!comprar(&mut s, "upgrade", "upgrade"), "no le alcanza");
     dar_puntos(&mut s, "p1", 12_000.0);
     s.sacar_avisos();
@@ -778,7 +908,12 @@ fn la_maquina_de_mejora_dobla_el_dano_del_arma_de_la_mano_una_vez_por_arma() {
     s.jugadores[p1].lleva.equipped = "fists";
     assert!(!comprar(&mut s, "upgrade", "upgrade"));
     // La mejora se va con el arma: la del mismo grupo la reemplaza
-    let (puesto, tipo, sitio, ..) = cfg::WALL_WEAPONS[0];
+    let ArmaDePared {
+        id: puesto,
+        arma: tipo,
+        sitio,
+        ..
+    } = dist().armas[0];
     llevar_a(&mut s, "p1", sitio);
     s.sacar_avisos();
     assert!(comprar(&mut s, "weapon", puesto));
@@ -1003,40 +1138,173 @@ fn un_arbol(s: &mut Sala) -> ([f64; 4], f64) {
     (arbol.xz(), arbol.max_y())
 }
 
-#[test]
-fn desde_su_ronda_los_zombis_trepan_al_arbol_donde_se_subio_la_persona() {
-    for (ronda, sube) in [(1.0, false), (cfg::CLIMB_FROM_ROUND, true)] {
-        let mut s = partida(1);
-        s.empezar_ronda_de_zombis(ronda);
-        sin_cola(&mut s);
-        for i in zombis_vivos(&s) {
-            s.jugadores[i].vivo = false;
-        }
-        let p1 = lugar(&s, "p1");
-        s.jugadores[p1].dios = true;
-        let (caja, alto) = un_arbol(&mut s);
-        let centro = [(caja[0] + caja[1]) / 2.0, (caja[2] + caja[3]) / 2.0];
-        poner(&mut s, p1, [centro[0], alto, centro[1]]);
-        let z = zombi_nuevo(&mut s);
-        llevar_a(&mut s, &z, [centro[0] + 2.5, centro[1]]);
-        let mut trepo = false;
-        for _ in 0..120 {
-            ticks(&mut s, 1);
-            trepo |= s.jugadores[&z].cuerpo.move_mode == move_mode::VAULT_CLIMB;
-            if s.jugadores[&z].cuerpo.y > alto - 0.3 {
-                break;
-            }
-        }
-        let y = s.jugadores[&z].cuerpo.y;
-        assert_eq!(y > alto - 0.3, sube, "ronda {ronda}: llegó a {y} de {alto}");
-        assert_eq!(trepo, sube, "ronda {ronda}");
-        if sube {
-            // Arriba, se le echa encima y la golpea
-            ticks(&mut s, 40);
-            let zarpazos = avisos(&mut s, "zombie_attack");
-            assert!(!zarpazos.is_empty(), "no la alcanzó arriba");
+/// Hasta `cuantos` ticks: ¿subió el zombi hasta `alto` trepando (`VAULT_CLIMB`)?
+fn sube_trepando(s: &mut Sala, z: &str, alto: f64, cuantos: usize) -> bool {
+    let mut trepo = false;
+    for _ in 0..cuantos {
+        ticks(s, 1);
+        trepo |= s.jugadores[z].cuerpo.move_mode == move_mode::VAULT_CLIMB;
+        if s.jugadores[z].cuerpo.y > alto - 0.3 {
+            return trepo;
         }
     }
+    false
+}
+
+/// Una partida del pueblo en la ronda 1 con una sola persona (p1, invencible) y sin zombis por salir.
+fn p1_sola(mapa: &str) -> Sala {
+    let mut s = partida_en(1, mapa);
+    s.empezar_ronda_de_zombis(1.0);
+    sin_cola(&mut s);
+    for i in zombis_vivos(&s) {
+        s.jugadores[i].vivo = false;
+    }
+    let p1 = lugar(&s, "p1");
+    s.jugadores[p1].dios = true;
+    s
+}
+
+#[test]
+fn los_zombis_trepan_al_arbol_donde_se_subio_la_persona() {
+    let mut s = p1_sola("pueblo_atomico");
+    let p1 = lugar(&s, "p1");
+    let (caja, alto) = un_arbol(&mut s);
+    let centro = [(caja[0] + caja[1]) / 2.0, (caja[2] + caja[3]) / 2.0];
+    poner(&mut s, p1, [centro[0], alto, centro[1]]);
+    let z = zombi_nuevo(&mut s);
+    llevar_a(&mut s, &z, [centro[0] + 2.5, centro[1]]);
+    assert!(sube_trepando(&mut s, &z, alto, 120), "no trepó el árbol");
+    // Arriba, se le echa encima y la golpea
+    ticks(&mut s, 40);
+    let zarpazos = avisos(&mut s, "zombie_attack");
+    assert!(!zarpazos.is_empty(), "no la alcanzó arriba");
+}
+
+/// Una casa del pueblo (caja sólida `scenario_house` de 5 m o más de lado y de 2,5 a 6 m de alto): `(caja xz, alto)`.
+fn una_casa(s: &mut Sala) -> ([f64; 4], f64) {
+    let todos = mapa(s).colisionadores().todos();
+    let casa = { todos.iter() }
+        .find(|c| {
+            let [a, b, c2, d] = c.xz();
+            let alto = c.max_y() - c.min_y();
+            c.enabled
+                && c.tag == "scenario_house"
+                && c.walkable_top
+                && b - a >= 5.0
+                && d - c2 >= 5.0
+                && (2.5..=6.0).contains(&alto)
+        })
+        .expect("hay casas");
+    (casa.xz(), casa.max_y())
+}
+
+#[test]
+fn los_zombis_trepan_la_casa_en_cuyo_techo_esta_la_persona() {
+    let mut s = p1_sola("pueblo_atomico");
+    let p1 = lugar(&s, "p1");
+    let (caja, alto) = una_casa(&mut s);
+    let centro = [(caja[0] + caja[1]) / 2.0, (caja[2] + caja[3]) / 2.0];
+    // En medio del techo, a más de climbReach del borde: solo llega quien trepa el muro
+    poner(&mut s, p1, [centro[0], alto, centro[1]]);
+    let z = zombi_nuevo(&mut s);
+    llevar_a(&mut s, &z, [caja[1] + 1.0, centro[1]]);
+    assert!(sube_trepando(&mut s, &z, alto, 300), "no trepó la casa");
+    ticks(&mut s, 60);
+    assert!(
+        !avisos(&mut s, "zombie_attack").is_empty(),
+        "no la alcanzó en el techo"
+    );
+}
+
+/// El eje en que es delgada una caja: hacia dónde se cruza una puerta o una ventana.
+fn a_traves(s: &mut Sala, colisionador: usize) -> [f64; 2] {
+    let [a, b, c, d] = mapa(s).colisionadores().colisionador(colisionador).xz();
+    if b - a < d - c {
+        [1.0, 0.0]
+    } else {
+        [0.0, 1.0]
+    }
+}
+
+#[test]
+fn los_zombis_tumban_a_golpes_la_puerta_que_les_cierra_el_paso() {
+    let mut s = p1_sola("cocora");
+    // Una puerta cerrada y entera (de noche lo están todas), que no sea contraventana
+    let k = (0..s.plano.puertas.len())
+        .find(|&k| {
+            !s.plano.puertas[k].contraventana && !s.puertas[k].abierta && !s.puertas[k].destruida
+        })
+        .expect("hay puertas cerradas");
+    let (x, z, col) = (s.plano.puertas[k].x, s.plano.puertas[k].z, s.plano.puertas[k].collider);
+    let [nx, nz] = a_traves(&mut s, col);
+    let vida = s.puertas[k].hp;
+    // La persona al otro lado de la puerta; el zombi, a un metro de ella
+    llevar_a(&mut s, "p1", [x - nx * 3.0, z - nz * 3.0]);
+    let zb = zombi_nuevo(&mut s);
+    llevar_a(&mut s, &zb, [x + nx, z + nz]);
+    let mut tumbada = false;
+    for _ in 0..200 {
+        ticks(&mut s, 1);
+        if s.puertas[k].destruida {
+            tumbada = true;
+            break;
+        }
+    }
+    assert!(tumbada, "la puerta sigue en pie con {} de vida", s.puertas[k].hp);
+    // Un golpe cada hitCooldownMs, con el golpe de la ronda, y cada uno se avisa
+    let golpes = js::ceil(vida / golpe_de_la_ronda(1.0)) as usize;
+    let cambios = avisos(&mut s, "door_state_changed");
+    assert_eq!(cambios.len(), golpes, "{cambios:?}");
+    assert_eq!(cambios[golpes - 1]["destroyed"], json!(true));
+    assert_eq!(avisos(&mut s, "zombie_attack").len(), golpes);
+    assert!(!mapa(&mut s).colisionadores().colisionador(col).enabled);
+}
+
+#[test]
+fn los_zombis_estallan_el_vidrio_que_tocan() {
+    let mut s = p1_sola("cocora");
+    let k = (0..s.plano.vidrios.len())
+        .find(|&k| !s.vidrios_rotos[k])
+        .expect("hay vidrios");
+    let (x, z, col) = (s.plano.vidrios[k].x, s.plano.vidrios[k].z, s.plano.vidrios[k].collider);
+    let [nx, nz] = a_traves(&mut s, col);
+    llevar_a(&mut s, "p1", [x - nx * 3.0, z - nz * 3.0]);
+    let zb = zombi_nuevo(&mut s);
+    llevar_a(&mut s, &zb, [x + nx, z + nz]);
+    ticks(&mut s, 5);
+    assert!(s.vidrios_rotos[k], "el vidrio sigue entero");
+    let rotos = avisos(&mut s, "window_broken");
+    assert_eq!(rotos.len(), 1);
+    assert_eq!(rotos[0]["windowId"], json!(s.plano.vidrios[k].id));
+    assert!(!mapa(&mut s).colisionadores().colisionador(col).enabled);
+}
+
+#[test]
+fn ninguna_manada_nace_fuera_de_la_cerca() {
+    let mut s = partida_en(2, "malecon_rio");
+    let [min_x, max_x, min_z, max_z] = zm(&s).area;
+    s.empezar_ronda_de_zombis(1.0);
+    sin_cola(&mut s);
+    // Las personas en dos esquinas del barrio: las manadas se sortean cerca de ellas, pegadas a la cerca
+    llevar_a(&mut s, "p1", [min_x + 3.0, min_z + 3.0]);
+    llevar_a(&mut s, "p2", [max_x - 3.0, max_z - 3.0]);
+    let mut nacidos = 0;
+    for _ in 0..40 {
+        let antes = s.jugadores.len();
+        s.aparecer_manada(8.0, None);
+        for p in s.jugadores.values().skip(antes) {
+            let c = &p.cuerpo;
+            assert!(
+                c.x > min_x && c.x < max_x && c.z > min_z && c.z < max_z,
+                "{} nació fuera de la cerca: ({}, {})",
+                p.id,
+                c.x,
+                c.z
+            );
+            nacidos += 1;
+        }
+    }
+    assert!(nacidos >= 40, "nacieron {nacidos}");
 }
 
 /// Una jardinera del pueblo (caja de 4 × 3 m y 1,77 m de alto): `(caja xz, alto)`.

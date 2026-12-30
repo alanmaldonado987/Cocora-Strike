@@ -1,7 +1,9 @@
 // client/js/world/zombieWorld.js
-// Modo Zombie: lo que se ve y se toca del mapa del modo (sitios en ZOMBIE_LAYOUT, shared/zombieMode.js):
-//   - Barreras: un muro de tablas de lado a lado del pueblo, con su precio pintado. El choque es la misma caja que pone
-//     el servidor (addZombieBarriers) en el mapa del cliente; al comprarla se apaga la caja y se quita el muro.
+// Modo Zombie: lo que se ve y se toca del mapa del modo (la distribución de cada mapa, ZOMBIE_LAYOUTS en
+// shared/zombieMode.js):
+//   - Barreras: un muro de tablas de lado a lado del área, con su precio pintado, por tramos que siguen el suelo. El
+//     choque son las mismas cajas que pone el servidor (addZombieBarriers) en el mapa del cliente; al comprarla se
+//     apagan y se quita el muro. En los mapas grandes, una cerca igual (sin precio: no se compra) rodea el área.
 //   - Armas de pared: un poste con un tablero que dice el arma y lo que cuesta.
 //   - Caja de armas (un cajón con su tablero) y puestos de ventajas (tablero con el nombre y lo que hace).
 //   - Máquina de mejora (tablero morado), cartel de revivir aliados (rojo) y potenciadores: un modelo por cada uno que
@@ -10,7 +12,7 @@
 
 import * as THREE from 'three';
 import { LOOT_TYPES } from '/shared/mapData.js';
-import { ZOMBIE_CONFIG, ZOMBIE_LAYOUT, ZOMBIE_PERKS, ZOMBIE_POWERUPS, addZombieBarriers } from '/shared/zombieMode.js';
+import { ZOMBIE_CONFIG, ZOMBIE_LAYOUT, ZOMBIE_PERKS, ZOMBIE_POWERUPS, ZOMBIE_WALL, addZombieBarriers, zombieLayoutFor } from '/shared/zombieMode.js';
 import { animatePowerupModel, createPowerupModel, disposePowerupModels } from './zombiePowerups.js';
 
 /** Largo (m) de cada repetición de la textura del muro: un precio cada tantos metros. */
@@ -34,7 +36,7 @@ function canvasTexture(w, h, draw) {
   return tex;
 }
 
-/** Tablas verticales oscuras con una franja de aviso arriba y el precio pintado con brocha. */
+/** Tablas verticales oscuras con una franja de aviso arriba y el precio pintado con brocha (la cerca va sin precio). */
 function wallTexture(cost) {
   const tex = canvasTexture(512, 256, (g, w, h) => {
     g.fillStyle = '#2b211a';
@@ -58,6 +60,7 @@ function wallTexture(cost) {
       g.lineTo(x + 16, 0);
       g.fill();
     }
+    if (cost == null) return;
     g.font = '900 78px "Arial Black", Arial, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
@@ -101,14 +104,15 @@ function boardTexture(label, cost, accent = '#eab308') {
  * @param {{ scene: import('three').Scene }} deps
  */
 export function createZombieWorld({ scene }) {
-  const layout = ZOMBIE_LAYOUT;
+  /** La distribución del mapa de la partida (la del Pueblo hasta que haya mapa). */
+  let layout = ZOMBIE_LAYOUT;
   /** @type {any} */
   let map = null;
   /** @type {import('three').Group | null} */
   let group = null;
-  /** @type {Map<string, any>} */
+  /** Las cajas de choque de cada muro (barreras y cerca), por id. @type {Map<string, any[]>} */
   let colliders = new Map();
-  /** @type {Map<string, import('three').Object3D>} */
+  /** Los tramos dibujados de cada muro, por id. @type {Map<string, import('three').Object3D[]>} */
   const walls = new Map();
   const opened = new Set();
   /** Casas que tumbó un jefe: sus huellas, las cajas apagadas y, por malla, los vértices de antes. */
@@ -122,30 +126,43 @@ export function createZombieWorld({ scene }) {
 
   function build(m) {
     map = m;
+    layout = zombieLayoutFor(m.mapId);
     colliders = addZombieBarriers(m, layout);
     m.physics?.refresh?.();
     group = new THREE.Group();
     group.name = 'zombie-mode';
-    const b = m.playBounds;
-    const len = b.maxZ - b.minZ;
-    for (const def of layout.barriers) {
-      const y = m.getTerrainHeightAt(def.x, 0);
-      const geo = new THREE.BoxGeometry(layout.barrierThickness, layout.barrierHeight, len);
-      const tex = wallTexture(def.cost);
-      tex.repeat.set(len / WALL_TILE_M, 1);
+    // Cada muro se dibuja tramo a tramo sobre sus propias cajas de choque: así sigue el suelo y no deja huecos. La caja
+    // sigue blockHeight m más arriba como pared invisible: eso no se dibuja
+    for (const [id, cols] of colliders) {
+      const def = layout.barriers.find((b) => b.id === id);
+      const tex = wallTexture(def ? def.cost : null);
       const mat = new THREE.MeshLambertMaterial({ map: tex, emissive: 0x2a2018 });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(def.x, y + layout.barrierHeight / 2, (b.minZ + b.maxZ) / 2);
-      group.add(mesh);
-      walls.set(def.id, mesh);
-      disposables.push(geo, mat, tex);
+      disposables.push(mat, tex);
+      const meshes = [];
+      for (const col of cols) {
+        const topY = col.maxY - ZOMBIE_WALL.blockHeight;
+        const [sx, sy, sz] = [col.maxX - col.minX, topY - col.minY, col.maxZ - col.minZ];
+        const geo = new THREE.BoxGeometry(sx, sy, sz);
+        // Un precio cada WALL_TILE_M a lo largo del muro (la textura va en las caras largas)
+        const uv = geo.getAttribute('uv');
+        const along = Math.max(sx, sz) / WALL_TILE_M;
+        for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * along);
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set((col.minX + col.maxX) / 2, (col.minY + topY) / 2, (col.minZ + col.maxZ) / 2);
+        group.add(mesh);
+        meshes.push(mesh);
+        disposables.push(geo);
+      }
+      walls.set(id, meshes);
     }
+    // Los tableros se paran sobre lo que se pisa (en el barco, la cubierta y no el casco)
+    const groundAt = typeof m.getGroundHeightAt === 'function' ? (x, z) => m.getGroundHeightAt(x, z) : (x, z) => m.getTerrainHeightAt(x, z);
     const postGeo = new THREE.BoxGeometry(0.14, BOARD_Y, 0.14);
     const boardGeo = new THREE.BoxGeometry(BOARD_W, BOARD_H, 0.07);
     const dark = new THREE.MeshLambertMaterial({ color: 0x2b211a });
     disposables.push(postGeo, boardGeo, dark);
     const addBoard = (x, z, title, big, accent) => {
-      const y = m.getTerrainHeightAt(x, z);
+      const y = groundAt(x, z);
       const tex = boardTexture(title, big, accent);
       const face = new THREE.MeshBasicMaterial({ map: tex });
       disposables.push(tex, face);
@@ -206,7 +223,7 @@ export function createZombieWorld({ scene }) {
   /** Quita lo del modo: el mapa puede servir para otra partida, así que sus muros quedan apagados. */
   function clear() {
     if (!map) return;
-    for (const col of colliders.values()) col.enabled = false;
+    for (const cols of colliders.values()) for (const col of cols) col.enabled = false;
     restoreHouses();
     map.physics?.refresh?.();
     for (const id of [...powerups.keys()]) removePowerup(id);
@@ -292,11 +309,9 @@ export function createZombieWorld({ scene }) {
   function openBarrier(id) {
     if (!map || opened.has(id)) return;
     opened.add(id);
-    const col = colliders.get(id);
-    if (col) col.enabled = false;
+    for (const col of colliders.get(id) || []) col.enabled = false;
     map.physics?.refresh?.();
-    const mesh = walls.get(id);
-    if (mesh) group?.remove(mesh);
+    for (const mesh of walls.get(id) || []) group?.remove(mesh);
   }
 
   /**
@@ -305,7 +320,7 @@ export function createZombieWorld({ scene }) {
    * @param {{ opened?: string[], powerups?: any[] } | null} data resumen del servidor
    */
   function sync(m, data) {
-    if (!m?.playBounds) return;
+    if (!m?.colliders) return;
     if (m !== map) {
       clear();
       build(m);
@@ -345,7 +360,8 @@ export function createZombieWorld({ scene }) {
     if (best) return best;
     for (const def of layout.barriers) {
       if (opened.has(def.id)) continue;
-      const d = Math.abs(x - def.x);
+      // A un paso de la línea del muro, de cualquiera de sus dos lados
+      const d = Math.abs((def.axis === 'x' ? x : z) - def.at);
       if (d <= bestD) {
         bestD = d;
         best = { kind: 'barrier', id: def.id, def };

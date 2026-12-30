@@ -2359,3 +2359,361 @@ Corregidos los cuatro de la auditoría. Hay que reiniciar el servidor para que v
 - Restaurantes, locales, bodegas, quioscos y esculturas del caimán: chocaban con dos cuadrados sin girar que sobresalían hasta 9 m y cerraban el paso. Ahora usan su huella medida (`DESTRUCTIBLE_FOOTPRINTS` en `maleconMap.js`), con pared en el contorno y techo pisable.
 - `botsMalecon` («40 s de paseo») falla a ratos con bots quietos, también sin este cambio (2 de 6 corridas sin las huellas, 3 de 6 con ellas).
 - **Esquinas del mapa (24 de diciembre):** el cuadrado del mundo (±700) recortaba las dos esquinas del lado ciudad y se frenaba sin ver nada. `UNIFIED_WORLD_HALF` pasó a 880 y las paredes de los extremos empiezan en cz −560 (con el mundo más grande se podían rodear por el río). El minimapa se ve un 20 % más pequeño y su rejilla de alturas, que también usa Rapier, pasa de 4,4 a 5,5 m por celda.
+
+# Notas de la rama de Node
+
+Cambios que se hicieron con el servidor de Node y ya están portados. Las rutas `server/…` que nombran son de ese servidor; hoy viven en `rust/`.
+
+## Castillo San Felipe: murallas a la sombra, relieve y grano fino (30 de diciembre de 2026)
+
+Solo cliente y modelo. El castillo se veía con «secciones negras»: no eran huecos del modelo (en el visor suelto no salen), eran dos cosas del sombreado dentro del juego.
+
+- **Murallas a la sombra casi negras.** El material estándar solo recibía ahí la luz del cielo, poca y azulada. `client/js/world/castilloSurface.js` (nuevo) multiplica la luz indirecta de los materiales `castillo_…`, más en el rojo que en el azul (`CASTLE_AMBIENT`). Es un factor sobre la luz que haya, así que de noche no brilla.
+- **Raya negra bajo los pretiles.** Era la cara de abajo del cordón, que solo recibe la luz del suelo. El cordón sale ahora 7 cm en vez de 18, con un chaflán empinado por debajo.
+- **Relieve con paralaje** (parallax occlusion mapping) en murallas, pisos y calle: las juntas entre sillares se ven hundidas según desde dónde se mira. Entre 5 y 12 muestras por píxel, y se apaga entre 8 y 22 m. La altura va en el canal rojo de la textura de rugosidad (`tools/colombia/glb.mjs`), que el juego no usaba.
+- **Mapa de detalle:** un grano de 256 px hecho por código que se suma de cerca (hasta 20 m) al color y a la normal de piedra, piso, calle y madera.
+- Lo aplica `scenarioPieces.js` a los materiales del castillo por su nombre. En calidades bajas o con materiales baratos solo sube la luz. `?castillo=simple` lo apaga para comparar.
+- **Rendimiento, sin cifra firme.** Medido con `tools/perf/mapa_fps.mjs` sin tope de fotogramas, encendido y apagado uno tras otro: entre igual y un 20 % más lento en las vistas con mucha muralla. El equipo estaba cargado ese día (el castillo sin retoques daba 55 a 90 FPS, contra 120 a 160 dos días antes) y las medidas bailaban de una corrida a otra. Falta repetirlo con el equipo libre.
+- Prueba nueva: `castilloSuperficie` (cada retoque encuentra su sitio en el sombreador real de three). Fotos de carga y miniatura rehechas.
+
+No lo vi jugando: revisado con fotos tomadas en el juego. De noche no lo probé.
+
+## Regalos que no se podían abrir (28 de diciembre de 2026)
+
+En algunas partidas un regalo quedaba dentro del casco del helicóptero estrellado, entre la cola y una roca o bajo el piso de una casa: se veía pero no se podía abrir o recoger.
+
+- `server/room/loot.js`: al crear cada regalo y al soltar sus objetos se comprueba que alguien de pie alrededor pueda alcanzarlos (`canReachSpot`); si no, van al sitio libre más cercano (`reachableSpot`). Prueba: `regalosAlcance`, que fallaba en algunas semillas.
+- De paso: `network.js` ya no falla sin `window.location`, y las pruebas `contenedores` y `socketTransport` se pusieron al día con el segundo salto y las salas.
+- **Queda por decidir:** el segundo salto permite pasar por encima de paredes y rejas que antes cerraban el paso.
+
+## Varias salas en un servidor (27 de diciembre de 2026)
+
+Pedido del usuario: poder decidir si entra a otra sala, o entrar a una que esté en espera.
+
+- **Cada sala es una partida entera aparte** (`server/rooms.js`): su `GameRoom`, sus conexiones (`attachConnections`) y su espacio de Socket.IO. La sala 1 es la de siempre, en el espacio por defecto: quien entra sin elegir cae ahí y nada cambia. Las demás van en `/s2`, `/s3`… y se abren cuando alguien las pide, hasta 4 (`MAX_ROOMS`, tope 12). Una sala abierta se queda abierta: vacía y en espera, su tick dura centésimas de milisegundo.
+- **Servidor** (`server/index.js`): `GET /api/rooms` (fase, personas, bots y mapa de cada sala; sin nombres), `POST /api/rooms` (abre una y devuelve su número; 409 si ya no caben), `/api/next-seed?sala=N` y `/health` con `humans` sumado entre salas y `rooms`. La malla de navegación de los bots y el registro de tirones se comparten. `attachConnections` y `createRoomIo` aceptan el servidor o el espacio de una sala.
+- **Cliente.** La sala va en la dirección, `?sala=N` (`client/js/net/roomChoice.js`); cambiar de sala recarga la página. Botón «Salas · N» en la barra del menú y ventana de salas (`client/js/ui/roomsPanel.js`): lista ordenada (primero donde ya esperan, luego las vacías, al final las que juegan), «Entrar» y «Abrir una sala nueva». Al irse, el cliente se despide a propósito para no dejar su cuerpo esperando en la sala anterior.
+- **Entrar a una sala en partida.** Quien llega pasa a espectador, como antes; ahora se le abre sola la ventana de salas, encima de la partida, con el aviso de que puede quedarse o pasar a una en espera. Por eso la ventana vive fuera del menú (`.rooms-overlay`).
+- **Si la sala de la dirección ya no existe** (el servidor se reinició y solo trae la 1), el cliente vuelve a la sala 1.
+- **Probado.** `node --test test/salas.test.js` (dos jugadores reales en dos salas: no se ven ni reciben los mensajes del otro) y `test/eleccionSala.test.js`. En el navegador, contra un servidor en el 3190: ver la lista, pasar de la sala 1 a la 2 (la 1 queda vacía al instante), iniciar una partida en la 2 y entrar con otra pestaña (se abre la ventana con el aviso).
+- **Lo que no hace.** Las salas extra no se cierran solas ni sobreviven a un reinicio del servidor. El panel de administración y el de Electron siguen mostrando solo la sala 1. Las cuentas son las mismas en todas, pero las estadísticas del registro de consola de cada sala van por separado. No se midió el costo de dos partidas con bots a la vez en este portátil (i5 de 4 núcleos): cada partida en marcha suma su simulación al mismo proceso.
+- **Hay que reiniciar el servidor** para que traiga las salas.
+
+## El ping sube y saca de la partida: el servidor se reiniciaba solo (27 de diciembre de 2026)
+
+Reporte del usuario: el ping se eleva mucho y lo saca de la partida.
+
+- **Causa.** El servidor en el que juega corre con `npm run dev`, que era `node --watch server/index.js`: se reinicia al guardar cualquier archivo de `server/` o `shared/`. Con varios chats editando, `logs/errores-2026-12-27.log` muestra 16 versiones distintas del servidor entre las 10:36 y las 13:53: al menos 15 reinicios en poco más de tres horas. En cada uno el servidor deja de contestar (el ping del HUD sube), la conexión se corta y, como el servidor nuevo no conoce la ficha de reanudar, el jugador vuelve al menú. No hay ninguna regla que expulse por ping; el latido de Socket.IO espera 30 s y la reanudación, 60.
+- **Arreglo** (`tools/dev_server.mjs`, ahora `npm run dev`): el cambio queda pendiente mientras `/health` diga que hay alguna persona conectada (campo nuevo `humans`, sin bots) y el servidor se reinicia cuando sale la última. Enter en la terminal lo fuerza. El modo de antes queda en `npm run dev:watch`.
+- **Probado de punta a punta** en el puerto 3190: sin nadie, reinicia al cambiar un archivo; con un jugador en la sala, avisa y espera; al salir el jugador (más los 30 s de gracia de la sala), reinicia. Prueba: `node --test test/devServidor.test.js`.
+- **Para que aplique** hay que cerrar el `npm run dev` que esté abierto y lanzarlo otra vez: el que corre ahora sigue con `node --watch`.
+- **Lo que no arregla.** Con el servidor esperando, quien entre nuevo recibe el código de `shared/` del disco, más nuevo que el del servidor (el aviso `staleCode` de siempre). Y aparte del servidor, hoy hubo congelados de 4 a 21 s en el navegador del usuario (Intel UHD 620) mientras otros chats corrían navegadores de prueba con 29 bots en el mismo equipo: eso también se siente como un tirón, y no se tocó.
+- **Choque de puertos.** Las pruebas de este chat usaron el 3100, el mismo puerto del servidor del usuario; a las 13:31 su servidor no pudo arrancar por eso. Desde ahora las pruebas van del 3190 en adelante (anotado en `CLAUDE.md`).
+
+## Las zonas de impacto siguen a la cabeza al mirar arriba y abajo (27 de diciembre de 2026)
+
+Tercer paso de la lista de cinemática inversa («mirar hacia donde se apunta»). **El dibujo ya lo hacía**: torso, cuello y cabeza siguen la mirada (`soldierAvatar.js`, paso 2 de la pose) y el servidor inclinaba las zonas con ella. Lo que no cuadraba eran las zonas con el dibujo.
+
+- **Medido con la receta de `tools/hitbox_measure.mjs`** (centro de la cabeza dibujada frente al de su zona; su radio es 13 cm). De frente coincidían (3 cm). Mirando abajo la cabeza dibujada baja y la zona no bajaba: 8 cm de diferencia a 0,5 rad y 17 a 1 rad de pie; 21 agachado andando. Mirando arriba la zona se echaba atrás menos que el dibujo: 9 cm a 1 rad de pie, 15 agachado andando.
+- **Arreglo** (`hitboxLook`, `hitboxWaistY` y `rayHitsBody` en `shared/hitbox.js`): mirando abajo las zonas de encima de la cintura, además de adelantarse, bajan (14 cm la cabeza a 1 rad, con el ángulo elevado a 1,5); mirando arriba se echan atrás con 0,44 m por metro y radián en vez de 0,30; y agachado la cintura desde la que se mueven es 0,75 m en vez de 1 m.
+- **Después:** de pie, 4 cm o menos en toda la mirada; andando, 8 o menos; agachado andando, 8 o menos.
+- **Sin tocar.** Agachado y quieto, el centro de la zona de la cabeza va 13 cm por delante del punto medio de los huesos también de frente: esa cápsula está ajustada a la piel, no a los huesos, y no se cambió; respecto a ese punto de partida ahora se mueve con la mirada a 8 cm o menos. La puntería de los bots (`bodyPoint`) sigue sin contar la mirada del blanco.
+- **Cambia el combate:** un tiro a la cabeza de quien mira muy abajo o muy arriba ahora da donde se ve la cabeza. Lo usan el servidor y la distancia de puntería del cliente (el mismo código). **Hay que reiniciar el servidor.**
+- Pruebas: `miraZonas` (nueva). Pasan `hitbox`, `cover`, `melee` y `bulletSim`. Sin probar en una partida.
+
+## Mapa nuevo: Castillo San Felipe (27 de diciembre de 2026)
+
+Escenario pequeño nuevo, `castillo_san_felipe`, elegible en la sala y en Resurgimiento y Carrera de armas como el Pueblo atómico y el Carguero.
+
+- **Planta real.** Predio, murallas y plataformas salen de OpenStreetMap (`tools/colombia/castillo_datos.mjs` → `shared/map/scenarios/castillo.data.js`). Las alturas son aproximadas, puestas a mano.
+- **Todo es terreno.** `shared/map/scenarios/castillo.js` arma una rejilla de alturas de 50 cm con las plataformas, el talud de las murallas, los pretiles y las rampas. El jugador choca con las murallas como con un barranco; no hay cajas de choque para ellas. Los objetos sí chocan: garitas, cañones, muros bajos, cajas, barriles, palmas, la casa de la cima y el monumento.
+- **Rampas.** La de acceso sube en zigzag desde la calle; cinco más unen las plataformas hasta la cima y terminan en un descanso llano de 3,5 m. La plataforma pequeña del sur no tiene subida y ahí no sale nada; tampoco en los patios cerrados entre murallas (`castilloReachable`).
+- **Disparos y bots.** Los rayos de Rapier y la malla de navegación usaban la rejilla de 2 m del mapa, que redondeaba murallas y no veía los pretiles: una bala los cruzaba. Ahora el castillo entrega una malla fina de unos 115.000 triángulos (`map.collisionMesh`) y hunde la rejilla de 2 m en esa zona (`map.physicsHeightGrid`). Los dos campos son nuevos y los leen `shared/physics/rapierWorld.js` y `server/nav/navGeometry.js`; un mapa que no los trae sigue igual.
+- **Pasos anchos.** La malla de los bots (agente de 0,4 m en celdas de 0,4 m) no pasa por menos de unos 2,5 m. Por eso se recortaron la punta norte de la plataforma intermedia y un pico de la batería del norte, tres rampas son más angostas y los cañones no van junto a las rampas.
+- **Dibujo.** `npm run castillo` (`tools/bake_castillo.mjs`) escribe el modelo con las mismas medidas. En el cliente entra por `scenarioPieces.js` como una sola pieza, con material de edificación (`cocoraAssets.js`) para conservar el color por vértice.
+- **Alrededor.** Mar al nivel del agua del valle (`biome: 'ocean'`), calles y edificios de fuera del área de juego solo de decorado, sin reja en el borde y sin pasto sembrado (`map.groundCover: false`, nuevo en `groundCover.js`).
+- **Vegetación del juego.** Las palmas hechas por código salieron del modelo. Ahora hay 46 palmas de selva, 26 plátanos y 34 arbustos de sigilo, los mismos modelos del valle (`unityNature.js`), en la ladera y al pie del cerro. Van en `map.props` y los siembra `buildInstancedEnvironment`, que antes se saltaba en todos los escenarios: ahora corre si el mapa trae `plantProps: true` (`world.js`). Los troncos chocan donde están en el modelo (`natureTrunk`) y los arbustos esconden como en el valle (`stealthBushGrid`).
+- **Repaso del mapa (27 de diciembre).** Revisado con 20 fotos de cerca tomadas en el juego. Arreglado: merlones que quedaban medio en el aire junto al hueco de una rampa o salían por una esquina aguda (`parapetMargins`), trozos sueltos de banqueta, tapas de cajas y muros con la textura estirada (ahora se proyecta según la cara), cajas, barriles y cureñas sin textura (madera nueva), la calle lisa (concreto nuevo) y los pisos de rampa a 2 cm del piso que tapan (ahora 4,5 cm). Las murallas son algo más claras.
+- **Modelo más liviano.** Texturas en WebP: el `.glb` pasó de 6,0 a 2,0 MB. Los suelos (piso, césped y calle) ya no entran en la pasada de sombras: su material termina en `_sinsombra` y `scenarioPieces.js` lo respeta. Una pieza de escenario puede traer su altura (`piece.y`) en vez de apoyarse en el terreno.
+- **En trozos, pero pocos.** El modelo va en cuatro cuadrantes (`CASTILLO_CHUNK`), cada uno una pieza. Medido con la herramienta nueva `tools/perf/mapa_fps.mjs` en una Intel UHD 620, sin tope de fotogramas, en la peor vista: trozos de 80 m (32) daban 85 FPS; cuatro cuadrantes, 125; un solo trozo, 127. En esa gráfica pesan las llamadas de dibujo, no los triángulos. Con el tope normal el castillo va a 60 FPS, igual que el Pueblo atómico; los 12 FPS de antes eran del navegador de prueba. No hay medida sin tope del modelo anterior, así que no se sabe si esto lo hizo más rápido.
+- Fotos de carga y miniatura hechas con `tools/capture_cargas.mjs`; el castillo no entra en la portada.
+- Pruebas: `castillo` (se llega a pie a cada plataforma, aparición, puestos y botín) y las de mapas pequeños. En `mapasPequenos` la comprobación de «no se salió» ahora compara con el terreno bajo cada jugador, no con el del centro del mapa.
+
+Bots: en partidas simuladas de 3 a 5 minutos con 8 bots ninguno se quedó quieto más de 2 s, y subieron hasta la cima. La prueba `castillo` comprueba que su malla llega de la calle a cada plataforma.
+
+Sin probar: una partida con más gente. En el navegador de prueba el juego iba a unos 12 FPS; no medí en un equipo real.
+
+En `Modelos 3D/Colombia/` (no va a git) quedaron además una copia del castillo y la ciudad de Barranquilla en 64 cuadros `.glb` generada desde OpenStreetMap (`tools/colombia/bajar_osm.mjs` y `ciudad_osm.mjs`), con su visor (`node tools/colombia/visor.mjs`). No están en el juego.
+
+## Casas con la luz prendida de noche (27 de diciembre de 2026)
+
+De noche el servidor cerraba las contraventanas de las 76 ventanas de las casas del Cocora, así que no había por dónde ver una luz. Decisión del usuario: abrir algunas.
+
+- **Qué casas** (`litHouseIds` y `HOUSE_NIGHT_LIGHTS` en `shared/map/destructibleHouses.js`): un tercio de las casas con arbolito, elegidas por la semilla de la partida, las mismas en servidor y cliente (5 de 15 con la semilla 7).
+- **Servidor** (`applyHouseOpenings` en `server/room/interactables.js`): de noche, en cada una de esas casas empiezan abiertas las contraventanas de las 2 ventanas más cercanas al bombillo (`litWindowIds`; al azar por toda la casa quedaban abiertas ventanas de cuartos a oscuras); las puertas siguen cerradas y las demás casas, cerradas del todo. **Cambia el juego:** por esas ventanas se mira y se dispara hacia adentro, y se cruzan con el salto por ventana.
+- **Cliente** (`buildHouseNightLights` en `client/js/world/destructibleHouses.js`): un bombillo claro colgado a 2,15 m sobre el arbolito (siempre en un cuarto cerrado y bajo techo) y su ancla de luz, que alumbra el cuarto con las 6 luces puntuales de `lights.js`. El grupo solo se ve de noche. Si a la casa le cae un fragmento, se queda sin luz (`turnOffHouseLight`): el bombillo no puede quedar colgado del aire.
+- Pruebas: `casasEncendidas` (nueva) y la primera de `puertasDiaNoche`, cambiada: de noche ya no «todo cerrado», sino solo contraventanas de casas encendidas. Pasan `fincasDestructibles`, `arbolitosCasas` y `gameRoom`.
+- **Visto en una partida de noche** (práctica, Cocora, con vistas de la escena desde cámaras puestas a mano): adentro el cuarto queda alumbrado en cálido con el bombillo sobre el arbolito; desde afuera se ve la ventana encendida y la luz en el pasto a 18 m. La luz puntual quedó en 3,6 con alcance 12 m y caída 1,3: con 1,5 el cuarto se veía desde afuera igual de oscuro que la noche. No tiene sombras, así que también aclara algo el muro y el suelo de afuera. En una casa del pueblo (`finca_modular_v1`) el cuarto se ve más apagado por la ventana. El halo del bombillo no se vio: en esa carga el postproceso estaba apagado; el de las farolas sí se vio en otra.
+- **Arreglo de paso: las partidas de noche empezaban con luz de día** (`syncTestFieldScene` en `client/js/main.js`, desde el 21 de diciembre). Al empezar cualquier partida se reinicia el entorno del campo de pruebas, y ese reinicio devolvía el cielo a los colores de arranque y borraba la intensidad base del sol, que volvía a 1,48. Ahora vuelve a aplicar la hora de la partida. Medido: sol 1,48 antes, 0,42 después.
+- **Hay que reiniciar el servidor** para que tome el cambio.
+- **Falla que ya estaba, resuelta:** la segunda prueba de `puertasDiaNoche` (salto por ventana) da 21 de 24 ventanas cruzadas en `finca_destructible_v2`. No pasa por este cambio (falla igual corrida sola). **Causa encontrada:** en el último commit la finca tenía 4 ventanas y se cruzaban todas; el modelo nuevo (`finca-bloques-v3`, sin commit) tiene 8 y un baño en la esquina de atrás al este. El muro norte del baño (`Muro_Bano_Norte_Tramo`, z = −1,10, de x = 2,70 a 5,38) llega al muro este justo en la mitad de la ventana de ese costado (z = −1,35, de −2,20 a −0,50): media ventana da a la alcoba y media al baño, y quien salta cae contra el muro. Es la misma ventana en las tres casas (local 5,38; −1,41). **Arreglado** (a pedido del usuario), en `houseBuilder.ts` de ese modelo: el muro norte del baño pasó a z = −0,25, con lo que la ventana queda entera dentro del baño, y `Muro_Bano_Oeste_S` se alargó hasta ahí (1,35 m). El baño mide ahora 2,0 × 3,0 m de muro a muro (antes 2,0 × 2,0) y entre él y el muro del medio queda un rincón de 1,1 m de ancho abierto al hall. Rehorneado con `npm run casas`: cambiaron `finca_destructible_v2.glb` y `eraCollisionProxy.data.js`; también salieron distintos `finca_destructible.glb` (no sale idéntica dos veces) y `centro_medico_pueblo.glb`, sin que se tocaran sus modelos; `casas3d.data.js` quedó igual. Huella del mapa regenerada (`mapFingerprint.golden.json`). Se cruzan las 24 ventanas de las tres fincas y pasan `puertasDiaNoche` (las dos), `mapFingerprint`, `shared`, `fincasDestructibles`, `arbolitosCasas`, `casasEncendidas`, `medirCasas`, `eraCollisionProxy`, `paracaidasCasas`, `edificiosPueblo` y `puebloSalento`. Sin ver la casa en pantalla.
+
+## Luces que el brillo toma: farolas, faros y estrella (27 de diciembre de 2026)
+
+El brillo del postproceso (`core/postFx.js`, calidades media y alta) solo toma lo que pasa de 0,6 de luminancia lineal, y la escena se dibuja en 8 bits: subir una emisión por encima de 1 no da más halo, solo la aclara hasta blanco.
+
+- **Medido en la escena de noche.** En el Malecón casi todo ya pasaba (faroles, bombillos del toldo, Luna del Río: 0,88 a 0,98). En el Cocora las farolas no tenían nada que brillara: son una sola malla con textura.
+- **Farolas del Cocora** (`client/js/world/lampGlow.js`): de noche, un elipsoide aditivo cálido en cada cabeza de luz, una malla instanciada para las 37. Las posiciones de las cabezas (`LAMP_HEADS`) están medidas sobre los tres modelos; si cambia un `streetlight_*.glb`, hay que volver a medirlas. Lo prende `applyTimeOfDay`.
+- **Faros de los vehículos hechos por código** (`setVehicleNightLights` en `vehicleModels.js`): de noche el material `light` pasa a `#ffe9b8` × 1,3. Los carros civiles de GLB no cambian.
+- **Postes del Pueblo atómico:** el bombillo pasa de `#ffe2a0` a `#fff0c4`. **Estrella del árbol de Navidad:** emisión `#ffd27a` × 1,6 (traía `#b27b20`).
+- **Lo que no se puede con este brillo:** las luces rojas, verdes y azules (semáforos, puente levadizo, aleta, luces rojas y azules del árbol). Un rojo puro no pasa de 0,21 de luminancia; para que suelten halo habría que aclararlas hasta rosado, o dibujar la escena en media precisión.- Prueba: `node --test test/lampGlow.test.js`. Con ella pasan `vehicleModels`, `civilVehicles` y `puebloAtomico`, y el lint de lo tocado. Las farolas se revisaron en una vista de la escena de noche; el halo en una partida real, los faros, los postes y la estrella no se miraron en pantalla (el navegador de prueba iba a 4 FPS).
+
+## Disparar corriendo: las balas bien apuntadas ya dan (26 de diciembre de 2026)
+
+Reporte: corriendo, con la cruz sobre un rival cercano, los tiros no hacían daño; quieto sí.
+
+- **Causa.** El servidor acepta el origen del disparo que manda el cliente solo si está cerca de donde él tiene al jugador; si no, usa su posición y conserva la dirección del cliente, con lo que la bala sale en paralelo y pasa a un lado. El margen era fijo, 2,1 m. Pero el cliente va por delante del servidor: la cola de pasos guarda hasta 150 ms en marcha normal (`INPUT_QUEUE_CATCHUP`), más lo que aún no llegó y los atascos de la red (`logs/tirones-*.log` muestra varios de 150 a 350 ms en movimiento). A 8,2 m/s eso son 1,2 a 3 m, y la boca del arma en tercera persona suma medio metro.
+- **Reproducido** con un tiro sin dispersión al pecho de un rival a 8 m: da hasta 1,5 m de adelanto y falla desde 1,8 a 2 m, hacia cualquier lado.
+- **Arreglo** (`shotOriginSlack` en `server/room/combat.js`): el margen es 2,1 m más la velocidad por el tiempo de adelanto (pasos en cola × 1/60 s + 0,12 s), con tope de 8 m. Quieto sigue en 2,1 m; esprintando con la cola normal, unos 4,3 m. Los bots no cambian. De pasajero cuenta la velocidad del vehículo. La línea de vista entre las dos posiciones se sigue exigiendo, así que no se dispara a través de una pared.
+- **No se tocó la dispersión.** Un fusil de cadera esprintando abre un cono de ±0,027 rad (unos ±20 cm a 8 m, ±40 cm a 15 m) y la cruz lo muestra; eso es de diseño (`shared/spread.js`).
+- Prueba: `node --test test/origenDisparo.test.js`. Con ella pasan `hitbox`, `bulletSim`, `cover`, `melee`, `dispararCorriendo` y `civilVehicles`. Sin probar en una partida real.
+- **Hay que reiniciar el servidor** para que tome el cambio.
+
+## Propuesta: Valle del Cocora a 960 × 960 m (26 de diciembre de 2026)
+
+Solo un plan, sin código: [docs/PLAN_COCORA_960.md](docs/PLAN_COCORA_960.md). Para partidas de hasta 50 jugadores el mapa de hoy deja 8 200 m² por jugador (PUBG Haven, 31 250). El plan pide medir antes 50 participantes en el mapa actual, luego hacer que el tamaño sea del mapa y no una constante, y solo entonces agrandar el terreno y llenarlo. Pendiente de que el usuario decida si se hace.
+
+**Fase 0 medida (mismo día).** Con 50 participantes el servidor va sobrado (tick de 4,3 ms de mediana y 18 ms como máximo, de 50) y la red son unos 33 KB/s por jugador. El cliente no llega en la Intel UHD 620: en el avión baja de 16 a 10 FPS con la CPU en 76 ms por fotograma, y en el suelo hay parones de hasta 1 s. Las tablas están en el plan. Para medirlo se agregó `MAX_BOTS` (variable de entorno, `server/room/constants.js`; por defecto 8, como siempre) y a `tools/perf/game_perf.mjs` la opción `GAME_PERF_BOT_COUNT` y un escenario dentro del avión. Esa herramienta estaba rota desde que existe la ventana de Novedades, que en un navegador nuevo se abre sola y tapaba el botón de entrar: ahora la cierra.
+
+### Personajes más baratos cuando hay muchos, sombras del avión y recuadro de la bebida (26 de diciembre de 2026)
+
+Sale de la fase 0: con 49 bots en la bodega del avión la CPU gastaba 71–76 ms por fotograma. El perfil (`GAME_PERF_PROFILE=1`, que ahora reparte la CPU por función y por llamador en cada escenario) dio tres causas.
+
+- **Huesos dentro del avión** (`client/js/player/avatarMatrices.js`). El atajo que evita recalcular un hueso si nada cambió quedaba anulado cuando el soldado cuelga de algo que no es la escena (la bodega, un vehículo): cada pregunta del IK recalculaba la cadena entera. Eran 1 424 multiplicaciones de matrices por soldado sentado y ahora son 189. Se compara la matriz del padre en vez de darla siempre por cambiada. Las poses salen idénticas bit a bit (huella de 49 soldados en una bodega en movimiento, y `AVATAR_BENCH_COMPARAR` en los 26 estados animados en cada fotograma).
+- **Multitud** (`animLod.js`, `network.js`). Con todos a menos de 28 m la distancia no rebajaba nada. Ahora cuenta el puesto por cercanía entre los que se ven: del 10 en adelante se animan cada 2, 3 y 4 fotogramas, y del 12 en adelante van sin sombra y con la malla de nivel 1 (35 % de los triángulos). Con 8 bots nadie llega al puesto 10 y no cambia nada. La animación a saltos va ahora por turnos (`animSlot` en `soldierAvatar.js`) para que no se actualicen todos en el mismo fotograma.
+- **Sombras en el avión** (`perfRelief.js` `shadowRedrawDue`, `main.js`). El mapa de sombras se rehace cada 2 fotogramas en calidad media y hasta cada 12 con el alivio de rendimiento. En tierra no se nota, pero el avión avanza metros entre un mapa y otro y su sombra se quedaba atrás: parpadeaba. Dentro del avión o de un vehículo se rehace al avanzar 0,5 m. Medido en calidad media con el alivio activo: 38 mapas por segundo en el avión frente a 7 en el suelo.
+
+Medido con `game_perf.mjs`, calidad alta, 1366 × 768, resolución fija, Intel UHD 620, dos corridas de cada una:
+
+| En el avión con 49 bots | Antes | Después |
+|---|---|---|
+| FPS | 10,1 y 11,8 | 14,0 y 14,3 |
+| CPU por fotograma | 76 y 71 ms | 51 y 53 ms |
+| Triángulos | 3,1 y 3,4 M | 1,9 y 1,7 M |
+| Llamadas de sombra | 170 | 100 |
+
+En el suelo con 49 la CPU queda en 28 ms y el límite es la gráfica (14 FPS; con 8 bots, 17). Lo que queda en el avión: unos 17 ms de dibujo de la escena (422 llamadas, unas 7 por personaje: cuerpo, contorno, arma, guantes y placa), 12 ms de animación y 8 ms de sombras. El material de sombras compartido cambia de programa entre cuerpo y arma (unos 2 ms): no se tocó.
+
+**Bebidas.** No se veían por dos motivos: solo salen dentro de los regalos (17–19 de los 195 de una partida traen una) y el recuadro donde se guarda estaba oculto hasta llevar una. Ahora el recuadro está siempre, con «Bebida 0» (`hud.js`, `style.css`).
+
+Pruebas: `animLod`, `avatarMatrices`, `perfRelief` (casos nuevos) y 93 de animación, personajes y bebidas.
+
+**Suite completa antes de subir (27 de diciembre de 2026).** 2 271 pruebas. Se corrigió lo que venía del commit del pueblo de Salento: `map.salentoTown` va siempre en el mapa (`null` fuera del Valle), porque los escenarios pequeños y el mapa plano deben tener la misma forma que el Valle; y `giftLoot` ya no exige arma a los cofres temáticos de los edificios grandes. La huella del mapa (`mapFingerprint.golden.json` y `DEFAULT_MAP_FINGERPRINT` de `shared.test.js`) se regeneró con las casas rehorneadas. Quedan dos fallos: «salto por ventana en las casas» de `puertasDiaNoche` (en la finca de un cuarto se cruzan 21 ventanas de 24 desde el rehorneado de las casas; resuelto después corriendo el muro del baño, ver «Casas con la luz prendida de noche») y `botsMalecon`, que falla a ratos también en lo ya subido.
+
+## Mochila en forma de rueda, con qué hace cada cosa (27 de diciembre de 2026)
+
+La mochila dejó de ser una lista: ahora es una rueda de ocho sectores. Aún sin commit.
+
+- **Sectores (teclas 1–8, el 1 arriba y en el sentido del reloj):** mano, secundaria, principal 1, principal 2, arrojadizas, curas, bebidas y drones. Un sector sin nada sale apagado y dice «vacío».
+- **Manejo.** Apuntar: mover el ratón hacia el sector (por dirección desde el centro) o pulsar su número. Si el sector lleva varias cosas, la rueda del ratón o las flechas del centro pasan a la siguiente («+N» en el sector). Usar: clic, Enter o el mismo número otra vez. `I`, `Esc` o un clic fuera cierran sin hacer nada. En pantalla táctil el primer toque apunta y el segundo usa.
+- **Qué hace al usar.** Arma: a la mano. Arrojadiza: queda elegida y en la mano (la `G` la lanza). Cura: se usa. Bebida: queda elegida (la `L` la toma). Dron: se lanza o se va a su cámara.
+- **Descripción en el centro.** Nombre, cantidad y qué hace, sacado de los datos del juego y no escrito a mano: daño por bala o por golpe, multiplicador a la cabeza y cargador (`WEAPONS`); daño, radio, mecha o duración de cada arrojadiza (`EXPLOSIVES`); vida y segundos de cada cura (`LOOT_TYPES`, `healDurationMs`); efecto y duración de cada bebida (`DRINKS`). Si cambia el balance, el texto cambia solo.
+- **Debajo de la rueda:** una línea con la munición de reserva, el chaleco, el escudo, las miras y el silenciador.
+- **Archivos.** `buildWheel`, `wheelFootnote` y `wheelSectorAt` en `client/js/ui/backpackModel.js`; el dibujo y el manejo en `client/js/ui/backpackPanel.js`. `buildBackpack` (la lista por grupos) sigue en el modelo con su prueba, pero ya no se dibuja.
+- **En Práctica** se llevan todas las armas: el sector 3 las recorre con la rueda del ratón y el 4 muestra la misma lista.
+- Prueba: `mochila` (6 casos). Probado en el navegador en Práctica: apuntar con el ratón, cambiar con la rueda, sacar un arma con clic, elegir una arrojadiza con el número dos veces y cerrar con `Esc`; sin errores en la consola. **No se probó en móvil ni en pantalla ancha.**
+
+## Prueba con botín real y objetos de regalo que no se podían recoger (27 de diciembre de 2026)
+
+Prueba en el navegador de las bebidas, la barra rápida y la mochila con botín de verdad. Aún sin commit.
+
+- **Cómo se probó.** En Práctica (servidor aparte, puerto 3110), yendo con `net.devTeleport` a regalos que traían bebidas y abriéndolos con `E`. Se recogieron chicha y lulada al pasar, sin soltar ninguna; la barra mostró «CHICHA +1», la tecla `6` pasó a «LULADA +1» con su aviso, la `L` la tomó («9 S» y la casilla en su color) y la mochila mostró las dos, con la elegida marcada y el agua de panela apagada.
+- **No se pudo en una partida con bots.** Con la ventana del navegador fuera de la vista el juego corre a 2 cuadros por segundo y el personaje murió dos veces antes de recoger nada, sin que ningún bot lo matara (la tabla final mostraba 0 bajas a todos). No se averiguó de qué murió; no se saca conclusión de eso.
+- **Fallo encontrado y arreglado: objetos de regalo enterrados.** La tercera bebida quedó en el suelo: el aviso decía «[E] RECOGER AGUA DE PANELA» y ni al pasar ni con `E` se recogía. `openGift` (`server/room/loot.js`) busca hacia un lado un sitio con línea de visión desde el regalo; si en tres intentos no lo hay, dejaba el objeto a 0,6 m sin mirar, y con el regalo sobre un mueble caía dentro del mueble, donde `canPlayerReachLoot` no lo alcanza. Medido abriendo los 195 regalos de un mapa: 5 de 428 objetos sin alcance. Ahora prueba los otros siete lados y, si ninguno sirve, lo deja junto al regalo y a su altura. Tras el arreglo: 0 de 431 y 0 de 428 en dos mapas. Prueba: `regalosAlcance`. Es anterior a los cambios de bebidas de hoy y afecta a cualquier objeto, no solo a las bebidas.
+- **Barra rápida en pantallas de hasta 1100 px.** Con una bebida elegida y los dos drones la fila llegaba a las ranuras de armas y la casilla del Halcón quedaba tapada: ahora lo que no cabe baja a una segunda fila (`style.css`).
+- **Sin probar todavía:** los regalos con drones y con escudo no se abrieron en la prueba (el teletransporte no dejó al personaje a su alcance; no se investigó), pantalla ancha y móvil.
+
+## Mochila: panel con todo lo que se lleva (27 de diciembre de 2026)
+
+Segunda parte del inventario. Aún sin commit.
+
+- **Qué es.** Un panel con cuatro grupos: armas y munición, arrojadizas, curas y bebidas, protección y equipo (chaleco, escudo, drones, miras y silenciador). Lo que no se lleva sale apagado y no se puede tocar.
+- **Cómo se abre.** Tecla `I` (acción `backpack`, reasignable en Ajustes) o tocando la barra rápida con el ratón suelto o en pantalla táctil. Se cierra con `I`, `Esc`, la ✕ o un clic fuera. Suelta el ratón mientras está abierta y lo vuelve a capturar al cerrar. Se cierra sola al morir o caer abatido. La `I` del resumen de muerte no choca: ese solo escucha con el jugador eliminado.
+- **Qué hace un toque.** Arma: a la mano (`trySwitchWeapon`). Arrojadiza: queda elegida, la que lanza la `G`. Bebida: queda elegida, la que toma la `L`. Botiquín o venda: se usa y la mochila se cierra.
+- **Archivos.** `client/js/ui/backpackModel.js` arma la lista (sin pantalla, se prueba en Node) y `client/js/ui/backpackPanel.js` la dibuja y se redibuja cada 200 ms si cambió algo. La conexión está en `main.js` (`backpackPanel`, `canOpenBackpack`).
+- Prueba: `mochila` (4 casos). Probado en el navegador en Práctica (puerto 3110): abrir con `I`, elegir molotov, sacar el AK-47 y cerrar con `Esc` sin que salga el menú de pausa; sin errores en la consola. **No se probó en móvil ni en una partida con botín real.**
+- **Pendiente:** en Práctica salen las 22 armas y la lista pide desplazarse; soltar objetos desde la mochila; montar miras por arma.
+
+## Barra rápida: una casilla por cosa (27 de diciembre de 2026)
+
+Primera parte del inventario (la mochila que se abre con una tecla queda pendiente). Aún sin commit.
+
+- **Consumibles** (`.consumables-row` en `index.html`, bajo la vida): las fichas de texto pasaron a casillas `.q-slot` con tecla, icono, nombre y cantidad: botiquín (`H`), venda (`Q`), bebida (`L`) y los dos drones (`J`, `K`). Sin nada que usar la casilla se ve apagada (`q-empty`), no desaparece. La curación no cambia.
+- **Bebida:** a la izquierda la elegida y «+N»; a la derecha, los segundos que le quedan a la que se tomó, y la casilla toma su color.
+- **Drones:** la casilla dice cuántos hay guardados o «en el aire» (`updateDroneSlot` en `hud.js` lee `droneControl.items` y `active`). Las fichas de abajo a la izquierda (`drone-chips`) ya no se muestran: `refreshChips` solo las oculta.
+- **Arrojadizas:** la ficha «G Bomba» se quitó; la ranura 5 de las armas muestra el tipo elegido, su cantidad y «+N» de los demás (`updateThrowableSlot`, nombres cortos en `THROWABLE_SHORT`). Una arrojadiza nueva necesita su nombre corto ahí.
+- **Ancho:** hasta 1100 px de pantalla las casillas van sin nombre (queda el icono; la bebida sí lo conserva) para no llegar a las ranuras de armas.
+- Probado en el navegador en Práctica (servidor aparte, puerto 3110) a ~1024 px de ancho: casillas, drones y bebida elegida con efecto. Las bebidas y el dron se pusieron a mano desde la consola; **no se probó recogerlos en partida, ni en pantalla ancha, ni en móvil**.
+- La mochila se hizo después (ver arriba).
+
+## Bebidas: una de cada una y tecla para elegir (27 de diciembre de 2026)
+
+Antes se llevaba una sola bebida. Ahora se lleva una de cada una (hasta tres). Aún sin commit.
+
+- **Servidor.** `p.drink` (texto) pasó a `p.drinks` (lista de ids, en el orden en que se recogieron). `takeDrinkItem` la recoge siempre al pasar si no lleva esa; ya no hay cambio a mano ni se suelta ninguna. `handleDrink(id, wanted)` toma la pedida si la lleva y, si no, la primera. El campo privado de `SELF_STATE` y de `LOOT_PICKED` es `drinks`.
+- **Elegir.** Cuál toma la `L` lo guarda solo el cliente (`drinkSel` en `controller.js`); la tecla `6` pasa a la siguiente (`cycleDrink`) y sale un aviso con su efecto. `C2S.PLAYER_DRINK` lleva `{ drink }`, saneado en `validation.js`. Ayudas en `shared/drinks.js`: `carriedDrinks`, `drinkToTake`, `nextDrink`.
+- **HUD.** El recuadro muestra la elegida y «+N» con las demás. El aviso del suelo dice «RECOGER» o «YA LLEVAS…»; el caso «CAMBIAR» se quitó.
+- **Hay que reiniciar el servidor:** cambian `shared/protocol.js` y `shared/snapshotCodec.js`.
+- Prueba: `bebidas` (11 casos). También pasaron `snapshotCodec`, `pingsYBotTactics`, `connections`, `gunGame` y `downed`, el lint de los archivos tocados y los tipos. **No se probó en el navegador.**
+- **Pendiente:** en móvil no hay botón para elegir (el botón «Bebida» toma la elegida, que es la primera recogida). Se resuelve con el inventario propuesto: una rueda o barra donde se toca la bebida.
+
+## Bebidas: el aviso dice por qué no se recoge (26 de diciembre de 2026)
+
+Un jugador reportó que no podía agarrar las bebidas. Aún sin commit.
+
+- **Qué pasaba.** La recogida funciona: en una simulación del servidor se abrieron los 195 regalos de un mapa y las 18 bebidas que cayeron se podían recoger al pasar. El problema es la regla de llevar una sola, que el juego no explicaba. Con una bebida encima, la del suelo no se recoge al pasar; si es de otra clase hay que cambiarla con E, y si es de la misma no se recoge de ninguna forma. El aviso decía siempre «[E] RECOGER» y, con una igual, la tecla no hacía nada. En Práctica se nota más: tomar la bebida no la gasta, así que tras la primera ya no se recoge ninguna otra al pasar.
+- **Arreglo.** `drinkPickupCase` (`shared/drinks.js`) da el caso y `client/js/world/loot.js` lo dice: sin bebida, «[E] RECOGER CHICHA»; con otra, «[E] CAMBIAR AGUA DE PANELA POR LULADA»; con la misma, «YA LLEVAS CHICHA · [L] PARA TOMARLA». La regla del servidor no cambia. Prueba: `bebidas`.
+- **Comprobado en Práctica:** recoger sin llevar ninguna («Recogido: Chicha» y su indicador en el HUD) y el aviso y el cambio con E llevando otra. El caso de la misma clase solo con la prueba: no salieron dos iguales en el suelo.
+- Decidido el 27 de diciembre: se lleva una de cada una (ver arriba).
+
+## Paracaídas: el cuerpo colgado se mece (26 de diciembre de 2026)
+
+Con el paracaídas abierto el cuerpo quedaba en una postura fija («vertical estricta», `animation.js`): piernas quietas, sin vaivén. Aún sin commit.
+
+- **Qué hay.** `client/js/player/chuteSwing.js`: un péndulo con rebote para el tronco (0,55 vaivenes por segundo) y otro, más suelto, para las piernas. Al acelerar, frenar o virar el cuerpo se atrasa, se pasa y vuelve; las piernas reciben el empujón al revés y tardan en seguirlo. Al abrirse la tela hay un tirón: el tronco se va atrás y las piernas adelante. Quieto, sigue un mecido lento de fondo con desfase distinto por jugador, y cada pierna se mece por su lado. Al frenar (S) las dos manos bajan los mandos y las piernas se recogen adelante; al virar baja la mano de ese lado y la cabeza mira hacia allá.
+- **Dónde se aplica.** `soldierAvatar.js` lo avanza junto al estado aerodinámico y lo suma a `flight` (giro desde los hombros, `CHUTE_HARNESS_UP`, no desde la cintura), a las piernas, la columna, el cuello y las manos; la tela acompaña un 30 %. Entra y sale con `aero.chuteWeight` y al tocar el suelo se apaga sin rebote. Es solo dibujo: no toca la simulación, la zona de impacto ni la cámara. Vale para el jugador propio en tercera persona y para los demás.
+- **Medido en Práctica** (soldado, tela normal, abriendo a 190 m): en la apertura el tronco se va 9° atrás a los 0,3 s y los pies 32 cm adelante, y a 1,1 s ya rebotaron 14 cm al otro lado. Pasados 9 s, con el mecido de fondo anterior al último ajuste: 2,2° de cabeceo y de balanceo y 5 cm en los pies; después se subió un 30 %. Prueba: `paracaidasVaiven`.
+- **Sin probar:** el último ajuste del mecido de fondo en el juego (solo con la prueba), los paracaídas de una mano (sombrilla, globos) y la bicicleta, y verlo en otro jugador. En las pruebas con el navegador la tecla F quedaba pegada y cerraba la tela: es del arnés de prueba, no del juego.
+
+## Cultivos sin árboles en medio y disparo al correr (26 de diciembre de 2026)
+
+Dos ajustes pedidos tras jugar el pueblo. Aún sin commit.
+
+- **Parcelas de café despejadas.** El rectángulo de cada parcela solo existía en el dibujo del cliente, así que el reparto de naturaleza no lo conocía y dejaba palmas, árboles, rocas, muros, barriles o bancas en medio de las hileras (de 11 a 22 objetos por mapa en las semillas medidas). Ahora el rectángulo está en `shared/map/coffeePlots.js` y `buildProps` (`shared/map/props.js`) quita lo que cae dentro, con 1 m de margen: el objeto reserva su sitio como antes, pero no choca, no entra en su lista y al final se borra su reserva (`SpatialExclusionGrid.unregister`), para que las hileras sigan de largo. Hecho así, el resto del mapa queda exactamente donde estaba: comparado con el mapa anterior en tres semillas, ningún objeto se movió. Los árboles del borde y de las esquinas se quedan. Prueba: `cultivosLibres`.
+- **Disparar corriendo.** Antes se disparaba en pleno esprint con el arma cruzada delante del pecho (tercera persona) o bajada (primera). Ahora cada disparo de un arma de fuego corta el esprint 0,4 s (`MOVEMENT_CONFIG.sprintFireHoldSec`): el arma sube a apuntar y el personaje sigue al trote (5,5 m/s en vez de 8,2), sin detenerse; si se deja de disparar con Shift apretado, vuelve a esprintar. No aplica a puños, armas blancas ni granadas. El cliente lo marca en cada paso con el botón nuevo `PLAYER_INPUT_BUTTONS.FIRE_HOLD` (noveno bit: la máscara de `server/validation.js` pasó de `0xff` a `0x1ff`), así que la predicción y el servidor simulan lo mismo. En tercera persona el arma sube desde el primer tiro aunque el cuerpo aún no haya frenado (`justFired` en `selectCarryPose`). Prueba: `dispararCorriendo`.
+- **Zona del Cocora en 6 minutos.** `STORM_PHASES` (`shared/config.js`) pasó de 3 min 17 s a 6 min desde que todos aterrizan hasta el cierre total: esperas de 70, 45, 35, 25 y 20 s (antes 28, 18, 15, 12 y 10) y cierres de 48, 38, 32, 26 y 21 s (antes 32, 26, 22, 18 y 16). Los radios y el daño de cada fase no cambian. El borde va a 1,8-2,5 m/s (antes 2,4-3,75). El Gran Malecón (5 min 34 s) y los escenarios pequeños (3 min 35 s) quedan igual.
+- **Prueba de las marcas.** `pingsYBotTactics` fallaba desde que la `L` toma la bebida: exigía que `input.js` no nombrara `KeyL`. Ahora comprueba que la `L` no marca y que sí llama a `tryDrink`.
+- **Sin tocar:** las construcciones de época pueden caer en una parcela (pasa en la semilla 12345): moverlas cambia el reparto de todo lo que viene después. Los bots no usan el botón (se mueven con su propia lógica).
+- **Sin probar:** disparar corriendo con otra persona mirando (los tiempos se revisaron en Práctica y con pruebas, no en una partida con gente).
+
+## Bebidas con efecto temporal (25 de diciembre de 2026)
+
+Tres bebidas que dan una ventaja por unos segundos. Se lleva una sola, se toma al instante con `L` (botón táctil «Bebida») y todo lo decide el servidor.
+
+| Bebida | Efecto | Dura |
+|---|---|---|
+| Agua de panela | La zona no quita vida | 20 s |
+| Chicha | El daño recibido baja un 35 % (nunca a menos de 1; no cubre la zona, ahogarse ni abandonar) | 15 s |
+| Lulada | +5 de vida por segundo, también peleando | 12 s |
+
+- Catálogo y reglas del daño en `shared/drinks.js`; recoger, tomar y la curación en `server/room/drinks.js`. El daño se cambia en un solo sitio, al comienzo de `damagePlayer` (`combat.js`).
+- En el botín son el tipo `drink` con la bebida en `variant`. Cada mapa trae 5 de cada una mezcladas con el catálogo, más un 4 % del botín al azar (le quitó 1 punto a la munición y a las vendas y 2 al botiquín). Con una encima, otra solo se cambia a mano (`E`) y la vieja queda en el suelo. Los bots no las recogen.
+- La que se lleva viaja en `SELF_STATE` (`drink` en `PLAYER_PRIVATE_FIELDS`). Al tomarla sale `S2C.DRINK_USED` a toda la sala: el HUD del dueño muestra la bebida y los segundos que quedan, y a los demás se les dibuja un aro y un halo del color de la bebida (`client/js/world/drinkAura.js`). Quien entra a mitad de un efecto ajeno no ve ese aro.
+- Al morir el efecto se apaga; la bebida que se llevaba sin tomar se pierde (no va a la caja del muerto). En Práctica no se gasta.
+- En el suelo es una totuma hecha por código con el líquido del color de la bebida.
+- Prueba: `node --test test/bebidas.test.js`. Probado en el navegador en un servidor aparte: salen en los regalos, la totuma se ve, y el aviso y el contador del HUD funcionan. No se probó con dos jugadores a la vez (el aro visto por otro) ni en móvil.
+- Al correr las pruebas vecinas fallaron dos que no son de este cambio, sino del pueblo que otro chat está integrando: `arbolitosCasas` (el arbolito de `casa_pueblo_terraza` queda fuera de un cuarto) y `giftLoot` «todos con arma» (un cofre con chaleco y venda, sin arma).
+- **Pendiente:** súper salto y bebida de velocidad (tocan `playerController.js` y la predicción), y darle movimiento a la pose del aire antes de eso.
+
+## Edificios del pueblo de Salento: escuela, centro médico, bar y casa con terraza (25 de diciembre de 2026)
+
+Cuatro edificios nuevos por código en la calle del pueblo, destructibles como las fincas, con varios cofres adentro. Sin commit.
+
+| Carpeta (`Modelos 3D/Elementos 3D/Casas 3D/`) | Clave | Medida | Qué trae |
+|---|---|---|---|
+| `pueblo-casa-terraza` | `casa_pueblo_terraza` | 12,7 × 18,0 m | Sala, alcoba, cocina, baño, patio lateral, patio trasero y terraza sobre cocina y baño (escalera desde el patio) |
+| `pueblo-centro-medico` | `centro_medico_pueblo` | 14,9 × 17,6 m | Sala de espera, consultorio, urgencias con tres camillas, botica, baño y patio |
+| `pueblo-escuela` | `escuela_pueblo` | 25,6 × 20,0 m | Dos pabellones con el patio en medio: 4 salones, recepción, baños y pasaje al portón de atrás. Sus 25 ventanas son solo el vano |
+| `pueblo-bar` | `bar_pueblo` | 13,0 × 17,0 m | Salón con barra, billar y mesas, bodega, baño y patio con pérgola |
+
+- **Estilo.** Fachada a +Z, andén propio de adoquín de arcilla de 20 × 10 cm en espina de pescado con remate `Anden_Sardinel` (2,0 m de fondo, a 0,18 m), piso a 0,28 m, puertas de 2,60 m, ventanas a 1,0 m del piso sin reja, y por dentro baldosa de 20 × 20 cm en ajedrez blanco y negro o de un solo color. El damero rojo y crema del andén se probó y no gustó. Reglas en la sección 6 de `docs/CREAR_CASAS_3D.md`.
+- **En la calle** (`shared/map/salentoTown.js`). Norte: casa con terraza y bar pegados, callejón, escuela, finca de bloques. Sur: centro médico y casa con terraza pegados, callejón, finca modular v1, choza. Los edificios de pueblo (`TOWN_BUILDINGS`) van sin retiro, con el andén al borde de la calzada, y pared con pared con otro de pueblo (`joint`) salvo que la fila traiga `'callejon'` entre los dos. Solo salen en la calle: el reparto de casas por el valle los excluye, así que las demás fincas del mapa quedaron donde estaban.
+- **Cofres** (`HOUSE_CHESTS` en `shared/map/destructibleHouses.js`, `h.chests`). Además del regalo del arbolito: 6 en la escuela, 4 en el centro médico, 3 en el bar, 3 en la casa con terraza y 2 en cada finca modular. Van en el piso de adentro, bajo techo, entre paredes, y cada uno lo más lejos posible de los demás (caen en cuartos distintos). El servidor los llena por tema (`HOUSE_CHEST_LOOT` en `server/room/loot.js`): curaciones en el centro médico, bebidas y granadas en el bar, armas en la escuela. Llevan `houseChest`, no `houseGift`. Son regalos porque en Navidad todo el botín va en regalos; cuando el evento se quite, serán cofres como el resto. En el pueblo quedan 29 de estos (8 de arbolito y 21 cofres) más el botín suelto.
+- **Vanos abiertos.** Una ventana sin vidrio ni hojas se marca en el modelo con una caja invisible `vano_<nombre>` del tamaño del hueco. El horneado la escribe en `windows` con −1 contraventanas y el mapa le pone solo el alféizar (`sill` sin `windowId`), que `vault.js` salta como un muro bajo. No hay vidrio que romper ni entrada en `map.windows`.
+- **Entre cuatro paredes** (`isEnclosed`). Tres arreglos que salieron al poner los edificios: los rayos avanzan de a 0,2 m y se saltaban un vidrio o una puerta de 8 cm (ahora tienen margen), van a 0,45 y 0,9 m del sitio en vez de a 0,5 justos (corrían por el borde de las cajas de 0,25 m y el resultado dependía del redondeo) y son cinco, de los que deben dar cuatro (una columna ancha tapaba dos de tres). El arbolito de algunas fincas se corrió medio metro.
+- **Herramientas.** `tools/revisar_casa.mjs <carpeta>` revisa un modelo por código contra las reglas sin hornearlo; `tools/capturar_casas.mjs <carpeta>` saca desde el visor frente, calle, andén, atrás, planta, corte e interiores (`vistas.json` de la carpeta); el visor abre con `?casa=<carpeta>` y expone `window.__visor`. El visor y el horneado aceptan generadores con pueblo, escuela, medic, hospital, tienda, iglesia o cantina en el nombre.
+- **Medidas** (`node tools/medir_casas.mjs --id <clave>`): techos de 3,3 m o más y puertas de 1,5 × 2,6 m en los cuatro. Quedan por debajo del mínimo de 4,5 m los baños y bodegas, y los cuartos del centro médico (4,0 a 4,4 m de muro a muro por el grueso de la colisión).
+- **Comprobado.** `edificiosPueblo` (nueva, 4), `puebloSalento`, `arbolitosCasas`, `fincasDestructibles`, `puertasDiaNoche`, `paracaidasCasas`, `medirCasas`, `helicopterController`, `drones`, `vaultObstacles`, `mapFingerprint` y `shared` (huella nueva): 103 de 103; lint y tipos bien. La suite completa no se volvió a correr. En Práctica (servidor de prueba) se ven los edificios en la calle, se entra a la escuela y están los regalos; capturas en `capturas/pueblo/juego_*.jpg`.
+- **Andén de las fincas de la calle** (26 de diciembre). Las tres fincas de la calle (de bloques, modular v1 y choza) tienen una losa de adoquín igual a la de los edificios de pueblo: 18 cm de alto, hilada de remate de 10 cm hacia la calzada, del ancho del lote. No va en el modelo (esas fincas también salen por el valle): la define `salentoTownSidewalks` en `shared/map/salentoTown.js`, choca como caja pisable `town_sidewalk` desde `destructibleHouses.js` (después de levantar las casas) y la dibuja `client/js/world/townSidewalks.js` en una sola malla, con las dos texturas de `textures.ts` de los modelos repetidas en el cliente. Como la finca no llega al borde de su lote (el alero sobresale), la losa sigue hasta lo primero firme que encuentra, medido por tramos de 0,5 m: 2,65 m en la modular, 2,9 m en la choza (2,0 m frente a sus gradas) y 2,0 m en la de bloques, cuya base queda a 2,9 m y deja un antejardín empedrado (tope `maxReach` de 1,25 m). El mapa lo trae en `map.salentoTown` (`y`, `sidewalks`). Pruebas: una nueva en `puebloSalento` (5 de 5), y 72 de 72 con las de casas, regalos, drones, helicóptero y huella (regenerada). En Práctica: se ve del mismo color que el andén vecino y el personaje queda a 0,18 m sobre la calle sin correcciones.
+- **Pendiente.** Las fotos de carga del Cocora son anteriores al pueblo. No se probó de noche ni en otro equipo, ni el salto por los vanos con el personaje en pantalla (sí en la prueba). `casa-pueblo-colombiano` (de otro chat) sigue con `NO_INCLUIR` y no pasa `revisar_casa` (1,02 m corrida en z; puerta del baño de 1,10 × 2,38 m).
+- Prueba de drones: «el Atlas estrellado contra una casa» apuntaba a la primera casa de la lista, que con el pueblo quedó a más de `maxRange` del dueño. Ahora busca un muro liso (`findFincaWall`) y pone al dueño al lado.
+
+## Personajes: vuelven los huecos y su causa (25 de diciembre de 2026)
+
+Reporte: los personajes volvían a mostrar huecos por los que se veía el fondo.
+
+- **Causa:** la limpieza de los `.glb` del 19 de diciembre (`tools/ajustes_skins_p2.mjs`, commit `152e5db`) pasó a material de una cara los cuerpos «cerrados». Siete de ellos no lo aguantan: con el brazo arriba la piel de la axila y del hombro se dobla sobre sí misma, esas caras quedan de espaldas y no se dibujan. El arreglo del 23 de diciembre midió cuatro posturas y no los vio.
+- **Cuerpos y posturas:** selva (hasta 1,8 % del cuerpo), oficial (1,1 %), montaña (2,4 %), Abelardo (1,2 %), La Garra (0,7 %), ejecutiva (0,75 %) y cuñado (0,3 %). Lo peor: paracaídas, caída libre, trepar, saltar la baranda, nadar y los bailes del caballito y la raya; en los uniformes y Abelardo también corriendo (0,4 %). Los otros 13 cuerpos, 0 % (scout y operadora, 0,05 %: un píxel de borde).
+- **Arreglo:** esos siete vuelven a material de dos caras, como estaban antes del 19. Lista `FOLDED_ARMPITS` en `tools/lib/bodySides.mjs` (ahí están también `OPEN_GARMENTS` y `OPEN_SEAMS`, que antes vivían en `ajustes_skins_p2.mjs`); la herramienta se las pone y ya no los devuelve a una cara. Los pesos no cambian. Después: 0 % en los 20 cuerpos y las 37 posturas.
+- **Probado y descartado:** cerrar las costuras de selva, oficial, montaña y Abelardo con `close_skin_seams.mjs`. Tras volver a difundir los pesos quedan casi las mismas costuras (montaña 13 de 13, Abelardo 3 de 4, oficial 2 de 4), el fondo visto casi no baja (montaña 2,4 → 2,1 %) y a selva le sube las láminas de 45 a 54. De paso, en montaña esa difusión baja el peor estiramiento de 24 a 7,4 cm (trepar): queda en Pendientes, no se aplicó.
+- **Herramienta nueva `tools/medir_huecos.mjs`:** dibuja cada cuerpo en las posturas del banco de capturas desde 8 ángulos y 3 alturas, con el material del juego y con dos caras, y cuenta el fondo que se ve a través. `--fotos` guarda la peor vista con el hueco en rojo. Tarda unos 40 s por cuerpo. No ve las rajas de un cuerpo que ya es de dos caras.
+- `tools/capture_personajes.mjs` acepta `--glb <carpeta>` para capturar con otros `.glb` (antes y después).
+- Prueba nueva en `test/skinSeams.test.js`: los cuerpos de `TWO_SIDED` llevan material de dos caras.
+- Evidencia (no va a git): `capturas/huecos/` (`antes`, `despues`, `antes_marcados` y las dos mediciones).
+- Sin probar: dentro de una partida y en la Intel UHD 620. Las dos caras dibujan también el interior de siete cuerpos; no se midió el costo en FPS.
+
+## Pueblo de Salento (25 de diciembre de 2026)
+
+- **Qué es.** Una calle empedrada de 10 m que sale de la plaza de Salento hacia el este, con cuatro casas a cada lado, de frente a la calle, a la altura de la plaza. Antes había dos casas sueltas alrededor de la plaza; el valle pasa de 9 a 15 casas (las otras 7 fincas quedaron donde estaban, con el mismo tipo y el mismo giro).
+- **Por qué al este.** La plaza es una meseta: por el oeste y el norte el terreno cae hasta 10 m en 20 m; al este el desnivel es de 2 a 5 m en las tres semillas medidas, y por ahí salía el sendero al Caserío La Quebrada, que ahora arranca al final de la calle.
+- **Cómo.** `shared/map/salentoTown.js` tiene el trazado (`SALENTO_TOWN`: qué casa va en cada lote, eje y ancho de la calle). `buildings.js` nivela y empiedra el rectángulo del pueblo y lo reserva antes de las edificaciones de época y de los árboles. `destructibleHouses.js` levanta las casas en sus lotes con la misma función que las demás (`raise`); las dos entradas de Salento de `HOUSE_POIS` gastan sus sorteos sin colocar nada, para no mover el resto. El cliente no cambió.
+- **Qué casas.** Tres `finca_destructible_v2`, dos chozas, dos `finca_destructible` y una `finca_modular_v1`: unos 58 000 triángulos entre las ocho. Las modulares pesan 19 000 cada una; por eso solo va una.
+- **Paracaídas.** El tope del descenso (`playerController.js`) anulaba el paso cuando el choque lo movía de más, pero si el jugador ya pisaba un muro (uno que un instante antes le quedaba a la altura de un escalón) se quedaba montado en él y aterrizaba ahí. Al anular un paso ahora se le saca de lo que pise. En las 15 casas, 4086 descensos simulados: ninguno dentro de un muro ni con saltos de más de 1 m.
+- **Medido.** Mapa en 1,6 a 2,4 s (igual que antes). En el navegador de prueba, 30 a 32 FPS en la calle con las ocho casas y el árbol a la vista. No se midió en otro equipo.
+- **Pendiente.** Faroles y bancos en la calle; las fotos de carga del Cocora son de antes del pueblo (`node tools/capture_cargas.mjs --mapas cocora`). Las huellas del mapa se regeneraron a propósito. Pruebas: `puebloSalento`, `fincasDestructibles`, `paracaidasCasas`, `mapFingerprint`.
+
+## Casas: abiertas de día, cerradas de noche, y salto por ventana (25 de diciembre de 2026)
+
+- **De día y de noche** (`applyHouseOpenings` en `server/room/interactables.js`, llamado en `beginMatchMap`). Al empezar la partida, si es de día, quedan abiertas el 40 % de las puertas de las casas y el 50 % de las ventanas (sus dos contraventanas juntas): `HOUSE_OPEN_DAY`. Sale de la semilla del mapa y del id de cada puerta, así que es igual para todos. De noche todo empieza cerrado: una puerta abierta delata que alguien pasó. Es solo el comienzo; después se abren y cierran como siempre. El cliente no cambió: recibe el estado en `doors` al empezar.
+- **Salto por ventana.** La animación de cruzar una ventana rompiendo el vidrio (`VAULT_WINDOW`) no se disparaba en ninguna casa del Cocora: `shared/physics/vault.js` la activa con un colisionador `sill` que lleve `windowId` y las casas no creaban ninguno. Ahora cada ventana tiene su alféizar (`shared/map/destructibleHouses.js`), que pertenece al fragmento de su muro y se va con él.
+  - Con las contraventanas cerradas no se cruza (`shuttersClosed`): se abren con E o se rompen a tiros.
+  - Un alféizar a más de 1,38 m y hasta 1,8 m de los pies (`SILL_CLIMB_MAX`) se trepa, con la animación de trepar: es el caso de las casas sin corredor en ese lado, donde el terreno queda bajo el piso.
+  - Medido con un jugador simulado que camina hasta cada ventana: se cruzan 29 de 44. Todas las de `finca_destructible_v2`, 12 de 16 en la modular v1 y 5 de 8 en la v2. Las de la choza quedan a 2 m del terreno; en otras estorba una jardinera bajo la ventana o un mueble del otro lado.
+- La huella del mapa se regeneró a propósito (hay un colisionador más por ventana). Pruebas: `puertasDiaNoche`, `vaultObstacles`, `fincasDestructibles`.
+
+## Arbolito de Navidad con regalo en cada casa (25 de diciembre de 2026)
+
+- **Qué es.** Cada casa del Cocora tiene dentro un arbolito de Navidad de 1,68 m con una cajita de regalo al pie, que siempre está. Lo que entrega depende de la casa (`HOUSE_GIFTS` en `server/room/loot.js`): la choza, un arma y munición; la finca modular grande, la más escasa de tres armas, con mira si admite, más chaleco, escudo y botiquín.
+- **Mapa** (`shared/map/destructibleHouses.js`). `h.tree` y `h.treeGift`: entre los sitios libres de la casa (los mismos del botín, rejilla de 0,5 m) se elige el más lejano de las puertas que esté dentro de un cuarto (`isEnclosed`: tres rayos por lado a 1,5 m del piso, por encima de las barandas; sin eso caía en el corredor) y, si se puede, a 2,5 m del botín suelto. Solo choca el tronco (cilindro de 20 cm, etiqueta `house_tree`). La huella del mapa se regeneró a propósito.
+- **Servidor.** `spawnHouseTreeGifts`: un regalo por casa, aparte de los 150 del valle (son 9 más), con `scale` 0,5 y `scatter` 1,3 m para que sus objetos caigan dentro del cuarto.
+- **Cliente.** `client/js/world/miniTree.js` dibuja los arbolitos por código (unos 400 triángulos cada uno, todos en dos llamadas; las luces y la estrella no dependen de la luz del escenario y se ven de noche). No usa el modelo del árbol grande: su versión liviana tiene 60 000 triángulos en 235 piezas. `giftBatch.js` y `loot.js` aceptan `item.scale`.
+- `tools/medir_casas.mjs` no cuenta el tronco como muro. Pruebas: `arbolitosCasas`, `regalos`, `giftBatch`, `mapFingerprint`.
+
+## Fincas modulares: techos y altillo más altos (25 de diciembre de 2026)
+
+- **Qué pasaba.** En el altillo de la modular v2 había 1,80 m libres de mediana, lo que mide el personaje: iba rozando el techo y la cabeza se metía en las vigas. Las piezas sí tienen choque (se comprobó pieza por pieza contra la colisión). Abajo el techo estaba a 2,55 m con puertas de 2,5 m.
+- **Horneado.** Opción nueva `casa.json` `alto`: escala solo la altura, después de ajustar la puerta, igual que `ancho` en horizontal. La v2 quedó en 1.19 y la v1 en 1.14.
+- **Por qué no 1.25.** Con 1.25 el piso (0,375 m en la v2, 0,26 m en la v1) cruza un nivel de la rejilla de colisión, de 15 cm: el personaje quedaba 13 cm sobre el piso que se ve, con un escalón entre corredor y sala, y fallaban `fincasDestructibles` (área de piso) y `helicopterController` (base más alta que el escalón de un vehículo). El tope es 1.20 en la v2 y 1.154 en la v1.
+- **Resultado en la v2.** Techo de abajo de 2,55 a unos 3,0 m; puertas de 2,97 m de alto; ventanas a 1,10 m del piso. La escalera se sube caminando (peldaños de 30 cm en la colisión).
+- **Altillo de la v2 despejado (cambios en el modelo).** Subir la casa no quitaba las vigas del paso, porque suben con ella: el piso del altillo está a 2,92 m del modelo y los tirantes a 3,40 m, a media pierna. Se editó `Modelos 3D/Elementos 3D/Casas 3D/V2_modular-colombian-farmhouse-model/src/engine/fincaBuilder.ts` (esa carpeta no va a git; hay copia del original en `capturas/casas/fincaBuilder_v2_antes_del_altillo.ts.txt`):
+  - Los tres tirantes bajos de las cerchas (x = −2, 0 y 2, de muro a muro) quedan en uno solo, el del centro, y solo sobre la sala.
+  - Las dos vigas de amarre de `core_ring_beams` en x = ±2 ya no entran al puente del altillo: quedaban 37 cm sobre su piso y el personaje las usaba de peldaño para treparse a la baranda.
+  - El puente pasa de 1,00 a 1,60 de fondo (de 1,4 a 2,3 m en el juego): con 1 m libre entre barandas el personaje, de 76 cm, se enganchaba en los postes.
+  - El baúl y las dos cajas del altillo van al fondo, bajo el alero, donde no se cabe de pie.
+- **Altillo de la v2, medido.** De 33 m² en cinco pedazos a 56 m² en dos zonas (40 m² entre el centro, el ala este y el puente; 16 m² en el ala oeste), con el techo entre 2,1 y 2,7 m. Simulado con la física del juego: sube la escalera y gira a cada lado, cruza el ala este (8 m) y el puente de punta a punta. Pegado del todo a una baranda todavía puede engancharse en un poste; es de la colisión de las barandas, no del altillo.
+- **La v1.** Su cuarto bajo pasa de 2,55 a 3,0 m, pero el altillo sigue sin altura: en el descanso de la escalera no hay 1,8 m libres y el personaje no termina de subir de pie. Ya pasaba antes del cambio. Queda por decidir si se cierra la subida o se deja para entrar agachado.
+- `tools/medir_casas.mjs --piso <altura>` mide un altillo o segundo piso. Pruebas: `medirCasas` (sube la escalera de la v2 y mide el altillo), `fincasDestructibles`, `helicopterController`, `mapFingerprint` (huella regenerada a propósito).
+
+## Casas: muros sin rendijas entre bloques (25 de diciembre de 2026)
+
+- **Qué pasaba.** La finca destructible v2 arma sus muros con bloques 3 cm más chicos que su casilla y la choza con tablas 2 cm más bajas: entre pieza y pieza quedaba una rendija por la que se veía el exterior (100 rendijas en la v2 y 117 en la choza, contadas con rayos sobre el modelo horneado). En la v2, además, cada bloque llevaba la textura entera y el muro de cal se veía como una cuadrícula.
+- **Horneado (`tools/bake_casas_3d.mjs`).** Dos cajas del mismo material a menos de 5 cm (`casa.json` `juntas`) quedan a ras, y las tablas giradas unas décimas de grado quedan rectas. `casa.json` `{ "muroContinuo": 2 }` (puesto en la v2) hace correr la textura por todo el muro, repetida en espejo cada 2 m. Las casas se comprimen con una sola rejilla para todo el modelo (`quantizationVolume: 'scene'`): con una rejilla por pieza, dos piezas a ras quedaban a décimas de milímetro y se colaba la luz. Montarlas 2 mm no sirve: las dos caras en el mismo plano parpadean si tienen tonos distintos.
+- **Resultado.** v2: 0 rendijas. `finca_destructible`: 0 (tenía 9 de menos de 2 mm). Choza: de 117 a 21, las de las esquinas (la tabla no llega al poste, que es de otro material) y cinco del muro del fondo; los paneles de paja del techo, que van inclinados, siguen dejando pasar algo de luz. Las modulares no tienen cajas sueltas; les quedan 5 y 2 rendijas de menos de 5 cm junto a marcos. Los cinco `.glb` pesan 0,5 MB más en total.
+- Se hornearon las cinco casas y la colisión; la huella del mapa se regeneró a propósito. Pruebas: `medirCasas` (cuenta las rendijas), `eraCollisionProxy`, `fincasDestructibles`, `mapFingerprint`.
+
+## Casas: medidas mínimas por dentro y herramienta para medirlas (25 de diciembre de 2026)
+
+- `tools/medir_casas.mjs` mide cada casa del Cocora con la colisión del juego: cuartos (de muro a muro y sin muebles), altura del techo, corredores, puertas y ventanas, y dice qué queda corto. Con `--plano` dibuja la planta en texto. No cambia nada del juego.
+- Las medidas mínimas y las reglas de diseño para casas nuevas están en [docs/CASAS_3D.md](docs/CASAS_3D.md), «Que no se sienta pequeña por dentro»: cuartos de 4,5 × 4,5 m, 3 × 3 m sin muebles, techo a 3,2 m, puertas de 1,4 m y corredores de 2,5 m. `docs/CREAR_CASAS_3D.md` quedó con las mismas cifras.
+- Resultado de las cinco casas antes de tocarlas: `finca_destructible` cumple salvo los corredores (2,3 m); la choza tiene las ventanas a 1,59 m del piso; `finca_destructible_v2` tiene el techo a 3,0 m; las dos modulares quedaban cortas en cuartos, puertas interiores (1,22 a 1,36 m) y, la v2, en techo (2,55 m con puertas de 2,5 m).
+- **Fincas modulares más anchas.** Ya estaban en `ancho` 1.3; la v1 pasó a 1.49 (salón de 4,8 × 6,0 a 5,5 × 7,5 m, puertas interiores de 1,22 a 1,40 m, corredor de 2,5 a 3,0 m libres) y la v2 a 1.38 (salón de 4,3 a 4,5 m de lado corto, puertas interiores de 1,29 a 1,37 m). El tope lo pone la puerta de entrada: es una sola hoja estirada y el juego cuenta con que no pase de 2,5 m (quedó en 2,48 m en las dos). Con 1.5 la de la v2 llegaba a 2,7 m. Siguen cortos los cuartos laterales y el techo de la v2 (2,55 m): eso pide cambiar el modelo. Se hornearon de nuevo los dos `.glb`, `casas3d.data.js` y la colisión; las huellas del mapa se regeneraron a propósito (`mapFingerprint.golden.json`, `shared.test.js`).
+- **Paracaídas contra el alero.** Con la v1 más ancha, 1 de 286 descensos dirigidos contra la casa terminaba dentro de un poste del altillo: el choque sacaba el cuerpo de una caja del alero por la cara más cercana y, de caja en caja, lo llevaba 2 m adentro en un solo paso. En `shared/physics/playerController.js`, durante la caída libre y el paracaídas, un paso en que el choque lo mueve más de lo que quiso avanzar más su radio se anula: sigue bajando donde estaba y se apoya en lo que tenga debajo. `test/paracaidasCasas.test.js` ahora prueba las cinco casas (antes dos).
+- Pruebas: `medirCasas`, `paracaidasCasas`, `fincasDestructibles`, `mapFingerprint`.
+
+## `npm start` toma el puerto de un servidor viejo (25 de diciembre de 2026)
+
+El 25 el arranque falló cinco veces con `EADDRINUSE` porque el 3000 lo tenía un servidor que había quedado abierto.
+
+- Con el puerto ocupado, el servidor pregunta `/health`: si responde otro servidor de este juego y el arranque viene de una terminal, lo cierra y toma el puerto (`server/portTakeover.js`). Saca a quien esté en el viejo.
+- Sin terminal (una prueba, un chat) no lo toca: dice qué proceso lo tiene y sale. `TOMAR_PUERTO=1` o `0` lo fuerza. Si lo ocupa otro programa, tampoco se toca.
+- Probado con dos servidores en el 3190; el camino de la terminal real no se probó desde aquí. Prueba: `node --test test/tomarPuerto.test.js`.

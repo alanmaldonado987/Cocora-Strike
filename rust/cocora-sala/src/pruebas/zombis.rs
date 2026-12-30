@@ -1180,7 +1180,7 @@ fn los_zombis_trepan_al_arbol_donde_se_subio_la_persona() {
     assert!(!zarpazos.is_empty(), "no la alcanzó arriba");
 }
 
-/// Una casa del pueblo (caja sólida `scenario_house` de 5 m o más de lado y de 2,5 a 6 m de alto): `(caja xz, alto)`.
+/// Una casa del pueblo (caja sólida `scenario_house` de 8 m o más de lado y de 7 a 8 m de alto): `(caja xz, alto)`.
 fn una_casa(s: &mut Sala) -> ([f64; 4], f64) {
     let todos = mapa(s).colisionadores().todos();
     let casa = { todos.iter() }
@@ -1190,9 +1190,9 @@ fn una_casa(s: &mut Sala) -> ([f64; 4], f64) {
             c.enabled
                 && c.tag == "scenario_house"
                 && c.walkable_top
-                && b - a >= 5.0
-                && d - c2 >= 5.0
-                && (2.5..=6.0).contains(&alto)
+                && b - a >= 8.0
+                && d - c2 >= 8.0
+                && (7.0..=8.0).contains(&alto)
         })
         .expect("hay casas");
     (casa.xz(), casa.max_y())
@@ -1209,7 +1209,8 @@ fn los_zombis_trepan_la_casa_en_cuyo_techo_esta_la_persona() {
     let z = zombi_nuevo(&mut s);
     llevar_a(&mut s, &z, [caja[1] + 1.0, centro[1]]);
     assert!(sube_trepando(&mut s, &z, alto, 300), "no trepó la casa");
-    ticks(&mut s, 60);
+    // Arriba, cruza el techo hasta ella y la golpea
+    ticks(&mut s, 200);
     assert!(
         !avisos(&mut s, "zombie_attack").is_empty(),
         "no la alcanzó en el techo"
@@ -1235,7 +1236,11 @@ fn los_zombis_tumban_a_golpes_la_puerta_que_les_cierra_el_paso() {
             !s.plano.puertas[k].contraventana && !s.puertas[k].abierta && !s.puertas[k].destruida
         })
         .expect("hay puertas cerradas");
-    let (x, z, col) = (s.plano.puertas[k].x, s.plano.puertas[k].z, s.plano.puertas[k].collider);
+    let (x, z, col) = (
+        s.plano.puertas[k].x,
+        s.plano.puertas[k].z,
+        s.plano.puertas[k].collider,
+    );
     let [nx, nz] = a_traves(&mut s, col);
     let vida = s.puertas[k].hp;
     // La persona al otro lado de la puerta; el zombi, a un metro de ella
@@ -1250,13 +1255,22 @@ fn los_zombis_tumban_a_golpes_la_puerta_que_les_cierra_el_paso() {
             break;
         }
     }
-    assert!(tumbada, "la puerta sigue en pie con {} de vida", s.puertas[k].hp);
-    // Un golpe cada hitCooldownMs, con el golpe de la ronda, y cada uno se avisa
+    assert!(
+        tumbada,
+        "la puerta sigue en pie con {} de vida",
+        s.puertas[k].hp
+    );
+    // Un golpe cada hitCooldownMs, con el golpe de la ronda, y cada uno se avisa (el zarpazo y lo que le queda a la puerta)
     let golpes = js::ceil(vida / golpe_de_la_ronda(1.0)) as usize;
-    let cambios = avisos(&mut s, "door_state_changed");
-    assert_eq!(cambios.len(), golpes, "{cambios:?}");
-    assert_eq!(cambios[golpes - 1]["destroyed"], json!(true));
-    assert_eq!(avisos(&mut s, "zombie_attack").len(), golpes);
+    let todos = s.sacar_avisos();
+    let cuantos = |nombre: &str| todos.iter().filter(|a| a.nombre == nombre).count();
+    assert_eq!(cuantos("door_state_changed"), golpes);
+    assert_eq!(cuantos("zombie_attack"), golpes);
+    let ultimo = todos
+        .iter()
+        .rev()
+        .find(|a| a.nombre == "door_state_changed");
+    assert_eq!(ultimo.expect("hubo avisos").datos["destroyed"], json!(true));
     assert!(!mapa(&mut s).colisionadores().colisionador(col).enabled);
 }
 
@@ -1266,7 +1280,11 @@ fn los_zombis_estallan_el_vidrio_que_tocan() {
     let k = (0..s.plano.vidrios.len())
         .find(|&k| !s.vidrios_rotos[k])
         .expect("hay vidrios");
-    let (x, z, col) = (s.plano.vidrios[k].x, s.plano.vidrios[k].z, s.plano.vidrios[k].collider);
+    let (x, z, col) = (
+        s.plano.vidrios[k].x,
+        s.plano.vidrios[k].z,
+        s.plano.vidrios[k].collider,
+    );
     let [nx, nz] = a_traves(&mut s, col);
     llevar_a(&mut s, "p1", [x - nx * 3.0, z - nz * 3.0]);
     let zb = zombi_nuevo(&mut s);
@@ -1285,7 +1303,10 @@ fn ninguna_manada_nace_fuera_de_la_cerca() {
     let [min_x, max_x, min_z, max_z] = zm(&s).area;
     s.empezar_ronda_de_zombis(1.0);
     sin_cola(&mut s);
-    // Las personas en dos esquinas del barrio: las manadas se sortean cerca de ellas, pegadas a la cerca
+    // Con todas las barreras compradas, el barrio entero hasta la cerca; las personas en dos esquinas: las manadas se
+    // sortean cerca de ellas, pegadas a la cerca
+    let barreras: Vec<&'static str> = zm(&s).dist.barreras.iter().map(|b| b.id).collect();
+    s.zm().expect("hay zombis").abiertas.extend(barreras);
     llevar_a(&mut s, "p1", [min_x + 3.0, min_z + 3.0]);
     llevar_a(&mut s, "p2", [max_x - 3.0, max_z - 3.0]);
     let mut nacidos = 0;

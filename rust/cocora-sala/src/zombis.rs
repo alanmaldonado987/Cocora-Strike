@@ -33,8 +33,8 @@ use cocora_rules::zombis::{
     brazos_perdidos, costo_de_ventaja, distribucion_de, distribucion_del_pueblo,
     escala_por_jugadores, extremidad_golpeada, golpe_de_la_ronda, intervalo_de_aparicion,
     jefe_de_la_ronda, muros, piernas_perdidas, puntos_por_baja, rapidez_de_la_ronda, se_llega,
-    sitios_de_aparicion, talla_de_la_manada, vida_de_la_ronda,
-    zombis_de_la_oleada, zombis_de_la_ronda, ArmaDePared, Distribucion, Eje, Escala, Puesto,
+    sitios_de_aparicion, talla_de_la_manada, vida_de_la_ronda, zombis_de_la_oleada,
+    zombis_de_la_ronda, ArmaDePared, Distribucion, Eje, Escala, Puesto,
 };
 use cocora_rules::zombis_datos as cfg;
 use cocora_sim::colision::{medio_ancho, nivel_agua, sondear, Estorbo};
@@ -827,7 +827,8 @@ impl Sala {
                     0.9 + z.pedir() * (cfg::PACK_RADIUS - 0.9),
                 );
                 let [x, z] = [cx + js::cos(a) * r, cz + js::sin(a) * r];
-                if self.en_lo_abierto(x, z) && self.dentro_del_area(x, z) && self.sitio_libre(x, z) {
+                if self.en_lo_abierto(x, z) && self.dentro_del_area(x, z) && self.sitio_libre(x, z)
+                {
                     sitio = [x, z];
                     break;
                 }
@@ -1265,7 +1266,12 @@ impl Sala {
                 // La embestida: en línea recta hacia donde estaba su presa al saltar
                 yaw = embiste_yaw;
                 rapidez = cfg::BOSS_LEAP_SPEED;
-            } else if self.romper_lo_que_estorba(i, yaw, golpe_suyo * factor_de_brazos(brazos), ahora) {
+            } else if self.romper_lo_que_estorba(
+                i,
+                yaw,
+                golpe_suyo * factor_de_brazos(brazos),
+                ahora,
+            ) {
                 // Quieto frente a la puerta que le cierra el paso, tumbándola a golpes
             } else {
                 rapidez = if se_arrastra {
@@ -1360,7 +1366,8 @@ impl Sala {
             return false;
         }
         let (px, pz) = (pies[0] + js::sin(yaw) * 1.2, pies[2] + js::cos(yaw) * 1.2);
-        let remate = mapa.suelo(px, pz, Some(alto_presa + 0.5));
+        // Lo más alto que se pisa ahí sin pasar de la presa (una caja con cima transitable, o el suelo)
+        let remate = mapa.piso_bajo(px, alto_presa + 0.5, pz);
         remate >= pies[1] + cfg::CLIMB_MIN_HEIGHT - 0.2 && remate <= alto_presa + 0.5
     }
 
@@ -1408,8 +1415,8 @@ impl Sala {
                     puerta = puerta.or_else(|| puerta_de(colisiones, &self.plano.puertas, col));
                 }
                 Meta::Ventana { window_id } => {
-                    vidrio =
-                        vidrio.or_else(|| self.plano.vidrios.iter().position(|v| v.id == *window_id));
+                    vidrio = vidrio
+                        .or_else(|| self.plano.vidrios.iter().position(|v| v.id == *window_id));
                 }
                 _ => {}
             }
@@ -1420,7 +1427,10 @@ impl Sala {
         let Some(k) = puerta else {
             return false;
         };
-        let zombi = self.jugadores[i].zombi.as_deref_mut().expect("no es un zombi");
+        let zombi = self.jugadores[i]
+            .zombi
+            .as_deref_mut()
+            .expect("no es un zombi");
         if ahora < zombi.pega_en {
             return true;
         }
@@ -1450,8 +1460,20 @@ impl Sala {
         let [ax, az] = esquina.map_or([meta[0], meta[2]], |(e, _)| e);
         let c = &self.jugadores[i].cuerpo;
         let quiere = js::atan2(ax - c.x, az - c.z);
+        // Subido en algo (el techo al que trepó, un contenedor), la sonda de los bots ve un escalón donde no lo hay y lo
+        // haría dar vueltas: va derecho a su presa
+        if self.subido_en_algo(i) {
+            return (quiere, rapidez, false);
+        }
         let (yaw, salta) = self.rodear(i, quiere, 1.6);
         (yaw, rapidez, salta)
+    }
+
+    /// ¿Está el zombi de pie sobre una caja transitable (un techo, un contenedor) y no sobre el suelo del mapa?
+    fn subido_en_algo(&mut self, i: usize) -> bool {
+        let [x, y, z] = self.jugadores[i].pies();
+        let mapa = &mut self.campo.as_mut().expect("sin mapa").mapa;
+        mapa.piso_bajo(x, y + 1.0, z) > mapa.suelo(x, z, Some(y)) + 0.5
     }
 
     // ---------------------------------------------------------------- Daño y puntos

@@ -1,5 +1,16 @@
 [
   {
+    "id": 25,
+    "fecha": "2026-12-30",
+    "titulo": "Zombis que trepan casas y tumban puertas",
+    "cambios": [
+      "Los zombis trepan casas, edificios y lo que tengan delante para llegar a quien se subió a un techo, desde la primera ronda y en los cinco mapas.",
+      "Los zombis tumban a golpes las puertas y contraventanas cerradas que les cierran el paso y estallan los vidrios que tocan: adentro de una casa ya no estás a salvo.",
+      "Las barreras y la cerca del Modo Zombie no se saltan desde un techo ni un edificio: solo se pasan comprando la barrera.",
+      "Ninguna manada nace fuera de la cerca ni al otro lado de una barrera cerrada, también en el Gran Malecón."
+    ]
+  },
+  {
     "id": 24,
     "fecha": "2026-12-30",
     "titulo": "Modo Zombie en los cinco mapas",

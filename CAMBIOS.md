@@ -13,6 +13,14 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Varias salas y arranque que no saca a nadie, portados de la rama de Node (30 de diciembre de 2026)
+
+- Cada sala es una partida aparte: su hilo y su espacio de Socket.IO (la 1 en `/`, las demás en `/sN`). El botón «Salas» lista las del servidor, deja pasar a otra o abrir una nueva (hasta `MAX_ROOMS`, 4 por defecto, 12 como tope) y a quien entra a una en partida le ofrece las que esperan. La sala va en la dirección (`?sala=N`). Rutas: `GET` y `POST /api/rooms`; `/api/next-seed` acepta `?sala=N`. Código: `rust/cocora-server/src/salas.rs`.
+- Las salas 2 en adelante juegan solo por WebSocket: el canal UDP, la grabación y el panel `/admin` son de la sala 1.
+- `npm start` desde una terminal cierra un servidor viejo del juego que tenga el puerto y lo toma (`tools/lib/portTakeover.mjs`; `TOMAR_PUERTO=1` o `0` lo fuerza).
+- `npm run dev` espera a que salga la última persona antes de reiniciar (Enter lo fuerza). `/health` dice `humans` y `rooms`.
+- Pruebas: `eleccionSala`, `devServidor`, `tomarPuerto` y las de `salas.rs`.
+
 ## Huecos que dejaron los portes anteriores (30 de diciembre de 2026)
 
 Un cruce archivo por archivo contra la rama de Node mostró cosas que habían quedado a medias:

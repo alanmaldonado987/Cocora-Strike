@@ -35,6 +35,7 @@ import { syncReviveTarget } from '../player/reviveTarget.js';
 import { addAvatarOutline, setAvatarOutline } from '../player/avatarOutline.js';
 import { WorldChannel } from './worldChannel.js';
 import { initialSocketOptions, createTransportFallback, createArrivalStats, createResumeStore, dropWhileOffline, ALIVE_TIMEOUT_MS } from './socketTransport.js';
+import { roomFromSearch, roomNamespace, urlForRoom } from './roomChoice.js';
 
 const _sample = createSampleOut();
 const _lodFrustum = new Frustum();
@@ -95,7 +96,8 @@ export class NetworkManager {
     // Volviendo, nada de juego hasta la respuesta: el servidor toma el primer mensaje por la señal de que la ficha nueva
     // llegó, y retira la anterior (rust/cocora-server/src/red.rs)
     this.socket = dropWhileOffline(
-      window.io(initialSocketOptions()),
+      // (la sala de este navegador, ?sala=N: cada una tiene su espacio de Socket.IO en el servidor)
+      window.io(roomNamespace(roomFromSearch(window.location?.search)), initialSocketOptions()),
       (event) => this._resuming && event !== C2S.JOIN_LOBBY && event !== C2S.ALIVE && event !== C2S.CHANNEL_OFFER
     );
     this.transportFallback = createTransportFallback(this.socket.io.opts, (ms) => this.socket.io.timeout(ms));
@@ -170,6 +172,11 @@ export class NetworkManager {
       if (err?.message === 'lleno') {
         this.kicked = true;
         this.callbacks.onKicked?.({ reason: 'full' });
+        return;
+      }
+      // La sala pedida no existe (el servidor se reinició y solo trae la 1): Socket.IO no lo reintenta
+      if (/invalid namespace/i.test(err?.message || '') && roomFromSearch(window.location?.search) > 1) {
+        window.location.replace(urlForRoom(window.location, 1));
         return;
       }
       if (this.transportFallback.onConnectError()) console.warn('[net] WebSocket no conecta: se prueba con sondeo HTTP');

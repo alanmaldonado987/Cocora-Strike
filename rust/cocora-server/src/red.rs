@@ -59,6 +59,7 @@ pub fn socket_io() -> (SocketIoLayer, SocketIo) {
 /// `attachConnections(io, room)`: todo lo que llega va al hilo de la sala.
 pub fn abrir_sala(
     io: &SocketIo,
+    espacio: String,
     sala: Sender<Orden>,
     personas: usize,
     proxy: Proxy,
@@ -66,8 +67,10 @@ pub fn abrir_sala(
 ) {
     // El navegador puede mandar en cuanto lee que entró, y eso sale antes de `conectar`: un mensaje sin manejador se
     // pierde sin aviso. Por eso se registran aquí, antes de aceptar
+    let suyo = espacio.clone();
     let aceptar = move |socket: SocketRef, io: SocketIo| {
-        if io.sockets().len() >= personas + DE_SOBRA {
+        let conectados = io.of(suyo.as_str()).map_or(0, |n| n.sockets().len());
+        if conectados >= personas + DE_SOBRA {
             return ready(Err("lleno"));
         }
         let puerta = Puerta {
@@ -88,7 +91,7 @@ pub fn abrir_sala(
         }
         ready(())
     };
-    io.ns("/", conectar.with(aceptar));
+    io.ns(espacio, conectar.with(aceptar));
 }
 
 /// Por donde una conexión le habla a la sala, que la conoce antes que a su primer mensaje.

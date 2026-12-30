@@ -1,5 +1,14 @@
 [
   {
+    "id": 27,
+    "fecha": "2026-12-30",
+    "titulo": "Salas",
+    "cambios": [
+      "El botón «Salas» del menú muestra las partidas del servidor: puedes entrar a otra que esté esperando o abrir una nueva.",
+      "Si entras a una sala que ya está en partida, el juego te ofrece las que todavía no empiezan."
+    ]
+  },
+  {
     "id": 26,
     "fecha": "2026-12-30",
     "titulo": "Menos tirones y congelones",

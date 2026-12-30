@@ -30,6 +30,7 @@ mod red_local;
 mod registro;
 mod ritmo;
 mod sala_prueba;
+mod salas;
 mod vigia;
 mod web;
 
@@ -81,9 +82,10 @@ fn abrir_cuentas(o: &Opciones) -> Option<ConCuenta> {
     }
 }
 
-/// Abre el hilo de la sala. Devuelve por dónde hablarle.
+/// Abre el hilo de la sala `n`. Devuelve por dónde hablarle.
 fn abrir_sala(
     o: &Opciones,
+    n: u32,
     red: Value,
     anotar: Arc<AtomicBool>,
     canal: Option<Canal>,
@@ -94,7 +96,8 @@ fn abrir_sala(
     getrandom::fill(&mut azar).map_err(|e| format!("sin números al azar: {e}"))?;
     let semilla = o.semilla.unwrap_or(u32::from_le_bytes(azar));
     let sala = Sala::nueva(semilla, conexiones::reloj());
-    let grabador = match &o.grabar_en {
+    // Solo se graba la sala 1
+    let grabador = match o.grabar_en.as_ref().filter(|_| n == 1) {
         Some(carpeta) => {
             let fecha = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S");
             let g = Grabador::empezar(&o.raiz.join(carpeta), &fecha.to_string(), &sala, semilla)
@@ -125,7 +128,7 @@ fn abrir_sala(
     // Cerrar una conexión desde el hilo de la sala lanza tareas: necesita saber en qué entorno
     let entorno = tokio::runtime::Handle::current();
     std::thread::Builder::new()
-        .name("sala".into())
+        .name(format!("sala {n}"))
         .spawn(move || {
             let _dentro = entorno.enter();
             let mut sala = Conexiones::nuevas(sala, reglas, taller, grabador);
@@ -209,9 +212,16 @@ async fn arrancar(o: Opciones) -> Result<(), String> {
     let hay_canal = canal.is_some();
     let viejo = Arc::new(AtomicBool::new(false));
     vigia::vigilar(o.raiz.clone(), viejo.clone());
+    // La 1 es la de siempre, con el canal UDP; las demás se abren cuando alguien las pide
+    let de_la_sala = |n: u32| {
+        let mut red = red.clone();
+        red["room"] = json!(n);
+        red
+    };
     let sala = abrir_sala(
         &o,
-        red.clone(),
+        1,
+        de_la_sala(1),
         anotar.clone(),
         canal.clone(),
         viejo.clone(),
@@ -223,13 +233,55 @@ async fn arrancar(o: Opciones) -> Result<(), String> {
             sala.send(suceso.into()).ok(); // (falla si el servidor se está cerrando)
         }));
     }
-    red::abrir_sala(&io, sala.clone(), o.personas, o.proxy, canal);
+    red::abrir_sala(
+        &io,
+        salas::espacio(1),
+        sala.clone(),
+        o.personas,
+        o.proxy,
+        canal,
+    );
+    let o = Arc::new(o);
+    let abrir: salas::Abrir = {
+        let (o, io, red) = (o.clone(), io.clone(), red.clone());
+        let (anotar, viejo, registro) = (anotar.clone(), viejo.clone(), registro.clone());
+        let entorno = tokio::runtime::Handle::current();
+        Box::new(move |n| {
+            let _dentro = entorno.enter();
+            let mut red = red.clone();
+            red["room"] = json!(n);
+            let sala = abrir_sala(
+                &o,
+                n,
+                red,
+                anotar.clone(),
+                None,
+                viejo.clone(),
+                registro.clone(),
+            )?;
+            red::abrir_sala(
+                &io,
+                salas::espacio(n),
+                sala.clone(),
+                o.personas,
+                o.proxy,
+                None,
+            );
+            Ok(sala)
+        })
+    };
+    let abiertas = Arc::new(salas::Salas::nuevas(
+        sala.clone(),
+        o.salas,
+        o.personas,
+        abrir,
+    ));
     let datos = admin::Datos::de(&o, puerto, lan, anotar);
     let hay_panel = o.admin.clave.is_some();
-    let panel = admin::rutas(o.admin, datos, sala.clone());
+    let panel = admin::rutas(o.admin.clone(), datos, sala.clone());
     let rutas = web::rutas(
-        Archivos::abrir(o.raiz.into()),
-        sala.clone(),
+        Archivos::abrir(o.raiz.clone().into()),
+        abiertas,
         web::Codigo { red, viejo },
         registro,
         o.proxy,

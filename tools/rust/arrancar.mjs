@@ -1,14 +1,19 @@
 // tools/rust/arrancar.mjs
 // npm start: compila el servidor de Rust si cambió algo y lo arranca con el mismo entorno (PORT, HOST… y el .env de la
 // carpeta). Ctrl+C lo cierra en orden, y si esto se cae el servidor se cierra solo (tools/lib/serverProcess.mjs).
-// npm run dev: con --vigilar, cada vez que cambia el código de rust/ lo compila y lo arranca otra vez (saca a quien esté jugando).
+// Si el puerto lo tiene un servidor viejo del juego y esto se lanzó desde una terminal, lo cierra y lo toma.
+// npm run dev: con --vigilar, cada vez que cambia el código de rust/ lo compila y lo arranca otra vez. Con gente jugando
+// espera a que salgan (Enter lo fuerza).
 
 import { spawn } from 'node:child_process';
 import path from 'node:path';
+import { takePortFromOldServer } from '../lib/portTakeover.mjs';
 import { findServerExe, startServerProcess } from '../lib/serverProcess.mjs';
+import { esperarSinGente, leerSalud, puertoDe } from './espera.mjs';
 import { watchSources } from './vigilar.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
+const PORT = puertoDe(ROOT);
 const BUILD = ['build', '--release', '--locked', '-p', 'cocora-server',
   '--manifest-path', path.join(ROOT, 'rust', 'Cargo.toml'), '--target-dir', path.join(ROOT, 'rust', 'target')];
 
@@ -24,6 +29,7 @@ function build() {
 /** @type {ReturnType<typeof startServerProcess> | null} */
 let server = null;
 let replacing = false;
+let forced = false;
 
 /** Compila y arranca. Si no se puede, dice por qué y `server` queda en null. */
 async function launch() {
@@ -43,6 +49,12 @@ async function launch() {
 
 /** Primero se cierra: Windows no deja reemplazar un ejecutable que está corriendo. */
 async function relaunch() {
+  forced = false;
+  await esperarSinGente({
+    leer: () => (server ? leerSalud(PORT) : Promise.resolve(null)),
+    forzado: () => forced,
+    avisar: (n) => console.log(`\nCambió el código de rust/. Hay ${n} persona${n === 1 ? '' : 's'} conectada${n === 1 ? '' : 's'}: se reinicia cuando salgan (Enter para hacerlo ya).`)
+  });
   console.log('\nCambió el código de rust/: se compila y se arranca otra vez.');
   replacing = true;
   await server?.stop();
@@ -53,6 +65,11 @@ async function relaunch() {
 
 // En una terminal Ctrl+C le llega también al servidor; pedírselo otra vez no hace daño
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => (server ? server.stop() : process.exit(1)));
+// Antes de compilar: Windows no deja reemplazar el ejecutable del servidor viejo mientras corre
+await takePortFromOldServer(PORT);
 await launch();
 if (!server) process.exit(1);
-if (process.argv.includes('--vigilar')) watchSources(path.join(ROOT, 'rust'), relaunch);
+if (process.argv.includes('--vigilar')) {
+  if (process.stdin.isTTY) process.stdin.on('data', () => { forced = true; });
+  watchSources(path.join(ROOT, 'rust'), relaunch);
+}

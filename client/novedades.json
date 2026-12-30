@@ -4,8 +4,9 @@
     "fecha": "2026-12-30",
     "titulo": "Carrera de armas: sabes qué arma sigue",
     "cambios": [
-      "Arriba ves el arma que llevas, en cuál de todas vas y la que te toca con la próxima baja.",
-      "Con el machete el recuadro se pone amarillo: una baja más y ganas."
+      "Arriba ves la imagen y el nombre del arma que llevas, en cuál de todas vas y la que te toca con la próxima baja.",
+      "Una barra con un tramo por arma muestra cuánto te falta para el machete.",
+      "Con el machete el recuadro se pone dorado: una baja más y ganas."
     ]
   },
   {

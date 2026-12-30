@@ -42,16 +42,21 @@ test('carrera de armas: arriba se ve el arma que llevas y la siguiente; en el ma
   const { gunGameLadderText } = await import('../client/js/ui/gunGameText.js');
   const order = ['pistol', 'smg', 'fists'];
   assert.deepEqual(gunGameLadderText(order, 0), {
-    step: 'Arma 1 de 3',
+    level: 0,
+    total: 3,
+    step: '1 / 3',
+    currentId: 'pistol',
     current: 'Pistola Makarov PM',
-    next: 'Siguiente: Subfusil HK MP5',
+    nextId: 'smg',
+    next: 'Subfusil HK MP5',
     final: false
   });
-  assert.equal(gunGameLadderText(order, 1).next, 'Siguiente: Machete');
+  assert.equal(gunGameLadderText(order, 1).next, 'Machete');
   const last = gunGameLadderText(order, 2);
   assert.equal(last.current, 'Machete');
   assert.equal(last.final, true);
-  assert.match(last.next, /machete y ganas/);
-  assert.equal(gunGameLadderText(order, 9).step, 'Arma 3 de 3', 'pasado el último, el último');
+  assert.equal(last.nextId, null, 'tras el machete no hay arma: se gana');
+  assert.match(last.next, /ganas/);
+  assert.equal(gunGameLadderText(order, 9).step, '3 / 3', 'pasado el último, el último');
   assert.equal(gunGameLadderText([], 0), null, 'sin orden (otro modo): nada');
 });

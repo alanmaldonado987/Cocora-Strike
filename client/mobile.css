@@ -697,10 +697,21 @@ html.is-mobile .tm-score-mid { gap: 3px; font-size: var(--t-xl); }
 html.is-mobile .tm-score-sep { font-size: var(--t-l); }
 html.is-mobile .tm-clock { border-radius: 0; background: var(--hud-panel); font-size: var(--t-s); }
 /* Carrera de armas: el arma y la siguiente, en el sitio del marcador */
-html.is-mobile .tm-gg { top: var(--edge-t); left: calc(50% - 22 * var(--u)); gap: 0; padding: 3px 10px; border: 0; border-radius: 0; background: var(--hud-panel); box-shadow: none; }
-html.is-mobile .tm-gg small { font-size: 10px; letter-spacing: 0.08em; }
-html.is-mobile .tm-gg strong { font-size: var(--t-l); }
-html.is-mobile .tm-gg em { font-size: var(--t-s); }
+html.is-mobile .tm-gg { top: var(--edge-t); left: calc(50% - 22 * var(--u)); min-width: 0; gap: 4px; padding: 4px 10px 5px 13px; clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 9px 100%, 0 calc(100% - 9px)); }
+html.is-mobile .tm-gg::before { width: 3px; bottom: 9px; }
+/* En la pantalla pequeña, fondo más tapado que en PC: el texto es menor y se pierde sobre el escenario */
+html.is-mobile .tm-gg { background: linear-gradient(100deg, rgba(9, 13, 22, 0.9) 0%, rgba(15, 23, 42, 0.78) 55%, rgba(15, 23, 42, 0.55) 100%); }
+html.is-mobile .tm-gg-final { background: linear-gradient(100deg, rgba(66, 32, 6, 0.92) 0%, rgba(15, 23, 42, 0.8) 60%, rgba(15, 23, 42, 0.6) 100%); }
+html.is-mobile .tm-gg-row { gap: 10px; }
+html.is-mobile .tm-gg-cur { gap: 7px; }
+html.is-mobile .tm-gg-cur svg { width: 64px; height: 20px; }
+html.is-mobile .tm-gg small { font-size: 9px; letter-spacing: 0.08em; }
+html.is-mobile .tm-gg-cur strong { font-size: var(--t-m); max-width: calc(150 * var(--u)); overflow: hidden; text-overflow: ellipsis; }
+html.is-mobile .tm-gg-next { padding-left: 9px; }
+html.is-mobile .tm-gg-next svg { width: 40px; height: 13px; }
+html.is-mobile .tm-gg-next span { font-size: 9px; max-width: calc(90 * var(--u)); }
+html.is-mobile .tm-gg-bar { gap: 2px; }
+html.is-mobile .tm-gg-bar i { height: 3px; }
 html.is-mobile .tm-banner { top: 24%; max-width: 60vw; padding: 8px 34px; border: 0; border-radius: 0; background: linear-gradient(90deg, transparent, rgba(8, 9, 13, 0.85) 18%, rgba(8, 9, 13, 0.85) 82%, transparent); }
 html.is-mobile .tm-banner strong { font-size: calc(28 * var(--u)); line-height: 1.05; text-transform: uppercase; }
 html.is-mobile .tm-banner em { font-size: var(--t-m); }

@@ -12,19 +12,27 @@ export function gunGameWeaponName(id) {
 }
 
 /**
- * Lo que se ve arriba durante la carrera: en qué arma vas, cuál es y la que toca después de la próxima baja.
+ * Lo que se ve arriba durante la carrera: en qué arma vas, cuál es y la que toca después de la próxima baja. Los ids
+ * eligen la silueta de cada una (WEAPON_SVG_PATHS de hud.js).
  * @param {string[]} order orden de la partida (con el machete al final)
  * @param {number} level nivel propio (0 = la primera)
- * @returns {{ step: string, current: string, next: string, final: boolean } | null}
+ * @returns {{ level: number, total: number, step: string, currentId: string, current: string,
+ *   nextId: string | null, next: string, final: boolean } | null}
  */
 export function gunGameLadderText(order, level) {
   if (!Array.isArray(order) || !order.length) return null;
   const lvl = Math.max(0, Math.min(order.length - 1, level | 0));
   const final = lvl >= order.length - 1;
+  const currentId = gunGameWeaponAt(order, lvl);
+  const nextId = final ? null : gunGameWeaponAt(order, lvl + 1);
   return {
-    step: `Arma ${lvl + 1} de ${order.length}`,
-    current: gunGameWeaponName(gunGameWeaponAt(order, lvl)),
-    next: final ? 'Una baja con el machete y ganas' : `Siguiente: ${gunGameWeaponName(gunGameWeaponAt(order, lvl + 1))}`,
+    level: lvl,
+    total: order.length,
+    step: `${lvl + 1} / ${order.length}`,
+    currentId,
+    current: gunGameWeaponName(currentId),
+    nextId,
+    next: nextId ? gunGameWeaponName(nextId) : 'Una baja y ganas',
     final
   };
 }

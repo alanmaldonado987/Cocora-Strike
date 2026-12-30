@@ -2119,19 +2119,47 @@ select:disabled {
 .tm-gungame .tm-score { display: none; }
 /* Carrera de armas: el arma que llevas y la siguiente, donde los otros modos tienen el marcador */
 .tm-gg {
-  position: absolute; top: 62px; left: 50%; transform: translateX(-50%);
-  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 18px; border-radius: 12px;
-  background: rgba(2, 6, 23, 0.72); border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
-  text-align: center; white-space: nowrap;
+  --gg-accent: var(--yellow-col);
+  position: absolute; top: 58px; left: 50%; transform: translateX(-50%);
+  display: flex; flex-direction: column; gap: 5px; padding: 6px 12px 6px 15px; min-width: 300px;
+  /* Transparente: deja ver el escenario detrás; el texto se lee por su sombra */
+  background: linear-gradient(100deg, rgba(9, 13, 22, 0.55) 0%, rgba(15, 23, 42, 0.42) 55%, rgba(15, 23, 42, 0.34) 100%);
+  clip-path: polygon(0 0, calc(100% - 11px) 0, 100% 11px, 100% 100%, 11px 100%, 0 calc(100% - 11px));
+  white-space: nowrap; color: var(--text-main);
 }
+/* Franja del color del modo a la izquierda */
+.tm-gg::before { content: ''; position: absolute; left: 0; top: 0; bottom: 11px; width: 3px; background: var(--gg-accent); box-shadow: 0 0 10px var(--gg-accent); }
 .tm-gg.hidden { display: none; }
-.tm-gg small { font-size: 11px; font-weight: 900; letter-spacing: 0.14em; text-transform: uppercase; color: #94a3b8; }
-.tm-gg strong { font-size: 20px; font-weight: 900; font-style: italic; color: #f8fafc; line-height: 1.1; }
-.tm-gg em { font-style: normal; font-size: 13px; font-weight: 700; color: #cbd5e1; }
-.tm-gg-final { border-color: rgba(250, 204, 21, 0.7); }
-.tm-gg-final strong, .tm-gg-final em { color: #facc15; }
-.tm-gg-up { animation: tm-gg-up 0.6s ease-out; }
-@keyframes tm-gg-up { 0% { transform: translateX(-50%) scale(1.18); border-color: #facc15; } 100% { transform: translateX(-50%) scale(1); } }
+.tm-gg.tm-gg-dead { display: none; }
+.tm-gg-row { display: flex; align-items: center; gap: 14px; }
+.tm-gg-cur { display: flex; align-items: center; gap: 9px; flex: 1; }
+.tm-gg-cur svg { width: 80px; height: 25px; fill: #f8fafc; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.85)); flex-shrink: 0; }
+.tm-gg-cur div { display: flex; flex-direction: column; gap: 1px; }
+.tm-gg small { font-size: 9px; font-weight: 900; letter-spacing: 0.16em; text-shadow: 0 1px 2px #000; text-transform: uppercase; color: var(--text-muted); }
+.tm-gg-cur small { color: var(--gg-accent); }
+.tm-gg-cur strong { font-size: 15px; font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: 0.01em; line-height: 1.05; text-shadow: 0 2px 3px #000; }
+.tm-gg-next { display: grid; grid-template-columns: auto; justify-items: end; gap: 1px; padding-left: 12px; border-left: 1px solid rgba(255, 255, 255, 0.14); }
+.tm-gg-next small { color: #cbd5e1; }
+.tm-gg-next svg { width: 48px; height: 15px; fill: #e2e8f0; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.8)); }
+.tm-gg-next span { font-size: 10px; font-weight: 800; color: #e2e8f0; text-shadow: 0 1px 2px #000; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+/* Avance: un segmento por arma; el último (el machete) en dorado */
+.tm-gg-bar { display: flex; gap: 3px; }
+.tm-gg-bar i { flex: 1; height: 3px; background: rgba(148, 163, 184, 0.25); transform: skewX(-20deg); }
+.tm-gg-bar i.done { background: rgba(248, 250, 252, 0.75); }
+.tm-gg-bar i.cur { background: var(--gg-accent); box-shadow: 0 0 6px var(--gg-accent); }
+.tm-gg-bar i:last-child { background: rgba(250, 204, 21, 0.35); }
+.tm-gg-bar i.cur:last-child { background: var(--yellow-col); }
+/* Machete: dorado entero, sin silueta de la siguiente (se gana con una baja) */
+.tm-gg-final { --gg-accent: #fbbf24; background: linear-gradient(100deg, rgba(66, 32, 6, 0.6) 0%, rgba(15, 23, 42, 0.44) 60%, rgba(15, 23, 42, 0.34) 100%); }
+.tm-gg-final .tm-gg-cur strong { color: #fde68a; }
+.tm-gg-final .tm-gg-next { opacity: 1; }
+.tm-gg-final .tm-gg-next svg { display: none; }
+.tm-gg-final .tm-gg-next span { font-size: 11px; color: #fde68a; }
+/* Al subir de nivel entra la silueta nueva y la franja destella */
+.tm-gg-up .tm-gg-cur svg { animation: tm-gg-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+.tm-gg-up::before { animation: tm-gg-flash 0.6s ease-out; }
+@keyframes tm-gg-in { from { transform: translateX(26px) scale(0.85); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes tm-gg-flash { 0% { width: 100%; opacity: 0.45; } 100% { width: 4px; opacity: 1; } }
 .tm-revive-track { width: 220px; height: 8px; border-radius: 4px; background: rgba(15, 23, 42, 0.8); overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.25); }
 .tm-revive-track i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #34d399, #a3e635); }
 .tm-markers { position: absolute; inset: 0; }

@@ -10,6 +10,7 @@ import { keyHint } from '../core/settings.js';
 import { formatCountdown, resurgenceBanner, boundsWarningDistance } from './resurgenceText.js';
 import { ctfFlagBanner, ctfFlagLabel } from './ctfText.js';
 import { gunGameLadderText } from './gunGameText.js';
+import { WEAPON_SVG_PATHS } from './hud.js';
 
 /** Modo Resurgimiento: aviso a esta distancia (m) del borde del escenario (shared/resurgenceMode.js BOUNDS_WARN_M). */
 const BOUNDS_WARN_M = 5;
@@ -40,7 +41,20 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers,
       <div class="tm-clock hidden"></div>
     </div>
     <div class="tm-banner hidden"></div>
-    <div class="tm-gg hidden"><small></small><strong></strong><em></em></div>
+    <div class="tm-gg hidden">
+      <div class="tm-gg-row">
+        <div class="tm-gg-cur">
+          <svg viewBox="0 0 120 38" aria-hidden="true"><path /></svg>
+          <div><small></small><strong></strong></div>
+        </div>
+        <div class="tm-gg-next">
+          <small></small>
+          <svg viewBox="0 0 120 38" aria-hidden="true"><path /></svg>
+          <span></span>
+        </div>
+      </div>
+      <div class="tm-gg-bar"></div>
+    </div>
     <div class="tm-bounds hidden">¡Vuelve al pueblo! Te sales del área de combate</div>
     <div class="tm-downed hidden"><strong>ABATIDO</strong><b></b><span>Arrástrate hacia un compañero para que te reviva</span></div>
     <div class="tm-revive-bar hidden"><span class="tm-revive-text"></span><span class="tm-revive-track"><i></i></span></div>
@@ -56,9 +70,13 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers,
   const downedEl = root.querySelector('.tm-downed');
   const downedTime = downedEl.querySelector('b');
   const ggEl = root.querySelector('.tm-gg');
-  const ggStep = ggEl.querySelector('small');
-  const ggCurrent = ggEl.querySelector('strong');
-  const ggNext = ggEl.querySelector('em');
+  const ggCurIcon = ggEl.querySelector('.tm-gg-cur path');
+  const ggStep = ggEl.querySelector('.tm-gg-cur small');
+  const ggCurrent = ggEl.querySelector('.tm-gg-cur strong');
+  const ggNextLabel = ggEl.querySelector('.tm-gg-next small');
+  const ggNextIcon = ggEl.querySelector('.tm-gg-next path');
+  const ggNext = ggEl.querySelector('.tm-gg-next span');
+  const ggBar = ggEl.querySelector('.tm-gg-bar');
   /** Carrera de armas: último nivel propio mostrado (-1: ninguno), para el destello al subir. */
   let ggShownLevel = -1;
   const pipsEl = { A: root.querySelector('[data-team="A"] .tm-side-pips'), B: root.querySelector('[data-team="B"] .tm-side-pips') };
@@ -102,10 +120,16 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers,
     const text = isGunGame() ? gunGameLadderText(info.order, level) : null;
     ggEl.classList.toggle('hidden', !text);
     if (!text) return;
-    ggStep.textContent = text.step;
+    ggCurIcon.setAttribute('d', WEAPON_SVG_PATHS[text.currentId] || WEAPON_SVG_PATHS.fists);
+    ggStep.textContent = `Arma ${text.step}`;
     ggCurrent.textContent = text.current;
+    ggNextLabel.textContent = text.final ? 'Última arma' : 'Siguiente';
+    ggNextIcon.setAttribute('d', text.nextId ? WEAPON_SVG_PATHS[text.nextId] || WEAPON_SVG_PATHS.fists : '');
     ggNext.textContent = text.next;
     ggEl.classList.toggle('tm-gg-final', text.final);
+    // Avance: un segmento por arma (el último, el machete, en dorado)
+    if (ggBar.childElementCount !== text.total) ggBar.innerHTML = '<i></i>'.repeat(text.total);
+    for (let i = 0; i < text.total; i++) ggBar.children[i].className = i < text.level ? 'done' : i === text.level ? 'cur' : '';
     if (ggShownLevel >= 0 && level > ggShownLevel) {
       // Destello al subir: se reinicia la animación quitando la clase y forzando el estilo
       ggEl.classList.remove('tm-gg-up');
@@ -343,6 +367,9 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers,
       }
       const near = localPlayer.alive && boundsWarningDistance(getMap(), localPlayer.x, localPlayer.z) < BOUNDS_WARN_M;
       boundsEl.classList.toggle('hidden', !near);
+      // Muerto: arriba va el aviso de espectador (hud.js), que ocupa el mismo sitio que el arma de la Carrera
+      const ggDead = !localPlayer.alive;
+      if (ggEl._dead !== ggDead) ggEl.classList.toggle('tm-gg-dead', (ggEl._dead = ggDead));
     }
 
     // Quién sigue en pie en cada bando (puntos encendidos / apagados)

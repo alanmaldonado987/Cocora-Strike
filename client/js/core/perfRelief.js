@@ -22,6 +22,22 @@ export const RELIEF_AVATAR_SHADOW_SCALE = Object.freeze([1, 0.75, 0.5, 0.35]);
 export const RELIEF_GRASS_RADIUS = 30;
 /** Fotogramas entre redibujos del mapa de sombras como mucho (a 20 FPS, ~0.6 s: solo se retrasa lo que se mueve). */
 export const RELIEF_MAX_SHADOW_EVERY = 12;
+/**
+ * Metros que puede avanzar la cámara, llevada por el avión o por un vehículo, sin rehacer el mapa de sombras. Esperar los
+ * fotogramas de siempre vale mientras lo que hace sombra está quieto; lo que viaja con uno (el fuselaje, los compañeros de
+ * asiento, la carrocería) deja su sombra donde estaba, y a la velocidad del avión eso son metros: parpadeaba.
+ */
+export const SHADOW_CARRIED_MAX_M = 0.5;
+
+/**
+ * Si toca rehacer el mapa de sombras en este fotograma.
+ * @param {number} frame fotograma dentro del ciclo de espera (0 = le toca)
+ * @param {number} carriedM metros avanzados dentro del avión o de un vehículo desde el último mapa
+ */
+export function shadowRedrawDue(frame, carriedM) {
+  return frame === 0 || carriedM >= SHADOW_CARRIED_MAX_M;
+}
+
 /** Resolución mínima del mapa de sombras al aliviar. */
 export const RELIEF_MIN_SHADOW_MAP = 512;
 

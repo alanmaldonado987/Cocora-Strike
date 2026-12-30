@@ -674,6 +674,7 @@ impl Sala {
     /// `resetToLobby(removeBots)`
     pub(crate) fn a_la_sala(&mut self, sin_bots: bool) {
         self.fase = Fase::Sala;
+        self.tirones.fin_de_partida(self.numero_partida);
         self.espera_mapa = None;
         self.borrar_partida();
         self.dejar_la_practica();

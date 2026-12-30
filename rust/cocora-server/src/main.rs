@@ -88,6 +88,7 @@ fn abrir_sala(
     anotar: Arc<AtomicBool>,
     canal: Option<Canal>,
     viejo: Arc<AtomicBool>,
+    registro: Arc<Registro>,
 ) -> Result<Sender<Orden>, String> {
     let mut azar = [0; 4];
     getrandom::fill(&mut azar).map_err(|e| format!("sin números al azar: {e}"))?;
@@ -127,7 +128,8 @@ fn abrir_sala(
         .name("sala".into())
         .spawn(move || {
             let _dentro = entorno.enter();
-            let sala = Conexiones::nuevas(sala, reglas, taller, grabador);
+            let mut sala = Conexiones::nuevas(sala, reglas, taller, grabador);
+            sala.registro = Some(registro);
             ritmo::correr(sala, &llegan, propias);
         })
         .map_err(|e| e.to_string())?;
@@ -213,6 +215,7 @@ async fn arrancar(o: Opciones) -> Result<(), String> {
         anotar.clone(),
         canal.clone(),
         viejo.clone(),
+        registro.clone(),
     )?;
     if let Some(tarea) = tarea {
         let sala = sala.clone();

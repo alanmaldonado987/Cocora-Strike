@@ -55,7 +55,7 @@ import { createPerfGuard, readStartGpuLevel, rememberGpuLevel, rememberMobileTie
 import { installCheapLighting } from './core/cheapLighting.js';
 import { setTextureLimits } from './core/textureBudget.js';
 import { installMatrixPolicy, skipMatrixWhileHidden } from './core/matrixPolicy.js';
-import { reliefSettings, PERF_RELIEF_MAX } from './core/perfRelief.js';
+import { reliefSettings, PERF_RELIEF_MAX, shadowRedrawDue } from './core/perfRelief.js';
 import { DETAIL_LEVELS, msaaSamplesFor } from './core/detailScaler.js';
 import { createFrameGovernor, gpuLeversFor, gpuLevelCount } from './core/frameGovernor.js';
 import { createFramePacer, createCappedClock } from './core/framePacer.js';
@@ -65,6 +65,7 @@ import { pickRenderViewer } from './core/renderViewer.js';
 import { createPostFx, postFxConfig } from './core/postFx.js';
 import { cineLut } from './core/cineLook.js';
 import { syncRealMaterials } from './world/realMaterials.js';
+import { yieldForPaint } from './core/yieldToMain.js';
 import { createFrameLoop, MAX_SIM_FRAME_DT } from './core/loop.js';
 import { NetworkManager } from './net/network.js';
 import { reviveTargetIdOf, syncReviveTarget } from './player/reviveTarget.js';
@@ -235,7 +236,14 @@ const scaleOverride = readScaleOverride();
 /** Preset con la resolución interna acotada a su presupuesto de píxeles para el tamaño actual de la ventana. */
 const fitToScreen = (q) => budgetedPreset(q, window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
 const upscaler = renderer.isWebGLRenderer
-  ? new SceneUpscaler(renderer, { scale: scaleOverride ?? fitToScreen(quality).renderScaleMax, samples: quality.msaaSamples, filter: quality.upscaleFilter })
+  ? new SceneUpscaler(renderer, {
+      scale: scaleOverride ?? fitToScreen(quality).renderScaleMax,
+      samples: quality.msaaSamples,
+      filter: quality.upscaleFilter,
+      // La escala puede bajar de 1 en plena partida (gobernador): si la escena pasara entonces del lienzo a la textura,
+      // cada programa pediría su otra variante y la GPU las compilaría de golpe (congelado de varios segundos)
+      alwaysTarget: scaleOverride === null && fitToScreen(quality).renderScaleMin < 0.999
+    })
   : null;
 // Postproceso de pmndrs (core/postFx.js: nitidez, brillo, color y viñeta) en calidad media y alta según Ajustes; al
 // cambiar la combinación se crea un compositor nuevo (los efectos de un EffectPass se compilan juntos)
@@ -254,7 +262,7 @@ function applyPostFx() {
   upscaler?.setPostFx(null);
   postFx?.dispose();
   postFx = cfg ? createPostFx(renderer, cfg) : null;
-  upscaler?.setPostFx(postFxBypassed ? null : postFx);
+  upscaler?.setPostFx(postFxBypassed ? null : postFx, Boolean(postFx));
   cineOn = cfg?.look === 'cine';
   cineMap = null;
 }
@@ -339,7 +347,15 @@ await Promise.all(preloadJobs);
 releaseSharedCocoraModelBytes();
 bootMark('recursos');
 loadingUi.set(56, 'Preparando el mundo…');
-const world = new VoxelWorld(scene);
+// Desde aquí el arranque iba en una sola tarea hasta el final del archivo (2,4 s sin pintar en una gráfica integrada:
+// la barra de carga quieta y el aviso de «congelado»). Se cede el hilo entre sus partes grandes; aún no hay red ni
+// bucle de juego, así que nada más corre en esos huecos
+await yieldForPaint();
+const world = new VoxelWorld(scene, { deferAircraft: true });
+boot.mundo = world.initTimings; // ms de cada parte de crear el mundo
+await yieldForPaint();
+world.initAircraft();
+await yieldForPaint();
 world.applyQualityPreset(quality);
 world.applyPointLightBudget(quality.pointLights ?? 6);
 world.groundCover.setCoverage(Boolean(quality.foliageCoverage)); // antes de compilar nada; no se toca en caliente
@@ -360,6 +376,7 @@ let currentMap = debugCenital72
 /** Semilla y mapa de la próxima partida que anuncia la sala (LOBBY_STATE): el anfitrión los arma al pulsar JUGAR. */
 let lobbyNextMap = { seed: initialMapCfg.seed, mapId: initialMapCfg.mapId };
 bootMark('mundo');
+await yieldForPaint();
 // Pies de los soldados sobre el suelo real (escaleras, puentes, laderas); lee siempre el mapa vigente
 setSoldierGroundSampler((x, z, refY) => currentMap?.getGroundHeightAt?.(x, z, refY) ?? NaN);
 // Borde del obstáculo que salta o trepa un soldado: ahí van sus manos (tpVault.js)
@@ -391,8 +408,8 @@ const gpuWarmUp = createGpuWarmUp({
   localPlayer,
   world,
   // Con el reescalado la escena se dibuja en una textura (otra variante de cada shader que en el canvas)
-  getSceneTarget: () => (upscaler && upscaler.scale < 0.999 ? upscaler.target : null),
-  extraScenes: () => (upscaler ? [{ scene: upscaler.quadScene, camera: upscaler.quadCamera }] : []),
+  getSceneTarget: () => upscaler?.sceneTarget() ?? null,
+  extraScenes: () => (upscaler ? [{ scene: upscaler.quadScene, camera: upscaler.quadCamera }, ...(postFx?.warmScenes() ?? [])] : []),
   warmGroups: () => warmGroupList
 });
 
@@ -754,7 +771,7 @@ const _prerenderViewport = new THREE.Vector4();
  * Solo con ?previsualizar (experimento: sin beneficio claro medido).
  */
 function prerenderView() {
-  const target = upscaler && upscaler.scale < 0.999 ? upscaler.target : null;
+  const target = upscaler?.sceneTarget() ?? null;
   if (!target || !renderer.isWebGLRenderer) return;
   const prev = renderer.getRenderTarget();
   renderer.getViewport(_prerenderViewport);
@@ -4449,6 +4466,9 @@ let governor = makeGovernor(quality);
 let lastFrameAt = null;
 let shadowEvery = Math.max(1, quality.shadowEvery || 1);
 let shadowFrame = 0;
+/** Metros que avanzó la cámara dentro del avión o de un vehículo desde el último mapa de sombras, y dónde estaba. */
+let shadowCarried = 0;
+const shadowCamAt = [NaN, 0, 0];
 renderer.shadowMap.autoUpdate = shadowEvery <= 1;
 // Tope de FPS elegido en Ajustes (0 = sin tope) y tiempo acumulado de los fotogramas de requestAnimationFrame saltados
 let fpsCapMs = 0;
@@ -4492,7 +4512,7 @@ function applyGovernorLevels() {
   const bypass = Boolean(postFx) && detail <= DETAIL_LEVELS[DETAIL_LEVELS.length - 1];
   if (bypass !== postFxBypassed) {
     postFxBypassed = bypass;
-    upscaler?.setPostFx(bypass ? null : postFx);
+    upscaler?.setPostFx(bypass ? null : postFx, Boolean(postFx));
   }
   const cpu = governor ? governor.level.cpu : 0;
   if (cpu !== perfReliefLevel) applyPerfRelief(cpu);
@@ -4740,7 +4760,17 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
   // Mapa de sombras a ritmo del preset (ver QUALITY_PRESETS.shadowEvery)
   if (renderer.shadowMap.enabled && shadowEvery > 1) {
     shadowFrame = (shadowFrame + 1) % shadowEvery;
-    renderer.shadowMap.needsUpdate = shadowFrame === 0;
+    // Dentro del avión o de un vehículo no se espera el ciclo entero: su sombra se quedaría atrás (perfRelief.js)
+    const ce = camera.matrixWorld.elements;
+    const carried = localPlayer.state === PLAYER_STATE.PLANE || localPlayer.state === PLAYER_STATE.VEHICLE;
+    if (carried && !Number.isNaN(shadowCamAt[0])) shadowCarried += Math.hypot(ce[12] - shadowCamAt[0], ce[13] - shadowCamAt[1], ce[14] - shadowCamAt[2]);
+    else if (!carried) shadowCarried = 0;
+    shadowCamAt[0] = ce[12];
+    shadowCamAt[1] = ce[13];
+    shadowCamAt[2] = ce[14];
+    const due = shadowRedrawDue(shadowFrame, shadowCarried);
+    if (due) shadowCarried = 0;
+    renderer.shadowMap.needsUpdate = due;
   }
   if (!gpuReady) return; // shaders aún compilando en paralelo: no dibujar todavía
   if (!draw && !gpuWarmUp.isPending()) return;

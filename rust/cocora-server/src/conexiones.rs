@@ -18,6 +18,7 @@ use crate::limpieza::{limpiar, mensaje, Destino, Limitador, Mensaje};
 use crate::mallas::{Listo, Malla, Mapa};
 use crate::paquete::{self, Eco};
 use crate::red::{Compuerta, SinCanal, Turno};
+use crate::registro::Registro;
 use bytes::Bytes;
 use cocora_sala::grabacion::Grabador;
 use cocora_sala::jugador::{mapa_json, Jugador};
@@ -287,6 +288,8 @@ pub struct Conexiones {
     pedida: Option<Mapa>,
     malla: Option<Malla>,
     grabador: Option<Grabador>,
+    /// Dónde van los atascos de los jugadores (`Registro::tirones`).
+    pub registro: Option<Arc<Registro>>,
 }
 
 /// `Date.now()`
@@ -314,6 +317,7 @@ impl Conexiones {
             pedida: None,
             malla: None,
             grabador,
+            registro: None,
         };
         c.pedir_malla();
         c
@@ -476,6 +480,11 @@ impl Conexiones {
         });
         self.repartir();
         self.pedir_malla();
+        if let Some(registro) = &self.registro {
+            for renglon in self.sala.tirones.tomar() {
+                registro.tirones(&renglon);
+            }
+        }
     }
 
     /// `C2S.JOIN_LOBBY`

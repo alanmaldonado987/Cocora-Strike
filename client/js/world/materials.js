@@ -13,6 +13,8 @@ import {
 } from './cocoraVisuals.js';
 import { createAllInstancedPrototypes } from './foliage.js';
 import { GroundCover, getGroundCoverTextures } from './groundCover.js';
+import { GrassBlades, createBladeUniforms, grassBladesRadius } from './grassBlades.js';
+import { detectMobile } from '../core/autoQuality.js';
 import {
   createRiverBumpRoughTexture,
   createOpenWaterTexture,
@@ -160,6 +162,7 @@ function createWindFoliageMaterial(
   rimOutline = true,
   map = null,
   hasVertexColors = !map,
+  hole = null,
   leafAmp = 0
 ) {
   const mat = new THREE.MeshToonMaterial({
@@ -176,14 +179,20 @@ function createWindFoliageMaterial(
   // temblando cada una con su fase, hasta leafAmp metros. Es otro programa (la geometría tiene que traer aSway)
   const perVertex = leafAmp > 0;
   // El caché de shaders de three usa el texto de onBeforeCompile: distinguir la variante sin contorno
-  mat.customProgramCacheKey = () => (rimOutline ? 'wind-foliage-rim' : 'wind-foliage-flat') + (perVertex ? '-sway' : '');
+  // hole ({ uViewer, uHole }): las instancias a menos de uHole metros del jugador no se dibujan (ahí van las hojas
+  // sueltas de la prueba ?pasto=hojas, grassBlades.js). Es otro programa: solo se crea en esa prueba.
+  mat.customProgramCacheKey = () => (rimOutline ? 'wind-foliage-rim' : 'wind-foliage-flat') + (hole ? '-hole' : '') + (perVertex ? '-sway' : '');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWindTime = windUniform;
     shader.uniforms.uSwayAmp = { value: swayAmp };
     injectSoftFoliageLight(shader);
     if (perVertex) shader.uniforms.uLeafAmp = { value: leafAmp };
+    if (hole) {
+      shader.uniforms.uHoleViewer = hole.uViewer;
+      shader.uniforms.uHoleRadius = hole.uHole;
+    }
     shader.vertexShader =
-      `uniform float uWindTime;\nuniform float uSwayAmp;\n${perVertex ? 'uniform float uLeafAmp;\nattribute vec2 aSway;\n' : ''}` +
+      `uniform float uWindTime;\nuniform float uSwayAmp;\n${perVertex ? 'uniform float uLeafAmp;\nattribute vec2 aSway;\n' : ''}${hole ? 'uniform vec3 uHoleViewer;\nuniform float uHoleRadius;\n' : ''}` +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
         `
@@ -206,6 +215,7 @@ function createWindFoliageMaterial(
           : `float gust = sin(uWindTime * 2.0 + instWorld.x * 0.08 + instWorld.z * 0.07) * hMask * uSwayAmp;
         transformed.x += gust;
         transformed.z += gust * 0.65;`}
+        ${hole ? 'if (uHoleRadius > 0.0) transformed *= smoothstep(uHoleRadius * 0.45, uHoleRadius * 0.9, distance(instWorld.xz, uHoleViewer.xz));' : ''}
         `
       );
     if (!rimOutline) return;
@@ -226,13 +236,13 @@ function createWindFoliageMaterial(
  * tintPetals: el color de cada instancia solo tiñe lo que en la textura no tiene color (los pétalos, casi blancos);
  * el centro amarillo y el tallo verde se quedan como están.
  */
-export function createCardFoliageMaterial(windUniform, swayAmp, map, tintPetals) {
-  const mat = createWindFoliageMaterial(windUniform, swayAmp, THREE.DoubleSide, false, map);
+export function createCardFoliageMaterial(windUniform, swayAmp, map, tintPetals, hole = null) {
+  const mat = createWindFoliageMaterial(windUniform, swayAmp, THREE.DoubleSide, false, map, !map, hole);
   mat.alphaTest = 0.5;
   // La textura sale algo más oscura que el suelo con el sombreado toon: se aclara para que se funda con él
   mat.color.setScalar(tintPetals ? 1.0 : 1.18);
   const windPatch = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => (tintPetals ? 'wind-card-petals' : 'wind-card');
+  mat.customProgramCacheKey = () => (tintPetals ? 'wind-card-petals' : 'wind-card') + (hole ? '-hole' : '');
   mat.onBeforeCompile = (shader, renderer) => {
     windPatch(shader, renderer);
     if (!tintPetals) {
@@ -255,7 +265,7 @@ export function createCardFoliageMaterial(windUniform, swayAmp, map, tintPetals)
  * leafAmp > 0: viento por vértice (treeSway.js); la geometría tiene que traer el atributo aSway.
  */
 export function createTexturedWindFoliageMaterial(windUniform, swayAmp, map, hasVertexColors = true, leafAmp = 0) {
-  return createWindFoliageMaterial(windUniform, swayAmp, THREE.FrontSide, true, map, hasVertexColors, leafAmp);
+  return createWindFoliageMaterial(windUniform, swayAmp, THREE.FrontSide, true, map, hasVertexColors, null, leafAmp);
 }
 
 /**
@@ -360,15 +370,19 @@ export const materialMethods = {
     // Pasto denso y flores alrededor del jugador (hojas finas: se ven por ambas caras). Con sus texturas, tarjetas
     // cruzadas con transparencia; si no cargaron, la forma low-poly de colores por vértice
     const coverTex = getGroundCoverTextures();
+    // Prueba (?pasto=hojas): hojas sueltas cerca del jugador (grassBlades.js); las matas dejan ahí un hueco
+    const bladesRadius = grassBladesRadius(undefined, detectMobile());
+    const bladeUniforms = bladesRadius ? createBladeUniforms(bladesRadius) : null;
     this.groundCover = new GroundCover(
       this.scene,
       coverTex.grass
-        ? createCardFoliageMaterial(this.windUniform, 0.09, coverTex.grass, false)
-        : createWindFoliageMaterial(this.windUniform, 0.09, THREE.DoubleSide),
+        ? createCardFoliageMaterial(this.windUniform, 0.09, coverTex.grass, false, bladeUniforms)
+        : createWindFoliageMaterial(this.windUniform, 0.09, THREE.DoubleSide, true, null, true, bladeUniforms),
       coverTex.flower
         ? createCardFoliageMaterial(this.windUniform, 0.12, coverTex.flower, true)
         : createWindFoliageMaterial(this.windUniform, 0.12, THREE.DoubleSide, false),
       { grass: Boolean(coverTex.grass), flower: Boolean(coverTex.flower) }
     );
+    this.grassBlades = bladeUniforms ? new GrassBlades(this.scene, this.groundCover, this.windUniform, getSharedToonGradient(), bladeUniforms) : null;
   }
 };

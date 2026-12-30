@@ -1,5 +1,16 @@
 [
   {
+    "id": 26,
+    "fecha": "2026-12-30",
+    "titulo": "Menos tirones y congelones",
+    "cambios": [
+      "Entrar a la partida es más fluido: el mapa se arma por tramos y la pantalla de carga no se queda parada.",
+      "Menos congelones de varios segundos en la sala y en equipos que bajan la calidad solos.",
+      "En el avión y en los vehículos las sombras ya no parpadean.",
+      "Con muchos jugadores a la vista el juego va más suelto."
+    ]
+  },
+  {
     "id": 25,
     "fecha": "2026-12-30",
     "titulo": "Zombis que trepan casas y tumban puertas",

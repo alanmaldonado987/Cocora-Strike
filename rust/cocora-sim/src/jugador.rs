@@ -1278,6 +1278,24 @@ fn paso_aire(
     let air_vx = amortiguar(o_cero(e.vx), target_air_vx, 10.0, dt);
     let air_vz = amortiguar(o_cero(e.vz), target_air_vz, 10.0, dt);
     paso_fisico_personaje(m, e, air_vx, air_vz, dt, 0.0, PLAYER_RADIUS, PLAYER_HEIGHT);
+    // El choque frena o desvía el planeo, pero no lo lleva más lejos de lo que quiso avanzar. Con el centro del cuerpo
+    // dentro de una caja del alero lo sacaba por la cara más cercana y, de caja en caja, terminaba 2 m adentro, al otro
+    // lado del muro. Ese paso se anula: sigue bajando donde estaba y se apoya en lo que tenga debajo. (Fuera del límite
+    // del mapa no se aplica: ahí el salto es el del borde, que lo devuelve adentro.)
+    let air_limit = crate::colision::medio_ancho(m) - 2.2;
+    if prev_x.abs() <= air_limit
+        && prev_z.abs() <= air_limit
+        && js::hypot(&[e.x - prev_x, e.z - prev_z])
+            > js::hypot(&[air_vx, air_vz]) * dt + PLAYER_RADIUS
+    {
+        // Y si donde estaba ya pisaba algo (un muro que un momento antes le quedaba a la altura de un escalón y ahora,
+        // más abajo, es pared), se le saca de ahí: si no, cada paso se anulaba igual y bajaba montado en el muro
+        let (ox, oz) =
+            crate::colision::deslizar(m, prev_x, e.y, prev_z, PLAYER_RADIUS, PLAYER_HEIGHT);
+        let clear = js::hypot(&[ox - prev_x, oz - prev_z]) <= PLAYER_RADIUS;
+        e.x = if clear { ox } else { prev_x };
+        e.z = if clear { oz } else { prev_z };
+    }
     e.vx = air_vx;
     e.vz = air_vz;
     e.vy = -descent;

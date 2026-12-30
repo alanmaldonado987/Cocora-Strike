@@ -87,3 +87,29 @@ test('main.js: el vigilante de FPS no apaga sombras ni cambia materiales en cali
   const fn = src.slice(src.indexOf('function applyPerfRelief('), src.indexOf('\n}', src.indexOf('function applyPerfRelief(')));
   assert.ok(!fn.includes('shadowMap.enabled'), 'applyPerfRelief no apaga el mapa de sombras');
 });
+
+test('sombras dentro del avión o de un vehículo: el mapa se rehace al avanzar medio metro, sin esperar el ciclo', async () => {
+  const { shadowRedrawDue, SHADOW_CARRIED_MAX_M } = await import('../client/js/core/perfRelief.js');
+  assert.equal(shadowRedrawDue(0, 0), true, 'cuando le toca, siempre');
+  assert.equal(shadowRedrawDue(3, 0), false, 'a pie o quieto, espera como antes');
+  assert.equal(shadowRedrawDue(3, SHADOW_CARRIED_MAX_M / 2), false);
+  assert.equal(shadowRedrawDue(3, SHADOW_CARRIED_MAX_M), true);
+  // El avión: a 30 FPS avanza más de un metro por fotograma, así que hay mapa nuevo en cada uno, con cualquier espera
+  const every = reliefSettings(PERF_RELIEF_MAX, { shadowEvery: 2, shadowMapSize: 2048 }).shadowEvery;
+  let frame = 0;
+  let carried = 0;
+  let redraws = 0;
+  for (let f = 0; f < 60; f++) {
+    frame = (frame + 1) % every;
+    carried += 40 / 30;
+    if (shadowRedrawDue(frame, carried)) {
+      redraws++;
+      carried = 0;
+    }
+  }
+  assert.equal(redraws, 60);
+  assert.ok(every >= 6, 'sin la regla habrían sido 60 / every');
+  // El bucle del juego la usa
+  const main = fs.readFileSync(new URL('../client/js/main.js', import.meta.url), 'utf8');
+  assert.match(main, /shadowRedrawDue\(shadowFrame, shadowCarried\)/);
+});

@@ -47,7 +47,10 @@ export const CHARACTER_VARIANTS = Object.freeze([
   // Andrés: pelo ondulado, traje gris de tres piezas, camisa blanca y corbata azul: modelo de Meshy reducido a 25k triángulos, rigging de Meshy
   Object.freeze({ id: 'andres', file: 'characters/character_andres.glb' }),
   // Eduard: pelo corto, traje azul oscuro, camisa blanca y corbata oscura: modelo de Meshy reducido a 25k triángulos, rigging de Meshy
-  Object.freeze({ id: 'eduard', file: 'characters/character_eduard.glb' })
+  Object.freeze({ id: 'eduard', file: 'characters/character_eduard.glb' }),
+  // El Comando: la plantilla de personaje modular (docs/PLANTILLA_PERSONAJE_BASE.md): cuerpo con licra y chaqueta táctica
+  // oliva como malla aparte, con huesos de torsión en los brazos (twistBones.js)
+  Object.freeze({ id: 'comando', file: 'characters/character_comando.glb' })
 ]);
 
 /** Con 'auto' solo se reparten los uniformes del Ejército (como antes de existir el selector). */

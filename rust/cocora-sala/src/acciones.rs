@@ -6,6 +6,7 @@ use crate::jugador::{armas_json, GestoPendiente, Jugador};
 use crate::practica::{RESERVA_DE_PRACTICA, RESERVA_PROPIA_DE_PRACTICA};
 use crate::resurgimiento::a_centimetros;
 use crate::sala::{Fase, Sala, TICK_DT};
+use crate::tirones::Estampa;
 use cocora_map::huella::Valor;
 use cocora_math::js;
 use cocora_rules::arma::{arma, dano_por_caida, duracion_curacion, tipo_botin};
@@ -26,6 +27,18 @@ use std::collections::VecDeque;
 /// Pasos de 1/60 s en un tick.
 const STEPS_PER_TICK: f64 = 3.0;
 const STEP_CREDIT_MAX: f64 = STEPS_PER_TICK * 3.0;
+/// Lo que `tirones` anota de un jugador.
+fn estampa(p: &Jugador) -> Estampa<'_> {
+    Estampa {
+        id: &p.id,
+        nombre: &p.nombre,
+        x: p.cuerpo.x,
+        z: p.cuerpo.z,
+        vx: p.cuerpo.vx,
+        vz: p.cuerpo.vz,
+    }
+}
+
 const INPUT_QUEUE_CATCHUP: usize = 9;
 const INPUT_QUEUE_MAX: usize = 60;
 const STEP_BANK_MAX: f64 = INPUT_QUEUE_MAX as f64 - STEP_CREDIT_MAX;
@@ -184,6 +197,9 @@ impl Sala {
         }
         let sobran = cola.len().saturating_sub(INPUT_QUEUE_MAX);
         cola.drain(..sobran);
+        if sobran > 0 {
+            self.tirones.tirados(&estampa(p), sobran);
+        }
     }
 
     /// `runQueuedInputSteps(p)`
@@ -196,6 +212,9 @@ impl Sala {
         if p.pasos.cola.is_empty() {
             if let Some(n) = &mut p.pasos.callado {
                 *n += 1.0;
+                if p.vivo && p.cuerpo.state != player_state::PLANE && self.fase == Fase::Jugando {
+                    self.tirones.vacio(&estampa(p));
+                }
             }
             if p.desatendido() && p.pide_pasos_neutros() {
                 self.pasos_en_silencio(i);
@@ -230,6 +249,7 @@ impl Sala {
         }
         let n = js::min(hay as f64, js::floor(credito));
         p.pasos.credito = credito - n;
+        let mut corrieron = 0;
         for _ in 0..n as usize {
             let p = &mut self.jugadores[i];
             if !p.vivo || en_avion(p) {
@@ -240,6 +260,13 @@ impl Sala {
             };
             p.pasos.ultimo = seq;
             self.correr_paso(i, &entrada);
+            corrieron += 1;
+        }
+        if self.fase == Fase::Jugando {
+            let p = &self.jugadores[i];
+            let quedan = hay - corrieron;
+            self.tirones
+                .corrio(&estampa(p), corrieron, hay, quedan, INPUT_QUEUE_CATCHUP);
         }
     }
 

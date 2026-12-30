@@ -7,6 +7,7 @@ import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptDecoder } from 'meshoptimizer';
 import { findTornSeams, blendSeams, readSkinned, partOfBone } from '../tools/lib/skinSeams.mjs';
+import { TWO_SIDED } from '../tools/lib/bodySides.mjs';
 import { CHARACTER_VARIANTS, characterFile } from '../client/js/player/characterModels.js';
 
 /**
@@ -39,6 +40,15 @@ for (const id of ['base', ...CHARACTER_VARIANTS.map((v) => v.id)]) {
     assert.ok(seams.length <= limit, `${seams.length} costuras abiertas (pendientes: ${limit}); se cierran con node tools/close_skin_seams.mjs ${id}`);
   });
 }
+
+// Con una cara, por estos cuerpos se ve el fondo al animarse (axila que se dobla con el brazo arriba, costuras abiertas,
+// prendas abiertas). El 19 de diciembre de 2026 una limpieza de los .glb los pasó a una cara y volvieron los huecos.
+test('costuras: los cuerpos que dejan ver el fondo con una cara llevan material de dos caras', async () => {
+  for (const id of TWO_SIDED) {
+    const mats = (await io.read(file(id))).getRoot().listMaterials();
+    assert.ok(mats.length > 0 && mats.every((m) => m.getDoubleSided()), `${id}: material de una cara; se arregla con node tools/ajustes_skins_p2.mjs ${id}`);
+  }
+});
 
 test('costuras: se encuentran por zona y al mezclar los pesos las copias quedan iguales', () => {
   const names = ['Hips', 'Spine02', 'LeftArm', 'LeftUpLeg', 'RightUpLeg'];

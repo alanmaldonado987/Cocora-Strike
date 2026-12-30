@@ -102,9 +102,11 @@ function cap(ring, y, mesh = floor, s = 1 / 4, holes = []) {
 /** Una plataforma: muralla en talud, cordón, piso, banqueta por tramos (se corta en las rampas) y merlones. */
 function tier(t) {
   const { ring, base: yBase, top: yTop } = t;
-  wallBand(ring, yTop - 0.35, offsetRing(ring, (yTop - yBase) * BATTER), yBase);
-  const cord = offsetRing(ring, 0.18);
-  wallBand(cord, yTop - 0.3, ring, yTop - 0.35, stone, -3); wallBand(cord, yTop - 0.05, cord, yTop - 0.3, stone, 0); wallBand(ring, yTop, cord, yTop - 0.05, stone, 3);
+  wallBand(ring, yTop - 0.42, offsetRing(ring, (yTop - yBase) * BATTER), yBase);
+  const cord = offsetRing(ring, 0.07);
+  // Cordón: sale 7 cm con un chaflán empinado por debajo. Con 18 cm y la cara de abajo casi plana, esa cara solo
+  // recibía la luz del suelo y se veía como una raya negra a lo largo de toda la muralla
+  wallBand(cord, yTop - 0.3, ring, yTop - 0.42, stone, -0.6); wallBand(cord, yTop - 0.08, cord, yTop - 0.3, stone, 0); wallBand(ring, yTop, cord, yTop - 0.08, stone, 1);
   cap(ring, yTop);
   for (let i = 0; i < ring.length; i++) {
     const a = ring[i], b = ring[(i + 1) % ring.length];
@@ -327,7 +329,7 @@ async function wallTex() {
     c = mix(c, [0.42, 0.44, 0.32], sat((moss(u + 0.3, v + 0.1) - 0.64) * 4) * 0.3);
     c = mix(c, [0.3, 0.27, 0.22], holes * 0.6);
     c = mix(c, [0.36, 0.33, 0.28], joint * 0.7);
-    return { color: c, height: 0.55 + (p - 0.5) * 0.4 - holes * 0.3 - joint * 0.4, rough: 0.95, metal: 0 };
+    return { color: c, height: 0.88 + (p - 0.5) * 0.22 - holes * 0.3 - joint * 0.7, rough: 0.95, metal: 0 };
   }, 3);
 }
 async function floorTex() {
@@ -339,7 +341,7 @@ async function floorTex() {
     let c = mix([0.72, 0.67, 0.55], [0.9, 0.85, 0.72], b * 0.6 + f * 0.4);
     c = mix(c, [0.4, 0.42, 0.3], sat((b - 0.62) * 5) * 0.35);
     c = mix(c, [0.36, 0.33, 0.27], joint * 0.6);
-    return { color: c, height: 0.5 + (f - 0.5) * 0.35 - joint * 0.35, rough: 0.96, metal: 0 };
+    return { color: c, height: 0.88 + (f - 0.5) * 0.2 - joint * 0.65, rough: 0.96, metal: 0 };
   }, 2.5);
 }
 async function grassTex() {
@@ -375,7 +377,7 @@ async function streetTex() {
     let c = mix([0.47, 0.45, 0.41], [0.6, 0.58, 0.53], b * 0.55 + f * 0.45);
     c = mix(c, [0.33, 0.32, 0.3], sat((stain(u, v) - 0.58) * 4) * 0.5);
     c = mix(c, [0.25, 0.24, 0.22], joint * 0.7);
-    return { color: c, height: 0.5 + (f - 0.5) * 0.3 - joint * 0.4, rough: 0.97, metal: 0 };
+    return { color: c, height: 0.9 + (f - 0.5) * 0.18 - joint * 0.7, rough: 0.97, metal: 0 };
   }, 2);
 }
 const [tw, tf, tg, tm, ts] = await Promise.all([wallTex(), floorTex(), grassTex(), woodTex(), streetTex()]);

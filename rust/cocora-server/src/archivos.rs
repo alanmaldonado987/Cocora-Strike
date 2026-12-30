@@ -6,7 +6,7 @@
 use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, Request, State};
 use axum::http::header::{
-    ACCEPT_RANGES, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, ETAG,
+    HeaderName, ACCEPT_RANGES, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, ETAG,
     IF_NONE_MATCH, VARY,
 };
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
@@ -27,10 +27,15 @@ use crate::red::Cable;
 
 /// Prefijo de la dirección → carpeta del proyecto, del más largo al más corto (`mounts`). Bajo la versión el cliente va en
 /// `/client/`, como en el repositorio: hay módulos que importan `../../../shared/…`.
-pub const CARPETAS: [(&str, &str); 14] = [
+pub const CARPETAS: [(&str, &str); 15] = [
     (
         "/vendor/robust-predicates",
         "node_modules/robust-predicates",
+    ),
+    // El trabajador que arma los árboles de rayos en un hilo aparte (client/js/world/raycastAccel.js)
+    (
+        "/vendor/three-mesh-bvh-workers",
+        "node_modules/three-mesh-bvh/src/workers",
     ),
     (
         "/vendor/three-mesh-bvh",
@@ -172,6 +177,9 @@ async fn mandar_pagina(pagina: &Pagina, ip: IpAddr, cabeceras: &HeaderMap) -> Re
     let comunes = [
         (ETAG, pagina.etiqueta.as_str()),
         (CACHE_CONTROL, SIN_GUARDAR),
+        // Permite al juego tomar muestras de su propia pila (new Profiler): con ellas el aviso de congelado dice qué
+        // función lo tuvo parado (client/js/core/freezeProbe.js)
+        (HeaderName::from_static("document-policy"), "js-profiling"),
         (CONTENT_TYPE, tipo("html")),
         (ACCEPT_RANGES, "none"),
         (VARY, "Accept-Encoding"),

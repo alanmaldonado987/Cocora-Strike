@@ -6,7 +6,7 @@
 /**
  * Personajes (modelos en client/assets/models/characters). 'auto' = un uniforme del Ejército según el color del
  * jugador, como antes. El paisa y el guerrillero vienen de CocoraStrikeUnity (tools/build_character_variants.mjs).
- * Abelardo, Petro, Uribe, La garra, el Bollo de yuca, Neblina, el Cuñado, furina, el Vago, el Pibe, la Exploradora, la Ejecutiva, la Novia y la Operadora son personajes hechos con Meshy a partir de una foto o un dibujo (tools/build_meshy_character.mjs); `bots: false` los deja
+ * Abelardo, Petro, Uribe, La garra, el Bollo de yuca, Neblina, el Cuñado, furina, el Vago, el Pibe, la Exploradora, la Ejecutiva, la Novia, la Operadora y el Comando son personajes hechos con Meshy a partir de una foto o un dibujo (tools/build_meshy_character.mjs); `bots: false` los deja
  * fuera del reparto de los bots, para que no salgan copias suyas en la partida.
  */
 export const CHARACTER_OPTIONS = Object.freeze([
@@ -33,7 +33,8 @@ export const CHARACTER_OPTIONS = Object.freeze([
   Object.freeze({ id: 'operadora', label: 'La Operadora', hint: 'Cola de caballo y uniforme táctico negro', bots: false }),
   Object.freeze({ id: 'juan', label: 'Trump', hint: 'Abrigo largo azul marino y corbata de rayas', bots: false }),
   Object.freeze({ id: 'andres', label: 'Milei', hint: 'Pelo ondulado, traje gris de tres piezas y corbata azul', bots: false }),
-  Object.freeze({ id: 'eduard', label: 'Putin', hint: 'Pelo corto, traje azul oscuro y corbata oscura', bots: false })
+  Object.freeze({ id: 'eduard', label: 'Putin', hint: 'Pelo corto, traje azul oscuro y corbata oscura', bots: false }),
+  Object.freeze({ id: 'comando', label: 'El Comando', hint: 'Chaqueta táctica oliva sobre traje de licra', bots: false })
 ]);
 
 /**

@@ -90,5 +90,6 @@ test('soldierAvatar: cada capa procedural pasa por emoteLayers y el arma se guar
   assert.match(src, /weaponMount\.visible =[\s\S]{0,200}&& !emoteHides;/);
   // El porro sale de las definiciones compartidas (propFrom/litFrom) y la mano lo agarra
   assert.ok(getEmote('porro').propFrom < getEmote('porro').litFrom);
-  assert.match(src, /GRIP_POSES\[cigarProp\.visible \? 'pinch' : grips\.right\]/);
+  // (la derecha: el porro en pinza y, si no, el agarre de la empuñadura de su arma: handGrip.handleGripFor)
+  assert.match(src, /cigarProp\.visible \? GRIP_POSES\.pinch : grips\.right === 'handle' \? handleGripFor\(st\.activeWeapon\) : GRIP_POSES\[grips\.right\]/);
 });

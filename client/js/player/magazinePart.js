@@ -106,6 +106,17 @@ const _breakParts = new WeakMap();
 export const MOVING_PART_WEAPONS = new Set(['sawed_off', 'burst_pistol', 'rapid_pistol', 'burst_rifle', 'battle_rifle', 'drum_shotgun', 'heavy_sniper']);
 
 /**
+ * Las cuatro clásicas (Makarov, MP5, M4, AK): su cargador sí se mueve en tercera persona, pero solo mientras recargan.
+ * El resto del tiempo siguen fundidas con el cargador dentro (y colgadas, siempre): tpWeaponMerge.mergeHeldWeapon les
+ * arma además una versión sin cargador, y looseMagazine la cambia por la de siempre durante la recarga. La corredera y
+ * la manija no se mueven solas con el disparo (eso es de MOVING_PART_WEAPONS).
+ */
+export const LOOSE_MAG_WEAPONS = new Set(['pistol', 'smg', 'assault_rifle', 'rifle']);
+
+/** Armas cuya mano izquierda recarga con la palma en el cargador de verdad y cerrándose sobre él (soldierAvatar.js). */
+export const PALM_RELOAD_WEAPONS = new Set([...LOOSE_MAG_WEAPONS, 'burst_pistol', 'rapid_pistol', 'burst_rifle', 'battle_rifle', 'drum_shotgun', 'heavy_sniper']);
+
+/**
  * Cañones de la recortada (piezas 'barrels' y 'forend' del GLB) colgados de un grupo en la bisagra
  * (reloadMotion.BREAK_HINGE, espacio del arma). null si el modelo no las trae.
  * @param {THREE.Object3D} weapon

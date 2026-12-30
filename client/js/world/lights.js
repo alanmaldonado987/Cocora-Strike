@@ -201,7 +201,8 @@ export const lightMethods = {
     }
 
     // Pasto y flores: generar/mostrar los bloques cercanos al jugador (en calidad baja, con menos radio)
-    if (viewerPos && this.groundCover) this.groundCover.update(viewerPos);
+    if (viewerPos && this.groundCover && !isMaleconMapId(this.mapData?.mapId)) this.groundCover.update(viewerPos);
+    this.grassBlades?.update(viewerPos);
     // Vegetación y props instanciados: streaming por distancia y LOD de árboles (foliageStreaming.js)
     if (viewerPos) this.updateFoliageStreaming(viewerPos, dt);
     // Oclusión por relieve desde la cámara (visibility.js): lo que tapan las colinas no se dibuja

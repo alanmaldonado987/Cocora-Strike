@@ -48,11 +48,15 @@ Para que la destrucción por piezas funcione bien tanto en el visor como en el m
    - Escala las coordenadas UV según las dimensiones reales en metros (p. ej. 1.5 m por repetición) para que las texturas de piedra, ladrillo, madera o baldosa no se vean estiradas.
 4. **Escala real en metros (referencia: personaje de 2,0 m / juego 1,8 m):**
    - Base de la casa en `y = 0` y centrada en `XZ`.
-   - Altura libre interior: ~3,0 m a 3,4 m.
-   - Puertas: al menos **2,5 m** de alto y **1,2 m – 2,4 m** de ancho para que el personaje y la cámara en tercera persona entren cómodos.
+   - Altura libre interior: **3,2 m** como mínimo, mejor 3,5 m o abierta hasta las vigas.
+   - Puertas: al menos **2,5 m** de alto y **1,4 m – 2,4 m** de ancho para que el personaje y la cámara en tercera persona entren cómodos.
+   - Cuartos: al menos **4,5 × 4,5 m** de muro a muro, con **3 × 3 m** sin muebles. Las medidas completas, las reglas de diseño y cómo medir la casa (`node tools/medir_casas.mjs`) están en [CASAS_3D.md](CASAS_3D.md), «Que no se sienta pequeña por dentro».
 5. **Presupuesto de triángulos y texturas:**
    - Mantén el modelo por debajo de **40 000 triángulos** (si pasa, `npm run casas` lo simplifica automáticamente).
    - Texturas procedurales en `<canvas>` de `512×512` (máximo `2048×2048`) exportadas como `CanvasTexture` / JPEG.
+6. **Espacios mínimos y decoración obligatoria:**
+   - Toda casa debe incluir al menos: **Sala** (amoblada), **Cuarto / Alcoba** (con cama y mesita), **Cocina** (fogón/mesón), **Baño** (dentro de la casa o en el patio, con su puerta `door_bano`, sanitario y lavamanos) y **Patio** (con decoración como materas con plantas, tinajas, pileta, lavadero o bancas).
+   - **Ventanas:** ajusta cada marco, vidrio (`glass_...`) y contraventana (`shutter_...`) exactamente a las medidas del vano del muro para que no queden huecos.
 
 ---
 
@@ -103,3 +107,23 @@ Por defecto abre en `http://localhost:3333` (puedes cambiar el puerto con `--por
    - Edita `casa.json` (`clave`, `largo`, `ancho`) y guárdalo desde el panel derecho.
    - Pulsa **Incluir en el juego / Excluir del juego (`NO_INCLUIR`)**.
    - Pulsa **Integrar (npm run casas)** para ejecutar el horneado completo y actualizar `client/assets/models/structures/<clave>.glb`, `shared/map/casas3d.data.js` y las cajas de colisión.
+
+### Revisar y sacar imágenes sin abrir el visor a mano
+
+- `node tools/revisar_casa.mjs <carpeta>` arma el modelo por código y dice qué mide, cuántas piezas y triángulos tiene, qué puertas y ventanas reconocería el juego y qué regla no cumple (base en y = 0, centrada, puertas de 2,5 m de alto y 1,4 m de ancho, entrada en la fachada +Z, ventanas a 1,0 m del piso). Con `--piezas` lista cada pieza con su caja. Solo para carpetas con `src/model/houseBuilder.ts`.
+- `node tools/capturar_casas.mjs <carpeta> [--interior "sala:x,z>tx,tz"]` abre la casa en el visor (tiene que estar abierto) y guarda en `capturas/casas/` el frente, la vista desde la calle, la parte de atrás, la planta sin techo, el corte sin techo y las vistas de interior a la altura de los ojos. Las vistas de interior también se pueden dejar en un `vistas.json` dentro de la carpeta: `{ "interior": { "sala": [x, z, tx, tz] } }`.
+- El visor abre directo en una casa con `http://localhost:3333/?casa=<carpeta>`.
+
+---
+
+## 6. Edificios del pueblo de Salento
+
+Las casas y edificios de la calle del pueblo comparten estilo y medidas, para que se vean del mismo pueblo y encajen en los lotes (`shared/map/salentoTown.js`). Además de las reglas de las secciones 2 y 3:
+
+- **Frente a +Z.** La fachada con la entrada mira a +Z, que es donde queda la calle. Lote de 11 a 16 m de ancho (x) y hasta 18 m de fondo (z) contando andén y patio.
+- **Andén de adoquín de arcilla.** Una losa al frente, a todo lo ancho de la fachada, de 2,0 m de fondo y con la cara de arriba a y = 0,18, en adoquín de 20 × 10 cm color ladrillo con junta de arena (espina de pescado, trabado o canasta) y una hilada de remate hacia la calle (`Anden_Sardinel`). Piezas `Anden_…`. Con todos los andenes a la misma altura y del mismo fondo, la calle queda con un andén corrido. El damero rojo y crema se probó y no gustó. Las fincas que comparten la calle no traen andén en el modelo: el juego les pone una losa igual (`client/js/world/townSidewalks.js`, que repite `paintHerringbone` y `paintBrickCourse`), así que un cambio de tono, junta o medida del adoquín se hace en los dos sitios.
+- **Fachada.** Muro de cal blanca, zócalo pintado de unos 0,9 m (el color cambia por edificio), teja de barro a dos aguas con la cumbrera paralela a la calle y carpintería de madera con reja de barrotes (verde, azul, ocre o madera rojiza).
+- **Piso a y = 0,28.** La base de todas las hojas de puerta va ahí; el andén queda un escalón más abajo.
+- **Por dentro.** Pisos de baldosa de 20 × 20 cm como los de los pueblos: ajedrez blanco y negro (recto o en diagonal) o un solo color (blanca, gris cemento o tablón rojo de 25 cm). Sin dameros de otros colores. Una casa lleva sala, alcoba, cocina, baño y patio; la terraza es opcional (techo plano transitable con antepecho de 1,0 m y escalera exterior de peldaños de 0,20 m).
+- **Ventana sin vidrio.** Para una ventana que es solo el hueco (las de una escuela de pueblo), pon en el vano una caja invisible (`mesh.visible = false`) del tamaño exacto del hueco y del grueso del muro llamada `vano_<nombre>`, sin `glass_…` ni `shutter_…`. El juego le pone el alféizar para saltarla.
+- **Edificios hechos así** (carpetas `pueblo-…`, ya en el juego): casa con terraza, centro médico, escuela y bar. Para pedir otro a un modelo de IA, dale esta sección, las secciones 1 a 3, la sección «Que no se sienta pequeña por dentro» de `docs/CASAS_3D.md` y, como plantilla de código, `casa-pueblo-colombiano/src/model/houseBuilder.ts` y `textures.ts`; dile el programa (qué cuartos y qué muebles), el color de la carpintería y el ancho del lote, y pídele que corra `node tools/revisar_casa.mjs <carpeta>` hasta que no avise nada.

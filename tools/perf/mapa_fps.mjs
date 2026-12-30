@@ -5,6 +5,7 @@
 // Uso: PORT=3107 node tools/perf/mapa_fps.mjs <mapId> "x,z,yaw,pitch;x,z,yaw,pitch;…" [calidad]
 //   Arranca el servidor si PORT no responde (con DATA_DIR aparte) y lo cierra al terminar.
 //   SIN_VSYNC=1: sin el tope de 60 FPS, para ver cuánto tarda de verdad cada fotograma.
+//   MAPA_FPS_QUERY: más parámetros de la URL (p. ej. castillo=simple).
 import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import os from 'node:os';
@@ -24,7 +25,7 @@ try {
   const page = await (await browser.newContext({ viewport: { width: 1366, height: 768 }, deviceScaleFactor: 1 })).newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`http://localhost:${PORT}/?debug&resfija${calidad === 'auto' ? '' : `&calidad=${calidad}`}`, { waitUntil: 'domcontentloaded', timeout: 180000 });
+  await page.goto(`http://localhost:${PORT}/?debug&resfija${calidad === 'auto' ? '' : `&calidad=${calidad}`}${process.env.MAPA_FPS_QUERY ? `&${process.env.MAPA_FPS_QUERY}` : ''}`, { waitUntil: 'domcontentloaded', timeout: 180000 });
   await page.waitForFunction(() => { const b = document.getElementById('btn-start-practice'); return b && !b.disabled && window.__boot?.marks?.cargaLista; }, null, { timeout: 180000 });
   const ok = page.locator('#lb-news-ok');
   if (await ok.isVisible().catch(() => false)) await ok.click().catch(() => {});

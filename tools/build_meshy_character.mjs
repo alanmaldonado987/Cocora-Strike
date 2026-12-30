@@ -10,7 +10,9 @@
 //     muy pocos vértices (La garra) doblar los nudillos pliega la malla, y es mejor dejar la mano rígida;
 //   - manos despegadas de las piernas: el rigging automático a veces pega los dedos al muslo (detachHandsFromLegs);
 //   - faldones despegados de los brazos: las colas de un abrigo junto a la mano subían con el brazo (detachSkirtFromArms);
-//   - comprimido con meshopt.
+//   - comprimido con meshopt;
+//   - armadura en centímetros bajo un nodo a ×0,01, como los demás cuerpos (el rigging v2 de Meshy la da en metros:
+//     armatureToCentimetres).
 //
 //   - ropa del tronco y pelo despegados de los brazos: el saco o la cola de caballo subían con el brazo (detachTorsoFromArms);
 //     con --mangas-anchas (La Novia) el bajo de las mangas sigue al brazo aunque cuelgue lejos de él;
@@ -47,6 +49,40 @@ export function normalizeMixamoNames(root) {
     renamed++;
   }
   return renamed;
+}
+
+/**
+ * El rigging v2 de Meshy entrega la armadura en metros (escala 1); los demás cuerpos la llevan en centímetros bajo un
+ * nodo a escala 0,01, y el juego mide en el espacio de los huesos con esa escala (la empuñadura, rigRegistry handMount,
+ * la prueba de rigRegistry). Se pasa a centímetros sin mover nada en el mundo: el nodo padre de la cadera a ×0,01, las
+ * traslaciones de los huesos ×100 y las inversas de enlace recalculadas para que hueso · inversa siga igual. Los
+ * vértices no cambian (three, como glTF, ubica la piel con hueso · inversa · vértice). Devuelve si convirtió.
+ * @param {import('@gltf-transform/core').Document} doc
+ */
+export function armatureToCentimetres(doc) {
+  const skins = doc.getRoot().listSkins();
+  const hips = skins[0]?.listJoints().find((j) => j.getName() === 'Hips');
+  const parent = hips?.getParentNode();
+  if (!hips || !parent) return false;
+  const worldScale = new THREE.Vector3().setFromMatrixScale(new THREE.Matrix4().fromArray(hips.getWorldMatrix())).x;
+  if (Math.abs(worldScale - 1) > 1e-3 || Math.abs(hips.getTranslation()[1]) > 5) return false; // ya en centímetros
+  const before = skins.map((s) => {
+    const ibm = s.getInverseBindMatrices().getArray();
+    return s.listJoints().map((j, i) => new THREE.Matrix4().fromArray(j.getWorldMatrix()).multiply(new THREE.Matrix4().fromArray(ibm, i * 16)));
+  });
+  const bones = new Set(skins.flatMap((s) => s.listJoints()));
+  for (const j of bones) j.setTranslation(j.getTranslation().map((v) => v * 100));
+  parent.setScale(parent.getScale().map((v) => v * 0.01));
+  // Las mallas que cuelgan del mismo nodo no se encogen (no cuenta para la piel, pero sí para su caja)
+  for (const c of parent.listChildren()) if (c.getMesh() && !bones.has(c)) c.setScale(c.getScale().map((v) => v * 100));
+  skins.forEach((s, k) => {
+    const out = new Float32Array(s.listJoints().length * 16);
+    s.listJoints().forEach((j, i) => {
+      new THREE.Matrix4().fromArray(j.getWorldMatrix()).invert().multiply(before[k][i]).toArray(out, i * 16);
+    });
+    s.getInverseBindMatrices().setArray(out);
+  });
+  return true;
 }
 
 /**
@@ -521,6 +557,7 @@ export async function buildMeshyCharacter(src, out, { fingers: withFingers = tru
   const doc = await io.read(src);
   const root = doc.getRoot();
   normalizeMixamoNames(root);
+  const centimetres = armatureToCentimetres(doc);
   if (root.listSkins().length !== 1) throw new Error(`${src}: se esperaba un solo esqueleto`);
   const joints = root.listSkins()[0].listJoints().map((j) => j.getName());
   for (const name of ['Hips', 'Head', 'LeftHand', 'RightHand', 'LeftFoot', 'RightFoot']) {
@@ -551,7 +588,7 @@ export async function buildMeshyCharacter(src, out, { fingers: withFingers = tru
   const fingers = withFingers ? addFingerBones(doc) : { skipped: 'sin dedos' };
   await doc.transform(prune({ keepLeaves: true }), dedup(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
   await io.write(out, doc);
-  return { joints: root.listSkins()[0].listJoints().length, fingers, handVerts, skirtVerts, torsoVerts, hemVerts, seams };
+  return { joints: root.listSkins()[0].listJoints().length, centimetres, fingers, handVerts, skirtVerts, torsoVerts, hemVerts, seams };
 }
 
 if (process.argv[1]?.endsWith('build_meshy_character.mjs')) {

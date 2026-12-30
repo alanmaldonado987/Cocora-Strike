@@ -63,7 +63,7 @@ const JS: &str = "application/javascript; charset=utf-8";
 const TEXTO: &str = "text/plain; charset=utf-8";
 
 /// Una contraseña. No se puede escribir en ningún lado por accidente.
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Clave(String);
 
 impl Clave {
@@ -90,7 +90,7 @@ fn iguales(a: &str, b: &str) -> bool {
 }
 
 /// `adminConfigFromEnv(env)`
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone)]
 pub struct Acceso {
     /// `None`: no hay panel.
     pub clave: Option<Clave>,

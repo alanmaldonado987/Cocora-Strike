@@ -221,8 +221,9 @@ test('postproceso: nunca en «movil», «baja» ni «minima»; el gobernador lo 
   const fs = await import('node:fs');
   const src = fs.readFileSync(new URL('../client/js/main.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   assert.match(src, /const bypass = Boolean\(postFx\) && detail <= DETAIL_LEVELS\[DETAIL_LEVELS\.length - 1\];/);
-  assert.match(src, /upscaler\?\.setPostFx\(bypass \? null : postFx\);/);
-  assert.match(src, /upscaler\?\.setPostFx\(postFxBypassed \? null : postFx\);/);
+  // Saltado queda «en reserva» (segundo argumento): la escena sigue yendo a la textura, así que no cambia de variante
+  assert.match(src, /upscaler\?\.setPostFx\(bypass \? null : postFx, Boolean\(postFx\)\);/);
+  assert.match(src, /upscaler\?\.setPostFx\(postFxBypassed \? null : postFx, Boolean\(postFx\)\);/);
 });
 
 test('calidades: el teléfono ofrece solo las suyas y el PC solo las del PC; una guardada de la otra clase es automática', () => {

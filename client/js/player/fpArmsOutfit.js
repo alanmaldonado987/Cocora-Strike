@@ -210,6 +210,13 @@ export const OUTFITS = Object.freeze({
   eduard: outfit({
     sleeve: { swatch: 'eduard.jpg', metres: 0.112, color: '#12121a', start: 0 },
     skin: '#c5856d'
+  }),
+  // El Comando: manga de la chaqueta táctica oliva (otra malla: tools/build_fp_outfits.mjs SLEEVE_MATERIAL) y debajo,
+  // en la muñeca, asoma el puño negro de la licra; manos al aire
+  comando: outfit({
+    sleeve: { swatch: 'comando.jpg', metres: 0.131, color: '#4f5143', start: 0.014 },
+    bands: [{ from: -0.004, to: 0.014, color: '#1f1f22' }],
+    skin: '#e5a991'
   })
 });
 

@@ -30,6 +30,34 @@ El modo se juega en el mapa del selector de la sala (el botón manda `mapId`); u
 - Cliente: `zombieWorld.js` dibuja cada muro tramo a tramo sobre sus cajas (la cerca sin precio), para los tableros sobre lo que se pisa (`getGroundHeightAt`) y mide las barreras por su eje; `main.js` precarga el mapa de la distribución y la sala manda el mapa del selector.
 - Sin probar en una partida con gente; probado con las pruebas de JS y de Rust.
 
+## Marcas de entrada y salida en las cercas (27 de diciembre de 2026)
+
+Solo cliente. Cuando una bala atraviesa una cerca de madera queda el hueco de entrada y, en la cara de atrás, una salida astillada, con astillas hacia el tirador en una y hacia adelante en la otra.
+
+- **La marca va en la tabla, no en la caja.** La colisión de una cerca es una fila de cajas rectas que la envuelve; la cerca dibujada va girada y tiene huecos. `client/js/world/fenceCrossing.js` cruza el tiro con los triángulos del modelo de cada cerca (matrices de origen del `InstanceCuller` del bloque) y da la cara de entrada y la de salida. Si el tiro pasa entre dos tablas no hay marca; en los pilares de piedra de las puntas tampoco.
+- `decals.js`: `addPierceMarks` (lo llama `bulletImpactAt` de `main.js` antes de mirar si dio en alguien) y un lote nuevo de marcas de salida. `addBulletHole` ahora salta la cerca atravesada y pone el hueco donde la bala terminó: antes un tiro que cruzaba una cerca no dejaba marca en ningún lado. La bala que se queda en la cerca deja su hueco en la tabla.
+- Las cercas suenan a madera (`fence` en `TAG_MATERIAL` de `sfxRegistry.js`); antes sonaban a piedra.
+- Qué atraviesa cada arma no cambió: lo decide el servidor (`pierceRuleFor`). El cliente lo deduce de que la bala terminó más allá de la cerca.
+- Puertas y contraventanas siguen sin marca. `balcony_rail` está en la lista pero hoy ningún mapa crea ese colisionador.
+- Prueba: `marcasCerca`.
+
+Visto en Práctica llamando a `decals.addPierceMarks` desde la consola sobre cercas reales: las marcas quedan en el travesaño y en el poste por los dos lados, y por el hueco no sale nada. Sin probar con un disparo de verdad: las astillas y el sonido de la entrada y la salida.
+
+## Programas de sombra y contorno que el precalentado no cubría (27 de diciembre de 2026)
+
+Con la caché de shaders llena, al entrar a Práctica en el Cocora quedaban seis programas que se compilaban al dibujarse por primera vez: 0,85 s en total, en tirones de 0,04 a 0,23 s. (Con `?debug` parecen 3 s: ese modo deja encendida la revisión de errores de shaders, que hace esperar en cada programa.)
+
+- **Sombras de objetos con textura** (`shadowDepthMaterialFor` en `client/js/core/quality.js`): three usa un solo material de profundidad para lo que no recorta, pero le copia la textura del material de cada objeto antes de dibujarlo, así que su programa lleva `USE_MAP`. La réplica del precalentado no ponía textura y solo compilaba la variante sin ella. Ahora hay una variante compartida por lado y canal de textura.
+- **Mallas con varios materiales** (casas destructibles): la pasada de sombras del precalentado se las saltaba. Ahora cada material lleva su material de profundidad.
+- **Contorno de los demás soldados** (`avatarOutline.js`): se crea al dibujar al primer rival y su programa es propio; los avatares de muestra no lo traían. `addWarmAvatar` (`client/js/player/avatarWarmUp.js`) se lo pone a los que no son el jugador local.
+- **Medido** (una corrida por paso, servidor recién arrancado, revisión de errores apagada como la tiene un jugador): espera en el primer uso de los programas al entrar a la partida, 852 ms → 309 ms con el primer arreglo → 42 ms con los tres; ningún programa compilado al dibujar. El precalentado de la partida pasa de unos 0,53 s a 0,68 s y el calentamiento de avatares de la sala de 1,1 s a 1,5 s, los dos por tramos.
+- **Ojo al medir:** la partida de práctica sigue viva en el servidor al cerrar el navegador; una segunda corrida contra el mismo servidor entra a mitad de partida y no es comparable.
+- Pruebas: una nueva en `gpuWarmUp`. Pasan `avatarWarmPlan`, `upscaler`, `movilCalidad` y `postFx`.
+
+## Superficies del Castillo San Felipe (30 de diciembre de 2026)
+
+Traído de la carpeta de trabajo. `client/js/world/castilloSurface.js`: más luz de ambiente en las murallas, relieve y grano fino en sus materiales (en calidades bajas, solo la luz). Solo cliente.
+
 ## Posturas del salto al aterrizaje (29 de diciembre de 2026)
 
 Traído de la rama `feat/texturas-casas-ventanas-puertas-paracaidas`.

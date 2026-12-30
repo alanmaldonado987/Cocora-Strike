@@ -59,7 +59,9 @@ export async function bakeTextures(size, fn, normalStrength = 2) {
       col[i * 3 + 1] = Math.max(0, Math.min(255, s.color[1] * 255));
       col[i * 3 + 2] = Math.max(0, Math.min(255, s.color[2] * 255));
       h[i] = s.height ?? 0.5;
-      orm[i * 3] = 255;
+      // Rojo: la altura (1 arriba, 0 en lo más hondo). El juego no usa ese canal como oclusión y el relieve con
+      // paralaje del castillo la lee de ahí (client/js/world/castilloSurface.js)
+      orm[i * 3] = Math.max(0, Math.min(255, h[i] * 255));
       orm[i * 3 + 1] = Math.max(0, Math.min(255, (s.rough ?? 0.8) * 255));
       orm[i * 3 + 2] = Math.max(0, Math.min(255, (s.metal ?? 0) * 255));
     }

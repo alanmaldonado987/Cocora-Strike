@@ -86,6 +86,22 @@ test('shadowDepthMaterialFor: lado opuesto como la pasada de sombras y variantes
   assert.equal(shadowDepthMaterialFor(o, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }), shared).side, THREE.DoubleSide);
 });
 
+test('shadowDepthMaterialFor: con textura y sin recorte, otra variante compartida que lleva la textura (como la deja three)', () => {
+  const shared = new Map();
+  const o = new THREE.Mesh();
+  const plain = shadowDepthMaterialFor(o, new THREE.MeshStandardMaterial(), shared);
+  const tex = new THREE.Texture();
+  const withMap = shadowDepthMaterialFor(o, new THREE.MeshStandardMaterial({ map: tex }), shared);
+  assert.notEqual(withMap, plain, 'el programa con textura lleva USE_MAP: es otro');
+  assert.equal(withMap.map, tex);
+  assert.equal(plain.map, null, 'la variante sin textura no se toca');
+  assert.equal(shadowDepthMaterialFor(o, new THREE.MeshToonMaterial({ map: new THREE.Texture() }), shared), withMap, 'una por lado y canal, no por textura');
+  // Con recorte sigue siendo un material propio
+  const cut = shadowDepthMaterialFor(o, new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5 }), shared);
+  assert.notEqual(cut, withMap);
+  assert.equal(cut.alphaTest, 0.5);
+});
+
 test('queueMapWarmUp: los grupos de calentamiento (avatares de muestra, explosiones) se dibujan una vez aunque estén ocultos', () => {
   const r = fakeRenderer();
   const scene = new THREE.Scene();

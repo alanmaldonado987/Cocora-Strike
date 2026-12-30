@@ -1162,7 +1162,7 @@ const lobby = createLobby({
 });
 // Granadas, cohetes y minas en vuelo, explosiones, humo y fuego
 // Huecos de bala y quemados de explosiones que quedan en paredes y suelo
-const decals = createDecals(scene, () => currentMap, () => localPlayer);
+const decals = createDecals(scene, () => currentMap, () => localPlayer, () => world);
 // Huellas en la arena de los otros jugadores y bots (con sus posiciones interpoladas)
 const remoteFootprints = createRemoteFootprints(decals);
 // Vainas que caen y humo del cañón al disparar
@@ -1187,6 +1187,8 @@ function bulletWaterSplash(from, to) {
   return getWaterDepthAt(map, _splash.x, _splash.z) > 0.05;
 }
 
+const _pierce = { entry: { x: 0, y: 0, z: 0 }, exit: { x: 0, y: 0, z: 0 } };
+
 /**
  * Impacto de una bala en `point` (viene de `from`): sangre si dio en alguien; si no, salpicadura en el agua, o hueco
  * (decals.js) y el polvo, astillas o chispas de su material (gunFx.js), con su sonido. Lo llama la trazadora al llegar la
@@ -1197,6 +1199,12 @@ function bulletImpactAt(weapon, from, point, flesh) {
   if (weapon === 'fists') {
     if (flesh) audio.playBulletImpact?.(weapon, point, { flesh: true });
     return;
+  }
+  // Atravesó una cerca por el camino: hueco y astillas hacia el tirador en la entrada, y hacia adelante en la salida
+  if (decals.addPierceMarks(from, point, _pierce)) {
+    gunFx.emitImpact(_pierce.entry, from, false, 'wood');
+    gunFx.emitImpact(_pierce.exit, point, false, 'wood');
+    audio.playBulletImpact?.(weapon, _pierce.entry, { tag: 'fence' });
   }
   if (flesh) {
     gunFx.emitImpact(point, from, true);

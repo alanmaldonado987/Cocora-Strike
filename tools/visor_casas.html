@@ -120,7 +120,9 @@
         <div class="sep"></div>
         <button class="btn" data-cam="exterior">Exterior</button>
         <button class="btn" data-cam="front">Frente</button>
+        <button class="btn" data-cam="interior">Interior</button>
         <button class="btn" data-cam="top">Arriba</button>
+        <button id="btn-hide-roof" class="btn">Sin techo</button>
       </div>
       <div id="canvas-host">
         <div id="loading" class="loading-overlay hidden">Cargando modelo 3D...</div>
@@ -196,6 +198,7 @@
       tool: 'inspect',
       explode: 0,
       showChar: true,
+      hideRoof: false,
       selectedGroup: null,
       meshes: [],
       orig: new Map(),
@@ -226,6 +229,7 @@
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
+    controls.minDistance = 0.2;
     controls.target.set(0, 2.5, 0);
 
     scene.add(new THREE.HemisphereLight('#cfe8ff', '#3a3228', 0.85));
@@ -479,6 +483,7 @@
         document.getElementById('m-windows').lastElementChild.textContent = state.sourceMode === 'baked' && house.baked ? String(house.baked.windows.length) : String(windows);
 
         renderGroups(groups);
+        applyRoofVisibility();
         setCameraPreset('exterior');
         hudEl.textContent = `${house.folder} — ${state.meshes.length} piezas (${state.sourceMode === 'baked' ? 'GLB horneado' : 'Código fuente'}).`;
       } catch (e) {
@@ -565,6 +570,21 @@
       state.shockwaves.push({ mesh: ring, age: 0, maxAge: 0.55 });
     }
 
+    function isRoofMesh(m) {
+      const grp = (m.userData?.grupo || m.parent?.name || '').toLowerCase();
+      const name = (m.name || '').toLowerCase();
+      return /(tejado|roof|teja|caballete|cumbrera|cabio|faldon|faldón|ceiling|cielo)/.test(grp + ' ' + name);
+    }
+
+    function applyRoofVisibility() {
+      for (const m of state.meshes) {
+        if (state.falling.some((f) => f.mesh === m)) continue;
+        const o = state.orig.get(m);
+        if (!o) continue;
+        m.visible = state.hideRoof && isRoofMesh(m) ? false : o.visible;
+      }
+    }
+
     function resetHouse() {
       state.falling = [];
       for (const m of state.meshes) {
@@ -575,11 +595,19 @@
         m.visible = o.visible;
         state.hp.set(m, m.userData?.hp || 100);
       }
+      applyRoofVisibility();
       applyExplode(state.explode);
     }
 
     function setCameraPreset(preset) {
       const d = Math.max(state.size.x, state.size.z, 10);
+      if (preset === 'interior') {
+        // Coloca la cámara dentro de la casa a altura de ojos (~1.8m) mirando hacia el centro interior
+        camera.position.set(-state.size.x * 0.18, 1.85, state.size.z * 0.08);
+        controls.target.set(state.size.x * 0.12, 1.75, -state.size.z * 0.08);
+        controls.update();
+        return;
+      }
       controls.target.set(0, state.size.y * 0.4, 0);
       if (preset === 'exterior') camera.position.set(d * 1.1, d * 0.75, d * 1.25);
       else if (preset === 'front') camera.position.set(0, state.size.y * 0.55, d * 1.45);
@@ -788,6 +816,12 @@
       e.target.classList.toggle('active', state.showChar);
     };
 
+    document.getElementById('btn-hide-roof').onclick = (e) => {
+      state.hideRoof = !state.hideRoof;
+      e.target.classList.toggle('active', state.hideRoof);
+      applyRoofVisibility();
+    };
+
     document.getElementById('btn-source').onclick = async () => {
       if (!state.selected?.baked) return;
       state.sourceMode = state.sourceMode === 'source' ? 'baked' : 'source';
@@ -856,7 +890,10 @@
       }
     };
 
-    refreshHouses();
+    // ?casa=<carpeta> abre el visor en esa casa. window.__visor es para tools/capturar_casas.mjs (mueve la cámara y
+    // quita el techo para sacar las imágenes de exterior e interior)
+    window.__visor = { state, scene, camera, controls, renderer, setCameraPreset, selectHouse, applyRoofVisibility };
+    refreshHouses(new URLSearchParams(location.search).get('casa'));
   </script>
 </body>
 </html>

@@ -1324,7 +1324,9 @@ export function createSoldierAvatar(
     // Nivel de detalle de la animación (ver animLod.js): se actualiza cada animStride llamadas con el dt acumulado;
     // animTick arranca desfasado para que los soldados lejanos no se actualicen todos en el mismo fotograma
     animStride: 1,
-    animTick: Math.floor(Math.random() * 8),
+    animSlot: Math.floor(Math.random() * 8),
+    animFrame: 0,
+    animTick: 0,
     animDt: 0,
     // Postura del arma (tpCarry.js): la mezclada, la que se pide, apuntando (jugador local), tiempo que sigue arriba tras
     // disparar, sacar el arma (s desde el cambio; -1 sin cambio), fase del paso, mirada con el retraso del peso del arma
@@ -2667,8 +2669,8 @@ export function createSoldierAvatar(
         parachute.quaternion.copy(flight.quaternion);
         parachute.position.copy(chuteFromPivot).applyQuaternion(flight.quaternion).add(flight.position);
       } else {
-        parachute.rotation.z = -aero.bankRoll * 0.8;
-        parachute.rotation.x = Math.max(-0.14, Math.min(0.14, aero.bodyPitch * 0.5));
+        parachute.rotation.z = -aero.bankRoll * 0.8 + swingRoll * 0.3;
+        parachute.rotation.x = Math.max(-0.14, Math.min(0.14, aero.bodyPitch * 0.5 + swingPitch * 0.3));
       }
     }
 
@@ -3335,7 +3337,9 @@ export function createSoldierAvatar(
       graph.apply(st.choice, st.walkDir, _locoMove);
 
       st.animDt += dt;
-      if (++st.animTick >= st.animStride) {
+      // Le toca en su turno; y como muy tarde a los animStride fotogramas del último (el paso puede cambiar entre medias)
+      st.animFrame = (st.animFrame + 1) % 5040;
+      if (++st.animTick >= st.animStride || (st.animFrame + st.animSlot) % st.animStride === 0) {
         const stepDt = st.animDt;
         st.animTick = 0;
         st.animDt = 0;

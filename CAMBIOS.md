@@ -13,6 +13,16 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Huecos que dejaron los portes anteriores (30 de diciembre de 2026)
+
+Un cruce archivo por archivo contra la rama de Node mostró cosas que habían quedado a medias:
+
+- La multitud (`animLod.js`) no estaba conectada en `network.js`: desde el puesto 10 por cercanía los soldados ahora sí se animan a saltos, y desde el 12 van sin sombra y con la malla de nivel 1.
+- Planeando contra un alero, el choque podía meter al jugador al otro lado del muro. Corregido en `playerController.js` y en `cocora-sim`.
+- La tela del paracaídas vuelve a mecerse con el cuerpo.
+- Castillo San Felipe: faltaban el modelo, las fotos, el horneado y el ajuste final del sombreado.
+- Siete modelos de personajes, el visor de casas y las herramientas `capturar_casas`, `revisar_casa`, `medir_huecos` y `meshy_modular`.
+
 ## Modo Zombie: muros que no se saltan, zombis que trepan casas y tumban puertas (30 de diciembre de 2026)
 
 Cuatro ajustes al modo en los cinco mapas. Parte quedó en el commit `687d62db` (otro chat lo subió a mitad de trabajo: en ese commit la prueba de la casa, la de la puerta y la de la cerca fallan); lo que falta son los dos archivos de la sala y estas notas.

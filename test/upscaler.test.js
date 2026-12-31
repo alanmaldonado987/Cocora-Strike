@@ -52,3 +52,53 @@ test('SceneUpscaler: con escala 1 dibuja directo, sin pase extra', () => {
   up.setScale(0.1);
   assert.equal(up.scale, 0.3);
 });
+
+// El precalentado de shaders (core/quality.js) compila cada programa para el destino que dice sceneTarget(): si render
+// dibuja en otro, el primer fotograma compila de golpe la otra variante de todos (5 s congelado en la sala, medido con
+// la caché de shaders vacía en una Intel UHD 620 y calidad alta).
+test('SceneUpscaler: el destino de la escena es el mismo para el precalentado y para dibujar', () => {
+  const scene = new THREE.Scene();
+  const cam = new THREE.PerspectiveCamera();
+  const cases = [
+    { opts: { scale: 1, samples: 0 }, target: false },
+    { opts: { scale: 0.75, samples: 0 }, target: true },
+    { opts: { scale: 1, samples: 2, filter: /** @type {'edge'} */ ('edge') }, target: true },
+    { opts: { scale: 1, samples: 0, alwaysTarget: true }, target: true }
+  ];
+  for (const c of cases) {
+    const r = fakeRenderer();
+    const up = new SceneUpscaler(/** @type {any} */ (r), c.opts);
+    assert.equal(up.usesTarget(), c.target, JSON.stringify(c.opts));
+    assert.equal(up.sceneTarget(), c.target ? up.target : null);
+    up.render(scene, cam);
+    assert.equal(r.calls[0].target, up.sceneTarget(), 'la escena se dibuja donde dijo sceneTarget');
+  }
+});
+
+test('SceneUpscaler: con postproceso (o en reserva) a escala 1 la escena va a la textura y no cambia de destino', () => {
+  const scene = new THREE.Scene();
+  const cam = new THREE.PerspectiveCamera();
+  const r = fakeRenderer();
+  const up = new SceneUpscaler(/** @type {any} */ (r), { scale: 1, samples: 0 });
+  const seen = [];
+  const postFx = { render: (tex) => seen.push(tex) };
+  up.setPostFx(postFx, true);
+  assert.equal(up.sceneTarget(), up.target);
+  up.render(scene, cam);
+  assert.equal(r.calls.length, 1, 'solo la escena: el pase final lo hace el postproceso');
+  assert.equal(r.calls[0].target, up.target);
+  assert.equal(seen[0], up.target.texture);
+
+  // El gobernador lo salta: sigue a la textura y el pase de reescalado de siempre la lleva al lienzo
+  up.setPostFx(null, true);
+  assert.equal(up.sceneTarget(), up.target, 'en reserva el destino no cambia');
+  r.calls.length = 0;
+  up.render(scene, cam);
+  assert.deepEqual(r.calls.map((c) => c.scene), [scene, up.quadScene]);
+  assert.equal(r.calls[0].target, up.target);
+  assert.equal(seen.length, 1, 'saltado: no se llama');
+
+  // Sin postproceso del todo (se apagó en Ajustes): directo al lienzo otra vez
+  up.setPostFx(null);
+  assert.equal(up.sceneTarget(), null);
+});

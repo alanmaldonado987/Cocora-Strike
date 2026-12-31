@@ -152,6 +152,20 @@ impl Registro {
         }
     }
 
+    /// Los atascos de los pasos de los jugadores, en `tirones-AAAA-MM-DD.log`, aparte de los errores. Si no se puede
+    /// escribir, se pierde el renglón: es solo una medida.
+    pub fn tirones(&self, renglon: &str) {
+        let ahora = Local::now();
+        let ruta = self.carpeta.join(format!("tirones-{}.log", dia(ahora)));
+        if fs::metadata(&ruta).is_ok_and(|m| m.len() > MAX_BYTES_ARCHIVO) {
+            return;
+        }
+        let _ = fs::create_dir_all(&self.carpeta).and_then(|()| {
+            let mut archivo = OpenOptions::new().append(true).create(true).open(&ruta)?;
+            archivo.write_all(format!("[{}] {renglon}\n", ahora.format("%H:%M:%S")).as_bytes())
+        });
+    }
+
     /// `write(text)`: al momento, porque si el servidor se está cayendo no hay otra ocasión.
     pub fn escribir(&self, texto: &str) {
         let mut estado = self.estado.lock().unwrap_or_else(PoisonError::into_inner);

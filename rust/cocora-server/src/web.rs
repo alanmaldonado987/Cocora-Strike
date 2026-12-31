@@ -6,10 +6,12 @@ use crate::conexiones::Orden;
 use crate::consola::CONSOLA;
 use crate::red::{Cable, Proxy};
 use crate::registro::{leer_aviso, Registro};
+use crate::salas::{self, Salas};
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, RawQuery, State};
-use axum::http::header::CONTENT_TYPE;
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::{HeaderMap, StatusCode};
+use axum::response::IntoResponse;
 use axum::routing::{any, get, post};
 use axum::{Json, Router};
 use serde_json::{json, Value};
@@ -40,7 +42,7 @@ pub struct Codigo {
 
 #[derive(Clone)]
 struct Estado {
-    sala: Sender<Orden>,
+    salas: Arc<Salas>,
     codigo: Arc<Codigo>,
     recientes: Recientes,
     registro: Arc<Registro>,
@@ -50,7 +52,7 @@ struct Estado {
 /// Todas las direcciones, con la conexión de Socket.IO.
 pub fn rutas(
     archivos: Archivos,
-    sala: Sender<Orden>,
+    salas: Arc<Salas>,
     codigo: Codigo,
     registro: Arc<Registro>,
     proxy: Proxy,
@@ -59,7 +61,7 @@ pub fn rutas(
 ) -> Router {
     let archivos = any(archivos::servir).with_state(Arc::new(archivos));
     let estado = Estado {
-        sala,
+        salas,
         codigo: Arc::new(codigo),
         recientes: Recientes::default(),
         registro,
@@ -69,6 +71,7 @@ pub fn rutas(
     let juego = Router::new()
         .route("/health", get(salud))
         .route("/api/next-seed", get(proxima_semilla))
+        .route("/api/rooms", get(lista_de_salas).post(abrir_otra_sala))
         .route("/api/client-error", avisar)
         // Sin icono propio: el navegador lo pide igual
         .route("/favicon.ico", get(async || StatusCode::NO_CONTENT))
@@ -96,12 +99,21 @@ async fn salud(
     State(e): State<Estado>,
     RawQuery(consulta): RawQuery,
 ) -> Result<Json<Value>, StatusCode> {
-    let s = preguntar(&e.sala).await?;
+    let s = preguntar(&primera(&e)?).await?;
+    // Personas conectadas entre todas las salas: con alguna dentro, `npm run dev` no reinicia el servidor
+    let abiertas = e.salas.todas();
+    let mut personas = 0;
+    for (_, sala) in &abiertas {
+        personas += preguntar(sala).await?["humans"]
+            .as_array()
+            .map_or(0, Vec::len);
+    }
     let Codigo { red, viejo } = &*e.codigo;
     let mut cuerpo = json!({
         "status": "ok", "phase": s["phase"], "players": s["players"], "botDifficulty": s["botDifficulty"],
         "lanUrls": red["lanUrls"], "publicUrl": red["publicUrl"], "buildId": red["buildId"],
         "staleCode": viejo.load(Ordering::Relaxed),
+        "humans": personas, "rooms": abiertas.len(),
     });
     if consulta.is_some_and(|c| c.starts_with("perf")) {
         cuerpo["perf"] = json!({ "tick": s["tick"] });
@@ -109,9 +121,56 @@ async fn salud(
     Ok(Json(cuerpo))
 }
 
-/// El cliente arma ese mapa al cargar, antes de que empiece la partida.
-async fn proxima_semilla(State(e): State<Estado>) -> Result<Json<Value>, StatusCode> {
-    let s = preguntar(&e.sala).await?;
+fn primera(e: &Estado) -> Result<Sender<Orden>, StatusCode> {
+    e.salas.una(1).ok_or(StatusCode::SERVICE_UNAVAILABLE)
+}
+
+async fn resumenes(salas: &Salas) -> Result<Vec<Value>, StatusCode> {
+    let mut lista = Vec::new();
+    for (n, sala) in salas.todas() {
+        lista.push(salas::resumen(n, &preguntar(&sala).await?, salas.personas));
+    }
+    Ok(lista)
+}
+
+/// `GET /api/rooms`: fase, cuánta gente y mapa de cada una.
+async fn lista_de_salas(State(e): State<Estado>) -> Result<impl IntoResponse, StatusCode> {
+    let cuerpo = json!({ "max": e.salas.maximo, "rooms": resumenes(&e.salas).await? });
+    Ok(([(CACHE_CONTROL, "no-store")], Json(cuerpo)))
+}
+
+/// `POST /api/rooms`: abre una sala y devuelve su número (409 si ya no caben más).
+async fn abrir_otra_sala(State(e): State<Estado>) -> Result<(StatusCode, Json<Value>), StatusCode> {
+    let maximo = e.salas.maximo;
+    match e.salas.crear() {
+        Ok(Some(id)) => {
+            CONSOLA.decir(&format!("[sala {id}] abierta"));
+            let lista = resumenes(&e.salas).await?;
+            let cuerpo = json!({ "id": id, "max": maximo, "rooms": lista });
+            Ok((StatusCode::OK, Json(cuerpo)))
+        }
+        Ok(None) => Ok((
+            StatusCode::CONFLICT,
+            Json(json!({ "error": "max", "max": maximo })),
+        )),
+        Err(error) => {
+            CONSOLA.avisar(&format!("no se pudo abrir otra sala: {error}"));
+            Err(StatusCode::INTERNAL_SERVER_ERROR)
+        }
+    }
+}
+
+/// El cliente arma ese mapa al cargar, antes de que empiece la partida. `?sala=N`: el de esa sala (la 1 si no existe).
+async fn proxima_semilla(
+    State(e): State<Estado>,
+    RawQuery(consulta): RawQuery,
+) -> Result<Json<Value>, StatusCode> {
+    let pedida = consulta.as_deref().and_then(salas::numero_pedido);
+    let sala = match pedida.and_then(|n| e.salas.una(n)) {
+        Some(sala) => sala,
+        None => primera(&e)?,
+    };
+    let s = preguntar(&sala).await?;
     Ok(Json(json!({
         "seed": s["seed"], "mapId": s["mapId"], "timeOfDay": s["timeOfDay"], "cloudiness": s["cloudiness"],
     })))

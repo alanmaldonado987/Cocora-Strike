@@ -35,7 +35,11 @@ const LIMITS = {
   eduard: [12, 60], // provisional, ajustar con lo que mida la prueba
   // Costuras de axilas y entrepierna cerradas (tools/close_skin_seams.mjs): ya no se ve el fondo por la espalda al correr,
   // a cambio la axila se estira algo más al trepar y cuerpo a tierra (las láminas cuentan ese pliegue: 103 medidas)
-  cunado: [12, 110]
+  cunado: [12, 110],
+  // El Comando (plantilla modular, docs/PLANTILLA_PERSONAJE_BASE.md): pesos del rigging v2 de Meshy sin
+  // fix_skin_weights, que corta axilas e ingles (el cuerpo de la plantilla va cerrado) y obligaría a copiar otra vez
+  // los pesos a la chaqueta. 13,1 cm y 96 láminas medidas, casi todas en axilas y brazos
+  comando: [14, 105]
 };
 const DEFAULT_LIMIT = [12, 40];
 

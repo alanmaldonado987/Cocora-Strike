@@ -45,7 +45,8 @@ const POSES = [
 export function bonePart(name) {
   const s = name.startsWith('Left') ? 'I' : name.startsWith('Right') ? 'D' : '';
   if (/Hand/.test(name)) return `mano${s}`;
-  if (/(Arm|ForeArm)$/.test(name)) return `brazo${s}`;
+  // (los huesos de torsión de la plantilla, ArmTwist y ForeArmTwist, son del brazo: twistBones.js)
+  if (/(Arm|ForeArm)(Twist)?$/.test(name)) return `brazo${s}`;
   if (/Shoulder$/.test(name)) return 'tronco';
   if (/(UpLeg|Leg|Foot|ToeBase)$/.test(name)) return `pierna${s}`;
   if (/^(neck|Head|head)/.test(name)) return 'cabeza';

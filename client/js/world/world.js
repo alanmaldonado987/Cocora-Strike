@@ -39,7 +39,7 @@ import { structureMethods } from './structures.js';
 import { terrainMethods } from './terrain.js';
 import { testFieldWorldMethods } from './testField.js';
 import { visibilityMethods } from './visibility.js';
-import { yieldToMain } from '../core/yieldToMain.js';
+import { createSlicer } from '../core/yieldToMain.js';
 import { wildlifeMethods } from './wildlife.js';
 
 // Militares caídos junto al helicóptero: hasta dónde se dibujan (m). Miden 1,8 m; de lejos van con menos caras (avatarLod.js)
@@ -47,7 +47,12 @@ const FALLEN_SOLDIER_DRAW_M = 260;
 const FALLEN_SOLDIER_DRAW_LOW_M = 90;
 
 export class VoxelWorld {
-  constructor(scene) {
+  /**
+   * @param {THREE.Scene} scene
+   * @param {{ deferAircraft?: boolean }} [opts] deferAircraft: los aviones no se arman aquí; quien crea el mundo llama
+   *   después a initAircraft() (el arranque del juego cede el hilo entre una cosa y la otra, para no ir de un tirón)
+   */
+  constructor(scene, { deferAircraft = false } = {}) {
     this.scene = scene;
     this.mapData = null;
     /** Con qué se dibuja desde arriba el césped del Malecón (maleconLawn.js); lo pone main.js. */
@@ -73,8 +78,19 @@ export class VoxelWorld {
       freezeMatrices(g);
     }
 
+    // Cuánto tarda cada parte de crear el mundo (ms): se hace de un tirón al abrir el juego, con la pantalla de carga
+    // puesta, y es el tramo más largo del arranque. Se lee en window.__boot.mundo
+    /** @type {Record<string, number>} */
+    this.initTimings = {};
+    const timed = (name, fn) => {
+      const t = performance.now();
+      const r = fn();
+      this.initTimings[name] = Math.round(performance.now() - t);
+      return r;
+    };
+
     // Caché de materiales y geometrías compartidas (ver world/materials.js)
-    this.initSharedMaterialCache();
+    timed('materiales', () => this.initSharedMaterialCache());
 
     this.lootMeshes = new Map();
     this.lootItemsData = new Map();
@@ -131,16 +147,33 @@ export class VoxelWorld {
     this.planeSmoothQuat = new THREE.Quaternion();
     this.planeSmoothYaw = 0;
 
-    this.initLightingInstancedCloudsAndPools();
-    this.initSkyBodies();
+    timed('lucesNubesPools', () => this.initLightingInstancedCloudsAndPools());
+    timed('cielo', () => this.initSkyBodies());
+    this.planeMesh = null;
+    if (!deferAircraft) this.initAircraft();
+
+    this.stormMesh = this.createStormCylinder();
+    this.scene.add(this.stormMesh);
+  }
+
+  /**
+   * Arma los dos aviones con su tripulación (~0,5 s en una gráfica integrada). Va dentro del constructor salvo que se
+   * pida aparte (deferAircraft): el arranque del juego lo llama tras ceder el hilo. Antes de esto no hay planeMesh.
+   */
+  initAircraft() {
+    if (this.planeMesh) return;
+    const t = performance.now();
     this.planeMesh = this.createPlaneModel();
+    this.initTimings.aviones = Math.round(performance.now() - t);
     this.planeMesh.visible = false;
     // ~580 piezas (los dos aviones con su tripulación): fuera de la fase de avión está oculto y nadie lo lee
     skipMatrixWhileHidden(this.planeMesh);
     this.scene.add(this.planeMesh);
-
-    this.stormMesh = this.createStormCylinder();
-    this.scene.add(this.stormMesh);
+    // Mismo orden en la escena que siempre: los aviones antes que el cilindro de la zona
+    if (this.stormMesh) {
+      this.scene.remove(this.stormMesh);
+      this.scene.add(this.stormMesh);
+    }
   }
 
   disposeObjectTree(obj) {
@@ -222,14 +255,16 @@ export class VoxelWorld {
     const token = (this._buildToken = (this._buildToken || 0) + 1);
     const phases = [...this.buildPhases(seed, cleanMapId)];
     let donePhases = 0;
+    // Tramos de 12 ms con una cesión que deja pintar (yieldToMain.js createSlicer): con scheduler.yield() en cada paso
+    // la pantalla de carga se actualizaba una vez por segundo
+    const slicer = createSlicer(12);
     for (const phase of phases) {
       // Las fases que son generadores (mapa, estructuras) ceden también entre sus pasos
       const steps = phase.steps();
       while (!steps.next().done) {
-        await yieldToMain();
-        if (this._buildToken !== token) return null; // otra construcción la reemplazó
+        if ((await slicer.tick()) && this._buildToken !== token) return null; // otra construcción la reemplazó
       }
-      await yieldToMain();
+      await slicer.tick();
       if (this._buildToken !== token) return null;
       onProgress?.(++donePhases / (phases.length + (isMaleconMapId(cleanMapId) ? 1 : 0)));
     }
@@ -379,7 +414,10 @@ export class VoxelWorld {
         if (!this.skyBodies) this.initSkyBodies();
         this.applyCloudiness(this.cloudiness || 'auto', seed);
       }),
-      phase('pasto', () => this.groundCover.reset(this.mapData, seed)),
+      phase('pasto', () => {
+        this.groundCover.reset(this.mapData, seed);
+        this.grassBlades?.reset(seed);
+      }),
       phase('terreno', () => this.buildOrganicTerrainAndRiver(this.mapData)),
       // Paisaje de fondo de cada mapa (horizonLandscape.js: arranca donde se acaba el suelo; en el desierto, cerros).
       // Escenario (pueblo): sin las edificaciones del valle; sus piezas llegan del GLB horneado y, al estar, se vuelven

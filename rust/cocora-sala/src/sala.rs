@@ -246,6 +246,8 @@ pub struct Sala {
     pub partida: Option<Partida>,
     /// `matchId` (0: aún ninguna)
     pub numero_partida: f64,
+    /// Atascos de los pasos de cada jugador (`tirones`): solo medida.
+    pub tirones: crate::tirones::Tirones,
     pub terminada_en: f64,
     /// `lastGameOver`
     pub ultimo_final: Option<Value>,
@@ -343,6 +345,7 @@ impl Sala {
             carros_pedidos: Vec::new(),
             partida: None,
             numero_partida: 0.0,
+            tirones: Default::default(),
             terminada_en: 0.0,
             ultimo_final: None,
             codificador: Codificador::default(),

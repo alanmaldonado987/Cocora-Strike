@@ -28,6 +28,8 @@ const out = process.argv[2] || 'game_perf.json';
 const calidad = process.argv[3] || 'auto';
 const reps = Number(process.argv[4] || 1);
 const PORT = Number(process.env.PORT || 3106);
+/** Bots de la partida de botsMatch: 8, o GAME_PERF_BOT_COUNT (más de 8 llega hasta lo que el servidor permita en una partida). */
+const BOT_COUNT = Math.max(0, Math.floor(Number(process.env.GAME_PERF_BOT_COUNT ?? 8)) || 0);
 const W = Number(process.env.SHOT_W || 1366);
 const H = Number(process.env.SHOT_H || 768);
 
@@ -261,15 +263,25 @@ async function newScenarios({ page, scenario, set, wait }) {
   return struct;
 }
 
-/** Partida normal con 8 bots (sin muñecos): de vuelta a la sala, empezar, saltar y medir ya en el suelo. */
+/**
+ * Partida normal con bots (sin muñecos): de vuelta a la sala, empezar, medir en el avión (todos a bordo y cerca: el
+ * peor caso de personajes a la vista), saltar y medir ya en el suelo.
+ */
 async function botsMatch({ page, scenario, wait }) {
   await page.evaluate(() => { window.__perfCam = null; window.__cocoro.net.socket.emit('reset_lobby'); });
   await page.waitForFunction(() => window.__cocoro.localPlayer.state === 'lobby' || !window.__cocoro.localPlayer.active, null, { timeout: 20000 }).catch(() => {});
   await wait(3000);
   for (let i = 0; i < 10; i++) {
-    await page.evaluate(() => window.__cocoro.net.startGame({ autoFillBots: false, botCount: 8 }));
+    await page.evaluate((n) => window.__cocoro.net.startGame({ autoFillBots: false, botCount: n }), BOT_COUNT);
     const ok = await page.waitForFunction(() => { const s = window.__cocoro?.localPlayer?.state; return s && s !== 'lobby'; }, null, { timeout: 4000 }).then(() => true, () => false);
     if (ok) break;
+  }
+  // En el avión, recién empezada: los bots saltan poco a poco, así que se mide enseguida
+  const inPlane = await page.waitForFunction(() => window.__cocoro.localPlayer.state === 'plane', null, { timeout: 60000 }).then(() => true, () => false);
+  if (inPlane) {
+    await wait(1500);
+    const aboard = await page.evaluate(() => [...window.__cocoro.net.remotePlayers.values()].filter((e) => e.alive && e.state === 'plane').length);
+    await scenario(`en el avión con ${BOT_COUNT} bots (${aboard} a bordo)`, async () => {}, 5000);
   }
   for (let i = 0; i < 300; i++) {
     const st = await page.evaluate(() => window.__cocoro.localPlayer.state);
@@ -280,7 +292,7 @@ async function botsMatch({ page, scenario, wait }) {
   }
   await wait(4000);
   const n = await page.evaluate(() => [...window.__cocoro.net.remotePlayers.values()].filter((e) => e.alive).length);
-  await scenario(`partida con 8 bots (${n} vivos)`, async () => {}, 8000);
+  await scenario(`partida con ${BOT_COUNT} bots (${n} vivos)`, async () => {}, 8000);
 }
 
 let currentBrowser = null;
@@ -453,11 +465,21 @@ async function runOnce(rep) {
     const ext = gl?.getExtension('WEBGL_debug_renderer_info');
     return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'desconocido';
   });
+  // Navegador nuevo: la ventana de Novedades se abre sola y tapa la sala (ui/novedades.js). Se cierra en cuanto asoma;
+  // puede salir antes o después de entrar a la sala, así que se vigila todo el rato
+  const closeNews = async () => {
+    const ok = page.locator('#lb-news-ok');
+    if (await ok.isVisible().catch(() => false)) await ok.click({ timeout: 5000 }).catch(() => {});
+  };
+  const newsWatch = setInterval(() => { closeNews().catch(() => {}); }, 1500);
   await page.fill('#nickname-input', 'Perf').catch(() => {});
   // Con poca RAM la pantalla de carga puede tapar el botón más de 30 s: se espera hasta 3 min
   if (await page.locator('#btn-join-lobby').isVisible().catch(() => false)) await page.click('#btn-join-lobby', { timeout: 180000 });
   await page.waitForFunction(() => { const b = document.getElementById('btn-start-practice'); return b && !b.disabled && window.__boot?.marks?.cargaLista; }, null, { timeout: 180000 });
   const lobbyMs = Date.now() - tOpen;
+  await page.waitForTimeout(2000);
+  clearInterval(newsWatch);
+  await closeNews();
   // Precarga de los packs en la sala (viewmodel.preloadPacks): hasta que termina
   await page.waitForFunction(() => window.__boot?.marks?.packs, null, { timeout: 180000 }).catch(() => {});
   // Sala: 8 s moviendo el ratón y pulsando teclas (el calentamiento de avatares espera) y después quieta hasta que acaba
@@ -549,7 +571,7 @@ async function runOnce(rep) {
     const worst = r.d.map((v, i) => [v, r.at[i]]).filter(([v]) => v > 50).map(([v, t]) => [+v.toFixed(0), +(t - a).toFixed(0)]);
     scenarios.push({
       name, ...stats(r.d), ...frameWork(r), heapMB: r.heapMB, geometries: r.geometries, textures: r.textures, programs: r.programs, gov: r.gov,
-      worst, long: r.long.map(([s, dur]) => [Math.round(s - a), dur])
+      worst, long: r.long.map(([s, dur]) => [Math.round(s - a), dur]), window: [a, b]
     });
     console.log(`  ${name}: ${JSON.stringify(scenarios.at(-1))}`);
   }
@@ -670,6 +692,32 @@ async function runOnce(rep) {
       }
       const top = (m, k) => [...m].sort((x, y) => y[1] - x[1]).slice(0, k).map(([f, c]) => `${(c / Math.max(1, n) * 100).toFixed(0)}% ${f}`);
       h.samples = n; h.inclusive = top(incl, 18); h.self = top(self, 8);
+    }
+    // Lo mismo para cada escenario entero: en qué funciones se va la CPU (ms por fotograma del escenario)
+    for (const sc of scenarios) {
+      const a = (sc.window[0] + offset) * 1000; const b = (sc.window[1] + offset) * 1000;
+      const incl = new Map(); const self = new Map(); const stacks = new Map(); let us = 0;
+      for (let i = 0; i < profile.samples.length; i++) {
+        if (times[i] < a || times[i] > b) continue;
+        const dt = profile.timeDeltas[i + 1] ?? 0;
+        us += dt;
+        let id = profile.samples[i];
+        const leaf = key(nodes.get(id));
+        self.set(leaf, (self.get(leaf) || 0) + dt);
+        const seen = new Set();
+        const path = [];
+        while (id != null) {
+          const k = key(nodes.get(id));
+          if (path.length < 7) path.push(k.replace(/ \S*$/, ''));
+          if (!seen.has(k)) { seen.add(k); incl.set(k, (incl.get(k) || 0) + dt); }
+          id = parent.get(id);
+        }
+        // De dónde se llama a lo que más gasta: la función y sus seis llamadores (de dentro afuera)
+        const st = path.join(' < ');
+        stacks.set(st, (stacks.get(st) || 0) + dt);
+      }
+      const perFrame = (m, k) => [...m].sort((x, y) => y[1] - x[1]).slice(0, k).map(([f, c]) => `${(c / 1000 / Math.max(1, sc.frames)).toFixed(2)} ms ${f}`);
+      sc.profile = { sampledMsPerFrame: +(us / 1000 / Math.max(1, sc.frames)).toFixed(1), inclusive: perFrame(incl, 60), self: perFrame(self, 40), stacks: perFrame(stacks, 60) };
     }
   }
   await browser.close();

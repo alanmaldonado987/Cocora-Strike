@@ -18,6 +18,7 @@ use crate::limpieza::{limpiar, mensaje, Destino, Limitador, Mensaje};
 use crate::mallas::{Listo, Malla, Mapa};
 use crate::paquete::{self, Eco};
 use crate::red::{Compuerta, SinCanal, Turno};
+use crate::registro::Registro;
 use bytes::Bytes;
 use cocora_sala::grabacion::Grabador;
 use cocora_sala::jugador::{mapa_json, Jugador};
@@ -287,6 +288,8 @@ pub struct Conexiones {
     pedida: Option<Mapa>,
     malla: Option<Malla>,
     grabador: Option<Grabador>,
+    /// Dónde van los atascos de los jugadores (`Registro::tirones`).
+    pub registro: Option<Arc<Registro>>,
 }
 
 /// `Date.now()`
@@ -314,6 +317,7 @@ impl Conexiones {
             pedida: None,
             malla: None,
             grabador,
+            registro: None,
         };
         c.pedir_malla();
         c
@@ -476,6 +480,11 @@ impl Conexiones {
         });
         self.repartir();
         self.pedir_malla();
+        if let Some(registro) = &self.registro {
+            for renglon in self.sala.tirones.tomar() {
+                registro.tirones(&renglon);
+            }
+        }
     }
 
     /// `C2S.JOIN_LOBBY`
@@ -777,6 +786,8 @@ impl Conexiones {
         json!({
             "phase": s["phase"], "players": self.sala.jugadores.len(), "botDifficulty": s["botDifficulty"],
             "seed": s["nextSeed"], "mapId": s["nextMapId"], "timeOfDay": s["timeOfDay"], "cloudiness": s["cloudiness"],
+            // El mapa que se anuncia en la lista de salas: el elegido mientras se espera, el de la partida después
+            "roomMapId": if self.sala.fase == Fase::Sala { s["mapId"].clone() } else { json!(self.sala.map_id) },
             "bots": self.sala.jugadores.len() - personas.len(), "humans": personas,
         })
     }
@@ -815,7 +826,11 @@ impl Conexiones {
         if self.reglas.anotar.load(Ordering::Relaxed) {
             let nombre = self.sala.jugadores.get(id).map_or(id, |p| &p.nombre);
             let ip = ip.map(|ip| format!(" ({ip})")).unwrap_or_default();
-            CONSOLA.decir(&format!("[sala] {que} {nombre}{ip}"));
+            let sala = match self.reglas.red["room"].as_u64() {
+                Some(n) if n > 1 => format!("sala {n}"),
+                _ => "sala".to_string(),
+            };
+            CONSOLA.decir(&format!("[{sala}] {que} {nombre}{ip}"));
         }
     }
 }

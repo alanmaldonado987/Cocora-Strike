@@ -1,0 +1,175 @@
+<!doctype html>
+<!-- Banco de las muñecas (lo sirve tools/capturar_munecas.mjs en /__munecas.html del servidor del juego). Por cada
+     personaje, una fila: el peso de la mano pintado como en Blender (azul 0, verde 0,5, rojo 1) sobre el GLB tal cual, y el
+     avatar del juego en reposo con la muñeca doblada abajo, arriba y girada, vista de perfil. Ver docs/PESOS_MUNECA.md. -->
+<html><head><meta charset="utf-8"><title>muñecas</title>
+<script type="importmap">
+{"imports":{"three":"/vendor/three/three.module.js","three/webgpu":"/vendor/three/three.webgpu.js","three/tsl":"/vendor/three/three.tsl.js","three-mesh-bvh":"/vendor/three-mesh-bvh/index.module.js","three.quarks":"/vendor/three.quarks/three.quarks.esm.js","quarks.core":"/vendor/quarks.core/quarks.core.esm.js","postprocessing":"/vendor/postprocessing/index.js","animouse":"/vendor/animouse/index.js","ferrsign":"/vendor/ferrsign/index.js","delaunator":"/vendor/delaunator/index.js","robust-predicates":"/vendor/robust-predicates/index.js","three/addons/":"/vendor/three-addons/","@dimforge/rapier3d-deterministic-compat":"/vendor/rapier/rapier.mjs"}}
+</script>
+<style>html,body{margin:0;background:#202833;overflow:hidden}canvas{display:block}
+.l{position:fixed;color:#fff;font:700 15px sans-serif;text-shadow:0 1px 3px #000,0 0 6px #000;white-space:nowrap}</style></head>
+<body><script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { preloadSoldierModel, ensureSoldierCharacter } from '/js/player/soldierAvatar.js';
+import { preloadCocoraModels } from '/js/world/cocoraAssets.js';
+import { createVoxelAvatar } from '/js/player/avatar.js';
+import { characterFile } from '/js/player/characterModels.js';
+
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const W = innerWidth, H = innerHeight;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H);
+renderer.setScissorTest(true);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.add(new THREE.HemisphereLight('#e8f2ff', '#6a5a46', 1.7));
+const sun = new THREE.DirectionalLight('#fff1da', 2.2);
+sun.position.set(3, 8, 12);
+scene.add(sun);
+const camera = new THREE.PerspectiveCamera(30, 1, 0.02, 50);
+
+/** Rampa del pintado de pesos de Blender: azul 0, cian, verde 0,5, amarillo, rojo 1. */
+const ramp = (w) => {
+  const st = [[0, [0, 0, 1]], [0.25, [0, 1, 1]], [0.5, [0, 1, 0]], [0.75, [1, 1, 0]], [1, [1, 0, 0]]];
+  for (let i = 1; i < st.length; i++) {
+    if (w > st[i][0]) continue;
+    const [a, ca] = st[i - 1], [b, cb] = st[i];
+    return ca.map((c, k) => c + (cb[k] - c) * ((w - a) / (b - a)));
+  }
+  return [1, 0, 0];
+};
+/** Color por vértice = peso de la mano de ese lado (dedos incluidos). */
+function heatColors(mesh, side) {
+  const sj = mesh.geometry.attributes.skinIndex, sw = mesh.geometry.attributes.skinWeight;
+  const isHand = mesh.skeleton.bones.map((b) => b.name.startsWith(side + 'Hand'));
+  const col = new Float32Array(sj.count * 3);
+  for (let v = 0; v < sj.count; v++) {
+    let h = 0, t = 0;
+    for (let k = 0; k < 4; k++) {
+      const w = sw.getComponent(v, k);
+      t += w;
+      if (isHand[sj.getComponent(v, k)]) h += w;
+    }
+    col.set(ramp(t > 0 ? h / t : 0), v * 3);
+  }
+  return new THREE.BufferAttribute(col, 3);
+}
+const heatMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+const wireMat = new THREE.MeshBasicMaterial({ color: '#000', wireframe: true, transparent: true, opacity: 0.18 });
+
+/** { id, a (avatar del juego), skinned, raw: { root, skinned } (GLB sin el sistema del avatar, para el pintado) } */
+const bodies = [];
+window.setup = async (ids) => {
+  for (const [i, id] of ids.entries()) {
+    await ensureSoldierCharacter(id);
+    const a = createVoxelAvatar(id, 0, false, null, id);
+    a.root.position.set(i * 4, 0, 0);
+    scene.add(a.root);
+    a.setWeapon('assault_rifle');
+    for (let k = 0; k < 10; k++) a.animate(0, 'ground', 'assault_rifle', -0.05, 'idle', 1 / 30, false, false, false, 0, -1, null);
+    const skinned = [];
+    a.root.traverse((o) => {
+      if (o.isSkinnedMesh) { skinned.push(o); o.frustumCulled = false; } else if (o.isMesh) o.visible = false; // fuera el arma
+    });
+    const gl = await loader.loadAsync('/assets/models/' + characterFile(id));
+    const raw = gl.scene;
+    raw.position.set(i * 4, 0, 30);
+    scene.add(raw);
+    const rawSkinned = [];
+    raw.traverse((o) => {
+      if (o.isSkinnedMesh) { rawSkinned.push(o); o.frustumCulled = false; } else if (o.isMesh) o.visible = false;
+    });
+    bodies.push({ id, a, skinned, raw: { root: raw, skinned: rawSkinned } });
+  }
+};
+
+const bone = (skinned, n) => skinned[0].skeleton.bones.find((b) => b.name === n);
+/** Mano del lado `side` doblada según `state`, sobre la pose de reposo. Devuelve el eje del antebrazo y el del doblez. */
+function poseHand(root, skinned, side, state) {
+  const fore = bone(skinned, side + 'ForeArm'), hand = bone(skinned, side + 'Hand');
+  hand.userData.q0 ??= hand.quaternion.clone();
+  hand.quaternion.copy(hand.userData.q0);
+  root.updateMatrixWorld(true);
+  const e = fore.getWorldPosition(new THREE.Vector3()), w = hand.getWorldPosition(new THREE.Vector3());
+  const dir = w.clone().sub(e).normalize();
+  const bendAxis = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0));
+  if (bendAxis.lengthSq() < 0.05) bendAxis.crossVectors(dir, new THREE.Vector3(0, 0, 1));
+  bendAxis.normalize();
+  // La cámara mira por el eje del doblez, desde fuera del cuerpo
+  const out = w.clone().sub(root.getWorldPosition(new THREE.Vector3()));
+  out.y = 0;
+  if (bendAxis.dot(out) < 0) bendAxis.negate();
+  const delta = state === 'abajo' ? new THREE.Quaternion().setFromAxisAngle(bendAxis, -70 * Math.PI / 180)
+    : state === 'arriba' ? new THREE.Quaternion().setFromAxisAngle(bendAxis, 60 * Math.PI / 180)
+      : state === 'girada' ? new THREE.Quaternion().setFromAxisAngle(dir, 85 * Math.PI / 180) : null;
+  if (delta) {
+    const qw = hand.getWorldQuaternion(new THREE.Quaternion());
+    const qp = hand.parent.getWorldQuaternion(new THREE.Quaternion());
+    hand.quaternion.copy(qp.invert().multiply(delta.multiply(qw)));
+    root.updateMatrixWorld(true);
+  }
+  return { e, w, dir, bendAxis };
+}
+
+const STATES = ['pesos', 'reposo', 'abajo', 'arriba', 'girada'];
+const NAMES = { pesos: 'peso de la mano', reposo: 'reposo', abajo: 'doblada 70° abajo', arriba: 'doblada 60° arriba', girada: 'girada 85°' };
+/** Dibuja la rejilla de un lado ('Left' / 'Right'): una fila por personaje. */
+window.shoot = (side) => {
+  document.querySelectorAll('.l').forEach((x) => x.remove());
+  const cw = Math.floor(W / STATES.length), ch = Math.floor(H / bodies.length);
+  renderer.setScissor(0, 0, W, H);
+  renderer.setViewport(0, 0, W, H);
+  renderer.setClearColor('#3b4a5c');
+  renderer.clear();
+  bodies.forEach((b, r) => {
+    STATES.forEach((st, c) => {
+      const paint = st === 'pesos';
+      for (const o of bodies) {
+        o.a.root.visible = o === b && !paint;
+        o.raw.root.visible = o === b && paint;
+      }
+      if (paint) {
+        for (const m of b.raw.skinned) {
+          m.geometry.setAttribute('color', heatColors(m, side));
+          m.material = heatMat;
+          if (!m.userData.wire) {
+            const wm = new THREE.SkinnedMesh(m.geometry, wireMat);
+            wm.bind(m.skeleton, m.bindMatrix);
+            wm.frustumCulled = false;
+            wm.position.copy(m.position);
+            wm.quaternion.copy(m.quaternion);
+            wm.scale.copy(m.scale);
+            m.parent.add(wm);
+            m.userData.wire = wm;
+          }
+        }
+      }
+      const { e, w, dir, bendAxis } = paint ? poseHand(b.raw.root, b.raw.skinned, side, 'reposo') : poseHand(b.a.root, b.skinned, side, st);
+      const len = e.distanceTo(w);
+      const center = e.clone().lerp(w, 0.5).addScaledVector(dir, len * 0.6);
+      camera.aspect = cw / ch;
+      camera.position.copy(center).addScaledVector(bendAxis, len * 3.6);
+      camera.lookAt(center);
+      camera.updateProjectionMatrix();
+      const x = c * cw, y = H - (r + 1) * ch;
+      renderer.setViewport(x, y, cw, ch);
+      renderer.setScissor(x, y, cw, ch);
+      renderer.setClearColor(paint ? '#2a2a2a' : '#5d7a99');
+      renderer.clear();
+      renderer.render(scene, camera);
+      const el = document.createElement('div');
+      el.className = 'l';
+      el.style.left = `${x + 8}px`;
+      el.style.top = `${r * ch + 6}px`;
+      el.textContent = c === 0 ? `${b.id} · ${side === 'Left' ? 'izquierda' : 'derecha'} · ${NAMES[st]}` : NAMES[st];
+      document.body.appendChild(el);
+    });
+  });
+};
+
+await preloadCocoraModels();
+if (!(await preloadSoldierModel(['base']))) throw new Error('no cargó el soldado');
+window.ready = true;
+</script></body></html>

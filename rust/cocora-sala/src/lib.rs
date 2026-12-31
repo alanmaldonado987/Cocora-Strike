@@ -57,6 +57,7 @@ pub mod resurgimiento;
 pub mod rondas;
 pub mod royale;
 pub mod sala;
+pub mod tirones;
 pub mod tormenta;
 pub mod vehiculos;
 pub mod vestibulo;

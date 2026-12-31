@@ -26,6 +26,37 @@ export const GRIP_POSES = Object.freeze({
   lever: Object.freeze({ f1: 1.45, f2: 1.55, thumb: 0.95, index: 0.3 })
 });
 
+const grip = (f1, f2, thumb) => Object.freeze({ f1, f2, thumb, index: GRIP_POSES.handle.index });
+/**
+ * Cierre de la mano derecha en la empuñadura de cada arma, según su grosor: el que deja las yemas de medio, anular y
+ * meñique (y la del pulgar) pegadas a ella, medido con tools/medir_empunaduras.mjs (mediana de los personajes). Un arma
+ * sin entrada usa 'handle'. Si cambia el modelo de un arma o cómo se monta en la palma, vuelve a medir.
+ */
+export const HANDLE_GRIPS = Object.freeze({
+  pistol: grip(1.14, 1.24, 0.2),
+  revolver: grip(1.18, 1.28, 0.72),
+  shotgun: grip(1.14, 1.24, 1.1),
+  smg: grip(1.8, 1.95, 1.5),
+  assault_rifle: grip(1.06, 1.15, 0.86),
+  rifle: grip(1.06, 1.15, 0.8),
+  sniper: grip(1.3, 1.41, 1.14),
+  sawed_off: grip(1.0, 1.08, 0.96),
+  burst_pistol: grip(1.18, 1.28, 0.88),
+  rapid_pistol: grip(1.2, 1.3, 0.9),
+  burst_rifle: grip(1.14, 1.24, 0.8),
+  battle_rifle: grip(1.04, 1.13, 0.9),
+  // (empuñadura gruesa y algo de lado: cierra del todo y aun así quedan ~1,3 cm)
+  drum_shotgun: grip(1.8, 1.95, 0.2),
+  heavy_sniper: grip(0.98, 1.06, 0.78),
+  lmg_m60: grip(1.1, 1.19, 0.86),
+  rocket_launcher: grip(1.22, 1.32, 0.84),
+  // (el asa de la unidad de mira es fina y está lejos de la palma: la mano casi abierta)
+  javelin: grip(0.5, 0.54, 0.2)
+});
+
+/** Agarre de la derecha para un arma (HANDLE_GRIPS, o 'handle'). */
+export const handleGripFor = (weaponId) => HANDLE_GRIPS[weaponId] || GRIP_POSES.handle;
+
 const _xAxis = new THREE.Vector3(1, 0, 0);
 const _q = new THREE.Quaternion();
 

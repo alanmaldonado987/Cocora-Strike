@@ -416,7 +416,7 @@ pub const BANDERA_DE_FABRICA: ConfigBandera = ConfigBandera { team_size: 4.0, du
 /// `TRANSPORT_AIRCRAFT_TYPES`
 pub const AVIONES: [&str; 3] = ["auto", "ac130", "ch47"];
 /// `CHARACTER_OPTIONS`: sus ids
-pub const PERSONAJES: [&str; 24] = ["auto", "base", "selva", "oficial", "montana", "paisa", "guerrillero", "Abelardo", "Petro", "Uribe", "garra", "bollo", "neblina", "cunado", "maga", "drifter", "pibe", "scout", "ejecutiva", "novia", "operadora", "juan", "andres", "eduard"];
+pub const PERSONAJES: [&str; 25] = ["auto", "base", "selva", "oficial", "montana", "paisa", "guerrillero", "Abelardo", "Petro", "Uribe", "garra", "bollo", "neblina", "cunado", "maga", "drifter", "pibe", "scout", "ejecutiva", "novia", "operadora", "juan", "andres", "eduard", "comando"];
 /// Los personajes que se reparten entre los bots (`randomCharacter`)
 pub const PERSONAJES_DE_BOTS: [&str; 6] = ["base", "selva", "oficial", "montana", "paisa", "guerrillero"];
 /// `PARACHUTE_OPTIONS`: sus ids, con `auto` primero

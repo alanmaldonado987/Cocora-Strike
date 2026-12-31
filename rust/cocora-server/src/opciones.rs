@@ -24,6 +24,8 @@ pub struct Opciones {
     pub raiz: PathBuf,
     /// `MAX_PLAYERS`
     pub personas: usize,
+    /// `MAX_ROOMS`
+    pub salas: usize,
     /// `RESUME_GRACE_MS`, `RESUME_GRACE_LOBBY_MS` y `TOKEN_OVERLAP_MS`: las pruebas los acortan.
     pub gracia: Duration,
     pub gracia_sala: Duration,
@@ -95,6 +97,9 @@ pub fn leer(
             .unwrap_or(3000),
         direccion,
         raiz: PathBuf::from("."),
+        salas: numero("MAX_ROOMS")
+            .filter(|n| *n > 0)
+            .map_or(crate::salas::POR_DEFECTO, |n| n as usize),
         personas: numero("MAX_PLAYERS")
             .filter(|n| *n > 0)
             .map_or(24, |n| n as usize),

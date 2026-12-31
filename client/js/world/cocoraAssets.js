@@ -63,13 +63,15 @@ export const COCORA_MODELS = Object.freeze({
   // Arsenal (una sola versión por arma, packs CC0: tools/import_cc0_weapon.mjs). Todas traen la boca del cañón en
   // -Z (yaw π) y sus piezas sueltas (cargador, cerrojo, corredera…) como nodos con nombre. Medidas reales en metros;
   // `grip` y `hand` medidos sobre la silueta lateral de cada modelo (empuñadura de pistola). `hand` = [y, z] del centro
-  // del puño: en la Makarov y el revólver va a media empuñadura (más arriba el puño tapaba la corredera y el alza).
+  // del puño (y, opcional, x de lado): en la Makarov y el revólver va a media empuñadura (más arriba el puño tapaba la
+  // corredera y el alza). MP5, M4 y AK, corridos con tools/medir_empunaduras.mjs: la empuñadura quedaba fuera
+  // del puño (2 cm por delante de las yemas en la M4 y la AK, 1,2 de lado en la MP5) y los dedos no llegaban a ella.
   makarov: { url: 'weapons/makarov.glb', size: 0.161, yaw: Math.PI, grip: 0.13, hand: [-0.03, 0] },
   revolver_357: { url: 'weapons/revolver_357.glb', size: 0.27, yaw: Math.PI, grip: 0.2, hand: [-0.02, -0.02] },
   shotgun_870: { url: 'weapons/shotgun_870.glb', size: 1.05, yaw: Math.PI, grip: 0.3, hand: [0.03, 0] },
-  mp5: { url: 'weapons/mp5.glb', size: 0.68, yaw: Math.PI, grip: 0.39, hand: [0, 0] },
-  m4a1: { url: 'weapons/m4a1.glb', size: 0.84, yaw: Math.PI, grip: 0.25, hand: [0.005, 0] },
-  ak47: { url: 'weapons/ak47.glb', size: 0.88, yaw: Math.PI, grip: 0.27, hand: [-0.01, 0] },
+  mp5: { url: 'weapons/mp5.glb', size: 0.68, yaw: Math.PI, grip: 0.39, hand: [0, 0.005, 0.012] },
+  m4a1: { url: 'weapons/m4a1.glb', size: 0.84, yaw: Math.PI, grip: 0.25, hand: [0.006, 0.021] },
+  ak47: { url: 'weapons/ak47.glb', size: 0.88, yaw: Math.PI, grip: 0.27, hand: [-0.01, 0.022] },
   awm: { url: 'weapons/awm.glb', size: 1.2, yaw: Math.PI, grip: 0.21, hand: [-0.02, 0] },
   // Armas nuevas (Meshy text-to-3d con textura PBR, diciembre de 2026: tools/import_cc0_weapon.mjs --pbr 512,256). Una
   // sola malla cada una, la boca en -X del modelo (yaw π/2). grip/hand medidos sobre su vista lateral con rejilla; bore
@@ -559,7 +561,7 @@ export function createCocoraModel(key) {
       root.userData.boreTip = b;
     }
     const hand = COCORA_MODELS[key].hand;
-    if (hand) root.userData.gripPos = new THREE.Vector3(0, hand[0], hand[1]);
+    if (hand) root.userData.gripPos = new THREE.Vector3(hand[2] || 0, hand[0], hand[1]);
   }
   return root;
 }

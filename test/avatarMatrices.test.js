@@ -136,3 +136,60 @@ test('los huesos sin nada colgado no se recorren al dibujar; algo que se cuelga 
   pass();
   assert.equal(toe.visible, false);
 });
+
+test('soldado dentro de un avión: sus huesos solo se recalculan si el avión se movió, y quedan donde con el cálculo completo', () => {
+  const scene = new THREE.Scene();
+  installAvatarMatrixPass(scene);
+  const ref = new THREE.Scene();
+  const mk = (sc, shortcuts) => {
+    const plane = new THREE.Group();
+    const bay = new THREE.Group();
+    bay.position.set(0, 1.2, -3);
+    plane.add(bay);
+    sc.add(plane);
+    const s = soldier(sc, shortcuts);
+    bay.add(s.root);
+    return { plane, s };
+  };
+  const a = mk(scene, true);
+  const b = mk(ref, false);
+  let mults = 0;
+  const mm = THREE.Matrix4.prototype.multiplyMatrices;
+  const tmp = new THREE.Vector3();
+  try {
+    for (let f = 0; f < 6; f++) {
+      for (const { plane, s } of [a, b]) {
+        plane.position.set(f * 3, 180, f * 2);
+        plane.rotation.y = 0.4 + f * 0.01;
+        s.root.position.set(0.9, 0, 1.2);
+      }
+      const read = [];
+      let first = 0;
+      for (const { s } of [a, b]) {
+        const pose = () => {
+          s.bones[1].rotation.z = 0.2 * f;
+          // Como el IK: muchas preguntas seguidas por dónde está un hueso
+          for (let q = 0; q < 10; q++) read.push(...s.bones[2].getWorldPosition(tmp).toArray());
+        };
+        if (s === a.s) {
+          THREE.Matrix4.prototype.multiplyMatrices = function (x, y) { mults++; return mm.call(this, x, y); };
+          mults = 0;
+          s.m.pose(pose, 1 / 30, 1);
+          THREE.Matrix4.prototype.multiplyMatrices = mm;
+          first = mults;
+        } else pose();
+      }
+      near(read.slice(0, 30), read.slice(30), `huesos en el fotograma ${f}`);
+      // La cadena entera (avión, bodega, soldado, cuerpo, armadura y tres huesos) una vez, no una por pregunta
+      assert.ok(first <= 12, `${first} multiplicaciones para 10 preguntas`);
+      scene.updateMatrixWorld();
+      ref.updateMatrixWorld();
+      a.s.draw();
+      b.s.draw();
+      for (let i = 0; i < 3; i++) near(skinned(a.s, i).toArray(), skinned(b.s, i).toArray(), `piel ${i} en el fotograma ${f}`);
+      near(a.s.rifle.matrixWorld.elements, b.s.rifle.matrixWorld.elements, `arma en el fotograma ${f}`);
+    }
+  } finally {
+    THREE.Matrix4.prototype.multiplyMatrices = mm;
+  }
+});

@@ -20,7 +20,7 @@ import {
 import { Frustum, Matrix4, Sphere, Vector3 } from 'three';
 import { createVoxelAvatar } from '../player/avatar.js';
 import { ensureSoldierCharacter, isSoldierCharacterReady } from '../player/soldierAvatar.js';
-import { animationStride, fovZoomScale, avatarCastsShadow, overheadPlateOpacity, overheadPlateScale, ANIM_LOD_HIDDEN_FAR_STRIDE } from '../player/animLod.js';
+import { animationStride, fovZoomScale, avatarCastsShadow, overheadPlateOpacity, overheadPlateScale, ANIM_LOD_HIDDEN_FAR_STRIDE, createCrowdRanker, crowdStride, crowdFront, crowdPixels, CROWD_SHADOW_RANK, CROWD_MESH_RANK } from '../player/animLod.js';
 import { syncAvatarLod, soldierPixels, prepareAvatarLods } from '../player/avatarLod.js';
 import { ServerClock, SnapshotBuffer, createSampleOut } from './interpolation.js';
 import { accountToken } from './account.js';
@@ -35,9 +35,12 @@ import { syncReviveTarget } from '../player/reviveTarget.js';
 import { addAvatarOutline, setAvatarOutline } from '../player/avatarOutline.js';
 import { WorldChannel } from './worldChannel.js';
 import { initialSocketOptions, createTransportFallback, createArrivalStats, createResumeStore, dropWhileOffline, ALIVE_TIMEOUT_MS } from './socketTransport.js';
+import { roomFromSearch, roomNamespace, urlForRoom } from './roomChoice.js';
 
 const _sample = createSampleOut();
 const _lodFrustum = new Frustum();
+/** Puesto de cada soldado a la vista por cercanía: con muchos, solo los primeros van con todo (animLod.js, «Multitud»). */
+const _crowd = createCrowdRanker();
 const _lodProjView = new Matrix4();
 const _lodSphere = new Sphere(undefined, AVATAR_CULL_RADIUS);
 const _plateWorldPos = new Vector3();
@@ -93,7 +96,8 @@ export class NetworkManager {
     // Volviendo, nada de juego hasta la respuesta: el servidor toma el primer mensaje por la señal de que la ficha nueva
     // llegó, y retira la anterior (rust/cocora-server/src/red.rs)
     this.socket = dropWhileOffline(
-      window.io(initialSocketOptions()),
+      // (la sala de este navegador, ?sala=N: cada una tiene su espacio de Socket.IO en el servidor)
+      window.io(roomNamespace(roomFromSearch(window.location?.search)), initialSocketOptions()),
       (event) => this._resuming && event !== C2S.JOIN_LOBBY && event !== C2S.ALIVE && event !== C2S.CHANNEL_OFFER
     );
     this.transportFallback = createTransportFallback(this.socket.io.opts, (ms) => this.socket.io.timeout(ms));
@@ -168,6 +172,11 @@ export class NetworkManager {
       if (err?.message === 'lleno') {
         this.kicked = true;
         this.callbacks.onKicked?.({ reason: 'full' });
+        return;
+      }
+      // La sala pedida no existe (el servidor se reinició y solo trae la 1): Socket.IO no lo reintenta
+      if (/invalid namespace/i.test(err?.message || '') && roomFromSearch(window.location?.search) > 1) {
+        window.location.replace(urlForRoom(window.location, 1));
         return;
       }
       if (this.transportFallback.onConnectError()) console.warn('[net] WebSocket no conecta: se prueba con sondeo HTTP');
@@ -767,6 +776,7 @@ export class NetworkManager {
       _lodFrustum.setFromProjectionMatrix(_lodProjView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       lodZoom = fovZoomScale(camera.fov);
     }
+    _crowd.begin();
     this.lastRenderTime = renderTime; // se envía con cada disparo (compensación de latencia)
 
     // Desacoplamiento Simulación vs Renderizado: interpola posiciones y fases de animación de TODOS los
@@ -813,7 +823,15 @@ export class NetworkManager {
             const onScreen = _lodFrustum.intersectsSphere(_lodSphere);
             cabinStride = onScreen ? ((worldInstance.animLodScale ?? 1) < 0.6 ? 3 : 1) : ANIM_LOD_HIDDEN_FAR_STRIDE;
             cullRemoteAvatar(entry, onScreen, false);
-            if (onScreen) syncAvatarLod(entry.avatar, soldierPixels(_lodSphere.center.distanceTo(camera.position), camera.fov, worldInstance.viewHeightPx || 1080));
+            if (onScreen) {
+              // Con la bodega llena, los de más allá de los primeros puestos van a saltos, sin sombra y con la malla de nivel 1
+              const camDist = _lodSphere.center.distanceTo(camera.position);
+              const rank = _crowd.rank(camDist * lodZoom);
+              cabinStride = Math.max(cabinStride, crowdStride(rank));
+              entry.crowdMesh = crowdFront(rank, CROWD_MESH_RANK, entry.crowdMesh !== false);
+              syncAvatarLod(entry.avatar, crowdPixels(soldierPixels(camDist, camera.fov, worldInstance.viewHeightPx || 1080), entry.crowdMesh));
+              entry.avatar.setCastShadows?.(crowdFront(rank, CROWD_SHADOW_RANK, entry.avatar.castsShadows));
+            }
           }
           entry.avatar.setAnimationStride?.(cabinStride);
           const seatWorldYaw = (planeState.yaw || 0) + (localPose.yaw || 0);
@@ -955,13 +973,19 @@ export class NetworkManager {
           const onScreen = _lodFrustum.intersectsSphere(_lodSphere);
           const animScale = worldInstance?.animLodScale ?? 1;
           stride = animationStride(dist / animScale, onScreen, lodZoom);
+          // Multitud (animLod.js): fuera de los primeros puestos por cercanía, a saltos, sin sombra y con la malla de nivel 1
+          const rank = onScreen ? _crowd.rank(dist * lodZoom) : 0;
+          if (onScreen) stride = Math.max(stride, crowdStride(rank));
           // En los teléfonos, fuera de cámara casi nada: al volver a verse se anima en ese mismo fotograma con todo lo pendiente
           if (!onScreen && animScale < 0.6) stride *= 4;
           // Malla según lo que mide en pantalla (avatarLod.js)
-          if (onScreen) syncAvatarLod(entry.avatar, soldierPixels(dist, camera.fov, worldInstance?.viewHeightPx || 1080));
+          if (onScreen) {
+            entry.crowdMesh = crowdFront(rank, CROWD_MESH_RANK, entry.crowdMesh !== false);
+            syncAvatarLod(entry.avatar, crowdPixels(soldierPixels(dist, camera.fov, worldInstance?.viewHeightPx || 1080), entry.crowdMesh));
+          }
           // Con el detalle dinámico bajo (core/detailScaler.js) o con alivio las sombras de soldados llegan menos lejos
           const shadowReach = (0.4 + 0.6 * (worldInstance?.detailScale ?? 1)) * (worldInstance?.avatarShadowScale ?? 1);
-          entry.avatar.setCastShadows?.(avatarCastsShadow(dist / shadowReach, lodZoom, entry.avatar.castsShadows));
+          entry.avatar.setCastShadows?.(avatarCastsShadow(dist / shadowReach, lodZoom, entry.avatar.castsShadows) && crowdFront(rank, CROWD_SHADOW_RANK, entry.avatar.castsShadows));
           cullRemoteAvatar(entry, onScreen, entry.avatar.castsShadows);
         }
         entry.avatar.setAnimationStride(stride);

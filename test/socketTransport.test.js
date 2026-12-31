@@ -82,7 +82,7 @@ test('NetworkManager: entra solo por WebSocket con espera corta, pasa al sondeo 
   const manager = { opts: null, engine, timeout: (ms) => timeouts.push(ms) };
   const hadWindow = 'window' in globalThis;
   globalThis.window = {
-    io(opts) {
+    io(nsp, opts) { // (primero el espacio de la sala)
       ioOpts = opts;
       manager.opts = { ...opts };
       return { io: manager, on: (ev, fn) => (handlers[ev] = fn), emit() {} };

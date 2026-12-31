@@ -17,7 +17,7 @@ import * as THREE from 'three';
  */
 export const CASTLE_AMBIENT = Object.freeze([2.25, 2.0, 1.6]);
 /** Distancias (m) a las que el paralaje y el detalle se van apagando hasta desaparecer. */
-const PARALLAX_FADE = Object.freeze([9, 26]);
+const PARALLAX_FADE = Object.freeze([8, 22]);
 const DETAIL_FADE = Object.freeze([5, 20]);
 
 let detailTex = null;
@@ -97,12 +97,12 @@ const MAP = /* glsl */ `
 			vec3 vt = vec3( dot( cV, cT * inv ), dot( cV, cB * inv ), dot( cV, cN ) );
 			if ( vt.z > 0.02 ) {
 				// Más capas cuanto más rasante la mirada; el desplazamiento total, acotado para que no se rompa de canto
-				float layers = mix( 16.0, 6.0, vt.z );
+				float layers = mix( 12.0, 5.0, vt.z );
 				vec2 dUv = vt.xy / max( vt.z, 0.3 ) * uCastleParallax * fade / layers;
 				float dDepth = 1.0 / layers, depth = 0.0;
 				vec2 cur = vMapUv;
 				float h = 1.0 - textureGrad( roughnessMap, cur, st0, st1 ).r, prev = h;
-				for ( int i = 0; i < 16; i ++ ) {
+				for ( int i = 0; i < 12; i ++ ) {
 					if ( depth >= h ) break;
 					cur -= dUv;
 					prev = h;

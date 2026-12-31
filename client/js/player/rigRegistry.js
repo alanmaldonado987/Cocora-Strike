@@ -41,6 +41,9 @@ export const RIG_OVERRIDES = Object.freeze({
   'characters/character_pibe.glb': Object.freeze({ reachScale: RS, holster: Object.freeze({ beltMaxOut: 0.14 }) }),
   'characters/character_scout.glb': Object.freeze({ reachScale: RS }),
   'characters/character_operadora.glb': Object.freeze({ reachScale: RS }),
+  // El Comando (plantilla modular): el bajo de la chaqueta se abre en la cadera y la hoja bajaba en diagonal, lejos del
+  // muslo (docs/PLANTILLA_PERSONAJE_BASE.md)
+  'characters/character_comando.glb': Object.freeze({ holster: Object.freeze({ beltSlope: 0.04, beltMaxOut: 0.14 }) }),
   'characters/character_neblina.glb': Object.freeze({ reachScale: RS })
 });
 

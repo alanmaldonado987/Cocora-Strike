@@ -165,3 +165,31 @@ Modelos de dominio público (CC0 1.0), descargados de [Poly Pizza](https://poly.
 | `instaKill.glb` | Skull | Quaternius | https://poly.pizza/m/ExZmhOIjka |
 | `doublePoints.glb` | Coin | Quaternius | https://poly.pizza/m/QHZtj94fvh |
 | `nuke.glb` | Bomb | Quaternius | https://poly.pizza/m/eXlaWiNM7z |
+
+## Zombis de la comunidad de Meshy (`characters/character_zombi_*.glb`, `zombies/*_rig.glb`)
+
+Modelos publicados por otros usuarios en la comunidad de Meshy (https://www.meshy.ai/discover), descargados el 30/12/2026
+con la cuenta del proyecto, reducidos a 25k triángulos y aparejados con el rigging de Meshy (humanoide, o de cuadrúpedo
+en `zombies/`). Meshy publica lo que se comparte en su comunidad bajo CC BY 4.0: el autor es el usuario de Meshy de la
+página de cada modelo. **Falta anotar el autor de cada uno** (el nombre del archivo original es el del modelo en Meshy).
+
+| Archivo | Modelo en Meshy |
+|---|---|
+| `character_zombi_ejecutivo.glb` | Dead Executive (2026-11-05) |
+| `character_zombi_terror.glb` | Full body concept art of a terrifying… (2026-11-07) |
+| `character_zombi_enfermera.glb` | Infected Nurse (2026-12-17) |
+| `character_zombi_errante.glb` | Risen Wastelander (2026-08-31) |
+| `character_zombi_fauces.glb` | The Chained Maw (2026-09-08) |
+| `character_zombi_espectro.glb` | The Chained Wraith (2026-10-24) |
+| `character_zombi_segador.glb` | The Fleshbound Reaper (2026-11-15) |
+| `character_zombi_doctor.glb` | The Undead Doctor (2026-12-20) |
+| `character_zombi_caminante.glb` | The Wandering Dead (2026-08-28) |
+| `character_zombi_desposada.glb` | The Wretched Bride (2026-06-17) |
+| `character_zombi_policia.glb` | Zombie Shambler Police Officer (2026-12-03) |
+| `character_zombi_hongo.glb` | fungal irradiated zombie (2026-10-01) |
+| `character_zombi_primero.glb` | zombie tier 1 (2026-04-20) |
+| `zombies/grimfang_rig.glb` | Grimfang (2026-09-18); clips de Meshy: Wolf-Idle01, Leopard-Pounce02, Wolf-Death, Wolf-Alert |
+| `zombies/acechador_rig.glb` | The Hollow Stalker (2026-08-28); mismos clips |
+| `zombies/criatura_rig.glb` | bitte erzeuge creature design… (2026-10-23); mismos clips |
+
+The Mawcrawler (2026-09-21) no se pudo aparejar y no se usa.

@@ -96,3 +96,21 @@ test('dificultad por jugadores: con más jugadores reales hay más zombis, con m
   assert.ok(zombieCrowdScale(50).speed <= ZOMBIE_CONFIG.perPlayer.speedMax);
   assert.ok(zombieCrowdScale(50).maxAlive <= ZOMBIE_CONFIG.perPlayer.maxAliveCap);
 });
+
+test('cuerpos: cada id de characters tiene su modelo, de soldado o de bestia', async () => {
+  const { ZOMBIE_BEASTS, isZombieBeast } = await import('../shared/zombieMode.js');
+  const { ZOMBIE_BODY_VARIANTS } = await import('../client/js/player/characterModels.js');
+  const fs = await import('node:fs');
+  const bipeds = new Map(ZOMBIE_BODY_VARIANTS.map((v) => [v.id, v.file]));
+  for (const id of ZOMBIE_CONFIG.characters) {
+    const file = isZombieBeast(id) ? `zombies/${id.replace(/^zombi_/, '')}_rig.glb` : bipeds.get(id);
+    assert.ok(file, `${id} no está en ZOMBIE_BODY_VARIANTS ni en ZOMBIE_BEASTS`);
+    assert.ok(fs.existsSync(new URL(`../client/assets/models/${file}`, import.meta.url)), `falta ${file}`);
+  }
+  for (const [id, b] of Object.entries(ZOMBIE_BEASTS)) {
+    assert.ok(ZOMBIE_CONFIG.characters.includes(id), `${id} no sale: no está en characters`);
+    assert.ok(!bipeds.has(id), `${id} no puede ser bestia y soldado a la vez`);
+    assert.ok(b.hitScale > 0.4 && b.hitScale <= 1 && b.speed > 0 && b.hp > 0 && b.hit > 0, `${id}: ajustes fuera de rango`);
+  }
+  assert.ok(!isZombieBeast('zombi1') && !isZombieBeast(undefined));
+});

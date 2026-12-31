@@ -109,8 +109,9 @@ import { createTeamHud } from './ui/teamHud.js';
 import { createZombieHud } from './ui/zombieHud.js';
 import { createZombieWorld, wallWeaponLabel } from './world/zombieWorld.js';
 import { createCtfFlags } from './world/ctfFlags.js';
-import { ZOMBIE_CONFIG, zombieLayoutFor, ZOMBIE_PERKS, ZOMBIE_POWERUPS, ZOMBIE_LIMBS, ZOMBIE_BOSSES, ZOMBIE_BOSS_SUFFIX, zombiePerkCost, isZombieId } from '/shared/zombieMode.js';
+import { ZOMBIE_CONFIG, zombieLayoutFor, ZOMBIE_PERKS, ZOMBIE_POWERUPS, ZOMBIE_LIMBS, ZOMBIE_BOSSES, ZOMBIE_BOSS_SUFFIX, ZOMBIE_BEASTS, zombiePerkCost, isZombieId, isZombieBeast } from '/shared/zombieMode.js';
 import { applyZombiePose, zombieHandsPosition, ZOMBIE_SWIPE_MS } from './player/zombiePose.js';
+import { updateZombieBeast } from './player/zombieBeast.js';
 import { createZombieThrows } from './world/zombieThrows.js';
 import { createSettingsMenu } from './ui/settingsMenu.js';
 import { onSettingsChange, renderKeyHints, keyHint, getSettings, updateSettings, mapKey, fovDegrees, FOV_FIRST_MIN, FOV_FIRST_MAX } from './core/settings.js';
@@ -1711,6 +1712,7 @@ const net = new NetworkManager(scene, {
     // Modo Zombie: su marcador de ronda y puntos (ui/zombieHud.js)
     if (data.zombies) {
       zombieHud.start(data.zombies);
+      preloadCocoraModels(Object.keys(ZOMBIE_BEASTS)); // los zombis de cuatro patas no se cargan al arrancar (cocoraAssets.js)
       zombiePerks = new Set();
       zombieUpgraded = new Set();
       zombieLimbs.clear();
@@ -3932,6 +3934,12 @@ function updateZombieAvatars() {
     const mask = zombieLimbs.get(id);
     const root = entry.avatar?.root;
     if (!root) continue;
+    // Una bestia de cuatro patas: su modelo con sus clips en vez del soldado (player/zombieBeast.js); sin postura de zombi
+    // ni extremidades que encoger
+    if (isZombieBeast(entry.avatarInfo?.character)) {
+      updateZombieBeast(entry, nowMs, Math.hypot(root.position.x - localPlayer.x, root.position.z - localPlayer.z));
+      continue;
+    }
     // El jefe de la ronda (`zombie_<ronda>_jefe`) es más grande que los demás
     if (id.endsWith(ZOMBIE_BOSS_SUFFIX)) {
       const round = Number(id.split('_')[1]) || 1;

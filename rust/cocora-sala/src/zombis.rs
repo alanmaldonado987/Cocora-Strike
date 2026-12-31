@@ -102,6 +102,8 @@ pub struct Zombi {
     pub(crate) lanza_hasta: f64,
     /// Si va trepando ahora (un árbol, una jardinera, el muro de una casa).
     trepando: bool,
+    /// Bestia de cuatro patas (`ZOMBIE_BEASTS`): no pierde extremidades; su `talla` es la del cuerpo que recibe los tiros.
+    bestia: bool,
 }
 
 impl Zombi {
@@ -896,6 +898,10 @@ impl Sala {
         let (ronda, escala) = (zm.ronda, zm.escala);
         let id = format!("zombie_{ronda}_{}", zm.serie);
         let personaje = cfg::CHARACTERS[zm.indice(cfg::CHARACTERS.len())];
+        // Una bestia de cuatro patas: el cuerpo que recibe los tiros a su escala, y su rapidez, vida y golpe por lo suyo
+        let bestia = cfg::BEASTS.iter().find(|b| b.0 == personaje);
+        let (talla, por_rapidez, por_vida, por_golpe) =
+            bestia.map_or((0.0, 1.0, 1.0, 1.0), |b| (b.1, b.2, b.3, b.4));
         // Un poco corrido del punto para que no nazcan uno encima de otro
         let a = zm.pedir() * PI * 2.0;
         let suerte = zm.pedir();
@@ -903,8 +909,12 @@ impl Sala {
         p.personaje = personaje;
         p.bot_de_equipo = true; // se va con la partida
         p.zombi = Some(Box::new(Zombi {
-            rapidez: rapidez_de_la_ronda(ronda + escala.pace_rounds, suerte) * escala.speed,
-            golpe: golpe_de_la_ronda(ronda) * escala.hit_damage,
+            rapidez: rapidez_de_la_ronda(ronda + escala.pace_rounds, suerte)
+                * escala.speed
+                * por_rapidez,
+            golpe: golpe_de_la_ronda(ronda) * escala.hit_damage * por_golpe,
+            talla,
+            bestia: bestia.is_some(),
             ..Zombi::default()
         }));
         let i = self.jugadores.insert_full(id, p).0;
@@ -920,7 +930,7 @@ impl Sala {
         self.empezar_ronda(i, sitio);
         let p = &mut self.jugadores[i];
         p.bajas = 0.0;
-        p.hp = js::round(vida_de_la_ronda(ronda) * escala.hp);
+        p.hp = js::round(vida_de_la_ronda(ronda) * escala.hp * por_vida);
         p.hp_max = p.hp;
         Some(i)
     }
@@ -1560,6 +1570,9 @@ impl Sala {
         let Some(zombi) = v.zombi.as_deref_mut() else {
             return;
         };
+        if zombi.bestia {
+            return; // sin los huesos del soldado no hay qué encoger
+        }
         let Some(bit) = extremidad_golpeada(d.zona, lado, zombi.perdidas) else {
             return;
         };

@@ -51,8 +51,10 @@ pub const POWERUP_LIFE_MS: f64 = 30000.0;
 pub const POWERUP_PICKUP_DIST: f64 = 1.5;
 pub const UPGRADE_DAMAGE_MULT: f64 = 2.0;
 pub const UPGRADE_RESERVE_AMMO: f64 = 120.0;
-pub const CHARACTERS: [&str; 7] = ["zombi1", "zombi2", "zombi3", "zombi4", "zombi5", "zombi6", "zombi7"];
+pub const CHARACTERS: [&str; 23] = ["zombi1", "zombi2", "zombi3", "zombi4", "zombi5", "zombi6", "zombi7", "zombi_ejecutivo", "zombi_terror", "zombi_enfermera", "zombi_errante", "zombi_fauces", "zombi_espectro", "zombi_segador", "zombi_doctor", "zombi_caminante", "zombi_desposada", "zombi_policia", "zombi_hongo", "zombi_primero", "zombi_grimfang", "zombi_acechador", "zombi_criatura"];
 pub const BOX_WEAPONS: [&str; 8] = ["revolver", "shotgun", "smg", "assault_rifle", "rifle", "sniper", "lmg_m60", "rocket_launcher"];
+/// `ZOMBIE_BEASTS`: cuerpos de cuatro patas: id, escala del cuerpo que recibe los tiros, y por cuánto van su rapidez, vida y golpe
+pub const BEASTS: [(&str, f64, f64, f64, f64); 3] = [("zombi_grimfang", 0.8, 1.35, 0.6, 0.75), ("zombi_acechador", 0.9, 1.25, 0.8, 0.9), ("zombi_criatura", 0.9, 1.2, 0.9, 1.0)];
 
 /// `points`
 pub const POINTS_HIT: f64 = 10.0;

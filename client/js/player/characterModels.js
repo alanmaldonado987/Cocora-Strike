@@ -64,7 +64,22 @@ export const ZOMBIE_BODY_VARIANTS = Object.freeze([
   Object.freeze({ id: 'zombi4', file: 'characters/character_zombi4.glb' }), // vieja
   Object.freeze({ id: 'zombi5', file: 'characters/character_zombi5.glb' }), // gordo
   Object.freeze({ id: 'zombi6', file: 'characters/character_zombi6.glb' }), // flaco
-  Object.freeze({ id: 'zombi7', file: 'characters/character_zombi7.glb' }) // deforme
+  Object.freeze({ id: 'zombi7', file: 'characters/character_zombi7.glb' }), // deforme
+  // Modelos de la comunidad de Meshy, reducidos a 25k triángulos, con rigging de Meshy y sin dedos
+  // (tools/build_meshy_character.mjs --sin-dedos). Los de cuatro patas no van aquí: ZOMBIE_BEASTS (shared/zombieMode.js)
+  Object.freeze({ id: 'zombi_ejecutivo', file: 'characters/character_zombi_ejecutivo.glb' }), // de traje y corbata
+  Object.freeze({ id: 'zombi_terror', file: 'characters/character_zombi_terror.glb' }), // espectro de garras largas
+  Object.freeze({ id: 'zombi_enfermera', file: 'characters/character_zombi_enfermera.glb' }),
+  Object.freeze({ id: 'zombi_errante', file: 'characters/character_zombi_errante.glb' }), // de chaqueta negra
+  Object.freeze({ id: 'zombi_fauces', file: 'characters/character_zombi_fauces.glb' }), // masa de ojos y bocas
+  Object.freeze({ id: 'zombi_espectro', file: 'characters/character_zombi_espectro.glb' }), // encapuchado con cadenas
+  Object.freeze({ id: 'zombi_segador', file: 'characters/character_zombi_segador.glb' }), // brazo de hoz
+  Object.freeze({ id: 'zombi_doctor', file: 'characters/character_zombi_doctor.glb' }), // bata blanca
+  Object.freeze({ id: 'zombi_caminante', file: 'characters/character_zombi_caminante.glb' }), // de jean y camiseta
+  Object.freeze({ id: 'zombi_desposada', file: 'characters/character_zombi_desposada.glb' }), // novia de velo
+  Object.freeze({ id: 'zombi_policia', file: 'characters/character_zombi_policia.glb' }), // encorvado, de uniforme
+  Object.freeze({ id: 'zombi_hongo', file: 'characters/character_zombi_hongo.glb' }), // cubierto de hongos
+  Object.freeze({ id: 'zombi_primero', file: 'characters/character_zombi_primero.glb' }) // harapiento, encorvado
 ]);
 
 /** Todos los cuerpos que se pueden cargar: los de la sala y, detrás, los zombis (el orden es el índice de carga). */

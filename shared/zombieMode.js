@@ -282,6 +282,24 @@ export const ZOMBIE_BOSS_SUFFIX = '_jefe';
  * ¿Es el id de un zombi? El servidor los nombra `zombie_…`; el cliente los reconoce así.
  * @param {unknown} id
  */
+/**
+ * Zombis de cuatro patas (perros y criaturas): modelo con esqueleto de cuadrúpedo y sus propios clips
+ * (client/assets/models/zombies/<id>_rig.glb, client/js/player/zombieBeast.js), no el cuerpo del soldado. El servidor
+ * los trata como un zombi corriente con estas diferencias, por su id en `ZOMBIE_CONFIG.characters`:
+ *  - `hitScale`: el cuerpo que reciben los tiros es el de una persona a esa escala (el alto del modelo), como el jefe;
+ *  - `speed`, `hp` y `hit`: por cuánto se multiplica lo de la ronda;
+ *  - no pierden extremidades (no tienen los huesos del soldado).
+ * Su tamaño al dibujarlos es el `size` de su modelo en `COCORA_MODELS` (client/js/world/cocoraAssets.js).
+ */
+export const ZOMBIE_BEASTS = Object.freeze({
+  zombi_grimfang: Object.freeze({ hitScale: 0.8, speed: 1.35, hp: 0.6, hit: 0.75 }), // perro
+  zombi_acechador: Object.freeze({ hitScale: 0.9, speed: 1.25, hp: 0.8, hit: 0.9 }), // acechador a cuatro patas
+  zombi_criatura: Object.freeze({ hitScale: 0.9, speed: 1.2, hp: 0.9, hit: 1.0 }) // criatura encorvada
+});
+
+/** ¿Ese cuerpo de zombi es una bestia de cuatro patas? */
+export const isZombieBeast = (character) => Object.hasOwn(ZOMBIE_BEASTS, String(character));
+
 export const isZombieId = (id) => String(id).startsWith('zombie_');
 
 /**
@@ -382,8 +400,18 @@ export const ZOMBIE_CONFIG = Object.freeze({
   climbReach: 3,
   climbFar: 12,
   climbSpeed: 4.2,
-  /** Personajes con que se dibujan los zombis (shared/loadout.js). */
-  characters: Object.freeze(['zombi1', 'zombi2', 'zombi3', 'zombi4', 'zombi5', 'zombi6', 'zombi7']),
+  /**
+   * Cuerpos con que se dibujan los zombis, repartidos al azar: los de dos piernas van en `ZOMBIE_BODY_VARIANTS`
+   * (client/js/player/characterModels.js) y andan con los clips del soldado; los de cuatro patas, en `ZOMBIE_BEASTS`.
+   */
+  characters: Object.freeze([
+    'zombi1', 'zombi2', 'zombi3', 'zombi4', 'zombi5', 'zombi6', 'zombi7',
+    // Modelos de la comunidad de Meshy (tools/build_meshy_character.mjs --sin-dedos)
+    'zombi_ejecutivo', 'zombi_terror', 'zombi_enfermera', 'zombi_errante', 'zombi_fauces', 'zombi_espectro', 'zombi_segador',
+    'zombi_doctor', 'zombi_caminante', 'zombi_desposada', 'zombi_policia', 'zombi_hongo', 'zombi_primero',
+    // De cuatro patas (tools/build_zombie_beasts.mjs)
+    'zombi_grimfang', 'zombi_acechador', 'zombi_criatura'
+  ]),
 
   // ---- Jugadores ----
   startPoints: 500,

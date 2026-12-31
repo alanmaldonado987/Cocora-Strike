@@ -11,7 +11,7 @@ import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { prune, dedup, meshopt } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
-import { loadAvatars, fileOverrides } from './lib/avatarNode.mjs';
+import { loadAvatars, ensureBody, fileOverrides } from './lib/avatarNode.mjs';
 import { sweepBody } from './lib/skinStretch.mjs';
 import { cleanBody } from './lib/bodyAudit.mjs';
 import { makeSurface, repairSkin, topWeights } from './lib/skinRepair.mjs';
@@ -34,7 +34,13 @@ export const REPAIR_OPTIONS = Object.freeze({
   // Las axilas ya vienen cortadas en línea recta (los cortes de aquí, por triángulos enteros, rasgaban la manga)
   pibe: { anatomy: false, cuts: { arms: false }, cutOver: 0.2 },
   paisa: { cloth: 0.085, cuts: { armpitDrop: 0.05 } },
-  novia: { wideSleeves: true, skirt: 0.22 }
+  novia: { wideSleeves: true, skirt: 0.22 },
+  // Zombi novia: el mismo vestido largo y mangas anchas que la Novia (la falda se rompía en cuñas al correr y trepar)
+  zombi_desposada: { wideSleeves: true, skirt: 0.22 },
+  // Zombi policía: Meshy lo aparejó encorvado y con los brazos hacia delante, con los huesos fuera de la carne (la mano
+  // izquierda queda detrás del antebrazo): `anatomy` desmonta las manos y los cortes rasgan la chaqueta. Solo se le
+  // devuelve a la columna la espalda de la chaqueta, que estaba pegada a la mano, y se difunde
+  zombi_policia: { anatomy: false, back: true, cuts: { arms: false }, legCuts: false, cutOver: 99 }
 });
 
 await MeshoptDecoder.ready;
@@ -137,6 +143,7 @@ function cleanMesh(doc) {
 /** @param {string} id personaje; @param {string} out GLB de salida */
 export async function fixSkinWeights(id, out, { log = console.log, ...opts } = {}) {
   const create = await loadAvatars();
+  await ensureBody(id); // los zombis no vienen con loadAvatars
   const file = path.resolve('client/assets/models', characterFile(id));
   const avatar = create('T', 0, false, null, id);
   const poses = [];
@@ -151,8 +158,22 @@ export async function fixSkinWeights(id, out, { log = console.log, ...opts } = {
   log(`${id} (${poses.length} poses)`);
   repairSkin(s, poses, { ...REPAIR_OPTIONS[id], ...opts, log });
   const doc = await io.read(fileOverrides.get(path.basename(file)) ?? file);
+  if (skinnedPrim(doc).getAttribute('POSITION').getCount() !== b.n) throw new Error(`${id}: el avatar no lleva este cuerpo (¿cayó al soldado base?)`);
   const n = doc.getRoot().listSkins()[0].listJoints().map((j) => j.getName());
-  if (n.length !== b.names.length || n.some((x, i) => x !== b.names[i])) throw new Error(`${id}: los huesos del GLB no van en el mismo orden`);
+  // Un cuerpo sin dedos (los zombis) trae 24 huesos y el avatar le añade al final los seis de los dedos, con parte del
+  // peso de la mano: el GLB puede ser el principio de la lista, y lo que pese a un hueso que no tiene vuelve a su padre
+  if (n.length > b.names.length || n.some((x, i) => x !== b.names[i])) throw new Error(`${id}: los huesos del GLB no van en el mismo orden`);
+  const skel = b.mesh.skeleton.bones;
+  for (let k = n.length; k < s.bones; k++) {
+    let parent = skel[k].parent;
+    while (parent && skel.indexOf(parent) >= n.length) parent = parent.parent;
+    const to = parent ? skel.indexOf(parent) : -1;
+    if (to < 0) throw new Error(`${id}: ${b.names[k]} no cuelga de ningún hueso del GLB`);
+    for (let v = 0; v < s.m; v++) {
+      s.D[v * s.bones + to] += s.D[v * s.bones + k];
+      s.D[v * s.bones + k] = 0;
+    }
+  }
   const w = writeSkin(doc, s, b.index);
   const c = cleanMesh(doc);
   log(`  malla: ${c.flipped} caras al revés, ${c.removed} repetidas, ${c.unsmeared} con la UV en raya (${c.added.length} vértices)`);

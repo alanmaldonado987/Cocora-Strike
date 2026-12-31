@@ -789,11 +789,51 @@ export function relax(s, poses, { limit = 0.03, rounds = 60, radius = 0.05, maxR
 }
 
 /**
+ * La espalda nunca es del brazo: lo que queda detrás del tronco, entre la cadera y los hombros, dentro del ancho de los
+ * hombros y mirando hacia atrás, pasa del brazo o la mano a la columna. Para un rigging hecho con los brazos hacia
+ * delante (el zombi policía), donde `anatomy` no sirve porque los huesos no están en la carne y ahí Meshy pegó la
+ * espalda de la chaqueta a la mano. Hacia delante es hacia donde mira la cara (headfront).
+ * @param {object} s makeSurface
+ * @param {{ depth?: number }} [o] depth: cuánto por detrás del eje de la columna empieza la espalda (m)
+ * @returns {number} vértices cambiados
+ */
+export function stripBack(s, { depth = 0.08 } = {}) {
+  const { D, p, nrm, m, bones, names, joints } = s;
+  const I = (n) => names.indexOf(n);
+  const P = (n) => joints[I(n)];
+  const spine = ['Hips', 'Spine02', 'Spine01', 'Spine'].map((n, k, a) => ({ i: I(n), y: k + 1 < a.length ? (P(n).y + P(a[k + 1]).y) / 2 : (P(n).y + P('neck').y) / 2 }));
+  const armSet = names.map((n, i) => (/^(Left|Right)(Arm|ForeArm|Hand)/.test(n) ? i : -1)).filter((i) => i >= 0);
+  const fwd = Math.sign(P('headfront').z - P('Head').z) || 1;
+  const hipY = Math.min(P('LeftUpLeg').y, P('RightUpLeg').y);
+  const topY = Math.max(P('LeftArm').y, P('RightArm').y) + 0.05;
+  const cx = (P('LeftArm').x + P('RightArm').x) / 2;
+  const halfW = Math.abs(P('LeftArm').x - P('RightArm').x) / 2 + 0.06;
+  const backZ = Math.min(...['Hips', 'Spine02', 'Spine01', 'Spine'].map((n) => P(n).z * fwd)) - depth;
+  let changed = 0;
+  for (let i = 0; i < m; i++) {
+    const y = p[i * 3 + 1];
+    if (y < hipY || y > topY || Math.abs(p[i * 3] - cx) > halfW || p[i * 3 + 2] * fwd > backZ || nrm[i * 3 + 2] * fwd > 0.1) continue;
+    const o = i * bones;
+    let w = 0;
+    for (const b of armSet) {
+      w += D[o + b];
+      D[o + b] = 0;
+    }
+    if (w < 0.001) continue;
+    for (const [b, k] of spineShare(y, spine)) D[o + b] += w * k;
+    normalizeRow(D, o, bones);
+    changed++;
+  }
+  return changed;
+}
+
+/**
  * Todo el arreglo de un cuerpo: anatomía, cortes y difusión (dos pasadas: lo que tras la primera sigue siendo una lámina
  * entre dos partes distintas también se corta).
  * @param {object} s makeSurface
  * @param {Array<{ name: string, M: Float32Array }>} poses
- * @param {{ wideSleeves?: boolean, skirt?: number, anatomy?: boolean, legCuts?: boolean, limit?: number, log?: (m: string) => void }} [o]
+ * @param {{ wideSleeves?: boolean, skirt?: number, anatomy?: boolean, back?: boolean, legCuts?: boolean, limit?: number, log?: (m: string) => void }} [o]
+ *   back: la espalda pasa del brazo a la columna (stripBack), para un rigging que no se puede medir con `anatomy`
  */
 export function repairSkin(s, poses, o = {}) {
   const log = o.log || (() => {});
@@ -812,6 +852,7 @@ export function repairSkin(s, poses, o = {}) {
     const a = anatomy(s, o);
     log(`  anatomía: ${a.changed} vértices, radio del brazo ${JSON.stringify(a.armRadius)}`);
   }
+  if (o.back) log(`  espalda: ${stripBack(s)} vértices devueltos a la columna`);
   if (o.stiffen !== false) log(`  piezas rígidas: ${stiffenLoose(s)}`);
   const legs = o.legCuts !== false && !o.skirt;
   log(`  cortes: ${JSON.stringify(cutWebs(s, { legs, ...o.cuts }))}, trozos devueltos: ${reattach(s)}`);

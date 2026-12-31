@@ -67,3 +67,15 @@ export function loadAvatars({ weapons = true } = {}) {
   })();
   return _ready;
 }
+
+/**
+ * Carga además un cuerpo que loadAvatars no trae (los zombis de ZOMBIE_BODY_VARIANTS). Sin esto su avatar sale con el
+ * soldado base y nadie avisa. Después de loadAvatars.
+ * @param {string} id de characterModels.js
+ */
+export async function ensureBody(id) {
+  if (!_ready) throw new Error('ensureBody: primero loadAvatars');
+  await _ready;
+  const { ensureSoldierCharacter } = await import('../../client/js/player/soldierAvatar.js');
+  await ensureSoldierCharacter(id);
+}

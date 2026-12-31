@@ -1492,3 +1492,69 @@ fn si_todas_las_personas_abandonan_la_partida_termina() {
     pedir(&mut s, "player_forfeit", "p2", json!({}));
     assert_ne!(s.fase, Fase::Jugando);
 }
+
+#[test]
+fn las_bestias_nacen_a_su_talla_con_su_vida_y_no_pierden_extremidades() {
+    let mut s = p1_sola("pueblo_atomico");
+    // El cuerpo se sortea entre `CHARACTERS`: salen zombis hasta tener una bestia y uno corriente (los demás se retiran
+    // para no llenar el cupo)
+    let (mut bestia, mut corriente) = (None, None);
+    for _ in 0..300 {
+        let z = zombi_nuevo(&mut s);
+        let personaje = s.jugadores[&z].personaje;
+        let es_bestia = cfg::BEASTS.iter().any(|b| b.0 == personaje);
+        let guardado = match (es_bestia, &bestia, &corriente) {
+            (true, None, _) => bestia.insert(z.clone()),
+            (false, _, None) => corriente.insert(z.clone()),
+            _ => {
+                s.jugadores[&z].vivo = false;
+                continue;
+            }
+        };
+        assert_eq!(guardado, &z);
+        if bestia.is_some() && corriente.is_some() {
+            break;
+        }
+    }
+    let (bestia, corriente) = (
+        bestia.expect("salió una bestia"),
+        corriente.expect("salió uno corriente"),
+    );
+    let ajustes = cfg::BEASTS
+        .iter()
+        .find(|b| b.0 == s.jugadores[&bestia].personaje)
+        .expect("está en la tabla");
+    let zombi = |s: &Sala, id: &str| s.jugadores[id].zombi.as_deref().expect("es zombi").talla();
+    assert_eq!(
+        zombi(&s, &bestia),
+        ajustes.1,
+        "recibe los tiros a la escala de su cuerpo"
+    );
+    assert_eq!(zombi(&s, &corriente), 1.0);
+    assert_eq!(
+        s.jugadores[&bestia].hp,
+        js::round(vida_de_la_ronda(1.0) * ajustes.3)
+    );
+    assert_eq!(s.jugadores[&corriente].hp, vida_de_la_ronda(1.0));
+    // Un golpe en la pierna que a un zombi corriente se la quitaría: la bestia no tiene huesos del soldado que encoger
+    let i = lugar(&s, &bestia);
+    s.jugadores[i].cuerpo.yaw = 0.0;
+    let c = &s.jugadores[i].cuerpo;
+    let d = Dano {
+        zona: Some(Zona::Pierna),
+        punto: Some(Punto {
+            x: c.x + 0.2,
+            y: c.y + 0.5,
+            z: c.z,
+        }),
+        ..Dano::de("pistol")
+    };
+    let umbral = f64::max(
+        cfg::LIMBS_MIN_DAMAGE,
+        s.jugadores[i].hp_max * cfg::LIMBS_HP_FRACTION,
+    );
+    golpe(&mut s, &bestia, "p1", umbral + 10.0, d);
+    assert!(s.jugadores[i].vivo);
+    assert_eq!(perdidas_de(&s, &bestia), 0);
+    assert!(avisos(&mut s, "zombie_limb").is_empty());
+}

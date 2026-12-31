@@ -8,7 +8,7 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { ZOMBIE_CONFIG, ZOMBIE_LAYOUTS, ZOMBIE_WALL, ZOMBIE_PERKS, ZOMBIE_POWERUPS, ZOMBIE_BOSSES, ZOMBIE_BOSS_SUFFIX } from '../../shared/zombieMode.js';
+import { ZOMBIE_CONFIG, ZOMBIE_LAYOUTS, ZOMBIE_WALL, ZOMBIE_PERKS, ZOMBIE_POWERUPS, ZOMBIE_BOSSES, ZOMBIE_BOSS_SUFFIX, ZOMBIE_BEASTS } from '../../shared/zombieMode.js';
 
 const DESTINO = fileURLToPath(new URL('../../rust/cocora-rules/src/zombis_datos.rs', import.meta.url));
 
@@ -74,6 +74,8 @@ function generar() {
     ...constantes(c),
     textos('CHARACTERS', c.characters),
     textos('BOX_WEAPONS', c.boxWeapons),
+    '/// `ZOMBIE_BEASTS`: cuerpos de cuatro patas: id, escala del cuerpo que recibe los tiros, y por cuánto van su rapidez, vida y golpe',
+    `pub const BEASTS: [(&str, f64, f64, f64, f64); ${Object.keys(ZOMBIE_BEASTS).length}] = [${Object.entries(ZOMBIE_BEASTS).map(([id, b]) => `(${t(id)}, ${f(b.hitScale, 'hitScale')}, ${f(b.speed, 'speed')}, ${f(b.hp, 'hp')}, ${f(b.hit, 'hit')})`).join(', ')}];`,
     '',
     '/// `points`',
     ...constantes(c.points, 'POINTS_'),

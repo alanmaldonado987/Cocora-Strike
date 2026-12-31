@@ -10,6 +10,18 @@
     ]
   },
   {
+    "id": 26,
+    "fecha": "2026-12-30",
+    "titulo": "Dieciséis zombis nuevos, tres de cuatro patas",
+    "cambios": [
+      "La horda ya no son los siete zombis de siempre: se suman dieciséis cuerpos nuevos (el ejecutivo, la enfermera, el doctor, el policía, la novia, el segador, el espectro y más) repartidos al azar en cada manada.",
+      "Tres son bestias de cuatro patas: un perro, un acechador y una criatura encorvada. Corren más que los demás, son más bajas (apunta abajo) y aguantan menos.",
+      "Las bestias se mueven con sus propias animaciones: trotan, se lanzan a morder a cuatro patas y caen al suelo al morir.",
+      "A los zombis nuevos ya no les flotan trozos de sangre, cadenas o jirones alrededor de la cadera.",
+      "Las bestias muerden hacia adelante, a la altura de la presa, en vez de picotear el suelo."
+    ]
+  },
+  {
     "id": 25,
     "fecha": "2026-12-30",
     "titulo": "Zombis que trepan casas y tumban puertas",

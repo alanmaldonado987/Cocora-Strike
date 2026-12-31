@@ -1,0 +1,326 @@
+<!doctype html>
+<!-- client/visor/zombis.html
+     Visor de los zombis del Modo Zombie con las animaciones del juego. Lo sirve el servidor como cualquier archivo de
+     client/: http://localhost:3000/visor/zombis.html (con ?todos, también los siete zombis de antes).
+     Los de dos piernas son el avatar del soldado con los clips del jugador y la postura de zombi encima (zombiePose.js);
+     las bestias de cuatro patas, su propio modelo y sus clips (zombieBeast.js). Es la misma cadena que corre
+     updateZombieAvatars (main.js), bajo luz neutra: sirve para juzgar cada animación, no la luz ni el contorno del juego. -->
+<html lang="es"><head><meta charset="utf-8"><title>Zombis · animaciones</title>
+<script type="importmap">
+{"imports":{"three":"/vendor/three/three.module.js","three/webgpu":"/vendor/three/three.webgpu.js","three/tsl":"/vendor/three/three.tsl.js","three-mesh-bvh":"/vendor/three-mesh-bvh/index.module.js","three.quarks":"/vendor/three.quarks/three.quarks.esm.js","quarks.core":"/vendor/quarks.core/quarks.core.esm.js","postprocessing":"/vendor/postprocessing/index.js","animouse":"/vendor/animouse/index.js","ferrsign":"/vendor/ferrsign/index.js","delaunator":"/vendor/delaunator/index.js","robust-predicates":"/vendor/robust-predicates/index.js","three/addons/":"/vendor/three-addons/","@dimforge/rapier3d-deterministic-compat":"/vendor/rapier/rapier.mjs"}}
+</script>
+<style>
+html,body{margin:0;background:#202833;overflow:hidden;font:14px system-ui,sans-serif;color:#eee}
+canvas{display:block}
+#ui{position:fixed;left:0;right:0;top:0;padding:8px 10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:rgba(10,14,20,.78);backdrop-filter:blur(4px)}
+#ui button,#ui select{font:600 13px system-ui,sans-serif;padding:5px 10px;border-radius:6px;border:1px solid #4a5563;background:#2b3542;color:#eee;cursor:pointer}
+#ui button.on{background:#ffd24a;color:#201a08;border-color:#ffd24a}
+#ui button:hover{filter:brightness(1.15)}
+#ui .sep{width:1px;height:22px;background:#4a5563;margin:0 4px}
+#ui label{display:flex;gap:4px;align-items:center;cursor:pointer}
+#ui .titulo{font-weight:800;color:#ffd24a;margin-right:6px}
+.l{position:fixed;transform:translate(-50%,0);color:#fff;font:600 13px system-ui,sans-serif;text-shadow:0 1px 3px #000,0 0 6px #000;white-space:nowrap;pointer-events:none}
+.l small{display:block;font-weight:400;color:#cfd8e3}
+#ayuda{position:fixed;left:10px;bottom:8px;color:#b8c2cf;text-shadow:0 1px 3px #000}
+#cargando{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#202833;font-size:20px;color:#ffd24a;z-index:5}
+</style></head>
+<body>
+<div id="ui">
+  <span class="titulo">Zombis</span>
+  <select id="quien" title="Cuál ver"></select>
+  <span class="sep"></span>
+  <span id="anims"></span>
+  <span class="sep"></span>
+  <button id="todas" title="Pasa por todas las animaciones, unos segundos cada una">▶ Todas seguidas</button>
+  <label><input type="checkbox" id="girar"> Girar</label>
+</div>
+<div id="ayuda">Arrastra para orbitar · rueda para acercar · clic derecho para desplazar</div>
+<div id="cargando">Cargando los zombis…</div>
+<script>
+// Abierta desde el disco (file://) no carga: los módulos del juego vienen del servidor
+if (location.protocol === 'file:') {
+  document.getElementById('cargando').innerHTML = 'Esta página hay que abrirla desde el servidor del juego, no desde el disco.<br><br>Arranca el servidor (<code>npm start</code>) y entra a<br><b>http://localhost:3000/visor/zombis.html</b>';
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { preloadSoldierModel, ensureSoldierCharacter } from '/js/player/soldierAvatar.js';
+import { preloadCocoraModels } from '/js/world/cocoraAssets.js';
+import { createVoxelAvatar } from '/js/player/avatar.js';
+import { ZOMBIE_BODY_VARIANTS } from '/js/player/characterModels.js';
+import { applyZombiePose, ZOMBIE_SWIPE_MS } from '/js/player/zombiePose.js';
+import { updateZombieBeast } from '/js/player/zombieBeast.js';
+import { ZOMBIE_BEASTS, ZOMBIE_LIMBS } from '/shared/zombieMode.js';
+import { MOVE_MODE, PLAYER_STATE } from '/shared/config.js';
+
+/** Huesos que se encogen al perder una extremidad: los mismos de updateZombieAvatars (main.js). */
+const LIMB_BONES = Object.freeze({ armL: 'LeftForeArm', armR: 'RightForeArm', legL: 'LeftLeg', legR: 'RightLeg' });
+const ARMS = ZOMBIE_LIMBS.armL | ZOMBIE_LIMBS.armR;
+const LEGS = ZOMBIE_LIMBS.legL | ZOMBIE_LIMBS.legR;
+
+/**
+ * Lo que hace un zombi en el juego y cómo se pide al avatar. `mode` y `speed` van a animate() (y a la bestia, que elige
+ * su clip por el modo); `attackEveryMs` dispara el zarpazo o la mordida; `throwMs` el lanzamiento del jefe (que las
+ * bestias no hacen); `limbs` la máscara de extremidades perdidas (solo los de dos piernas); `death` el ciclo de morir.
+ */
+const ANIMS = {
+  quieto: { label: 'Quieto', mode: MOVE_MODE.IDLE },
+  caminar: { label: 'Caminar', mode: MOVE_MODE.WALK, speed: 2.2 },
+  correr: { label: 'Correr', mode: MOVE_MODE.SPRINT, speed: 6 },
+  golpe: { label: 'Golpe / mordida', mode: MOVE_MODE.IDLE, attackEveryMs: 1400 },
+  golpe_corriendo: { label: 'Golpe corriendo', mode: MOVE_MODE.SPRINT, speed: 6, attackEveryMs: 1400 },
+  trepar: { label: 'Trepar', mode: MOVE_MODE.VAULT_CLIMB, speed: 2, climb: true },
+  saltar: { label: 'Saltar obstáculo', mode: MOVE_MODE.VAULT, speed: 3 },
+  caer: { label: 'Caer', mode: MOVE_MODE.FALL },
+  lanzar: { label: 'Lanzar (jefe)', mode: MOVE_MODE.IDLE, throwMs: 700, throwEveryMs: 2400 },
+  sin_brazo: { label: 'Sin un brazo', mode: MOVE_MODE.WALK, speed: 2.2, limbs: ZOMBIE_LIMBS.armR, attackEveryMs: 1400 },
+  sin_brazos: { label: 'Sin brazos', mode: MOVE_MODE.SPRINT, speed: 6, limbs: ARMS },
+  sin_pierna: { label: 'Sin una pierna', mode: MOVE_MODE.WALK, speed: 1.6, limbs: ZOMBIE_LIMBS.legL },
+  arrastrarse: { label: 'Sin piernas', mode: MOVE_MODE.PRONE_CRAWL, speed: 1.1, limbs: LEGS },
+  morir: { label: 'Morir', mode: MOVE_MODE.IDLE, death: true }
+};
+/** Lo que dura cada una en «Todas seguidas» (ms). */
+const TURN_MS = 4200;
+/** Ciclo de la muerte: de pie un momento y luego la caída (3,4 s), que se queda en el suelo hasta volver a empezar. */
+const DEATH_CYCLE_MS = 6000;
+const DEATH_STAND_MS = 700;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#5d7a99');
+scene.add(new THREE.HemisphereLight('#e8f2ff', '#6a5a46', 1.7));
+const sun = new THREE.DirectionalLight('#fff1da', 2.2);
+sun.position.set(6, 12, 9);
+scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshLambertMaterial({ color: '#6f7d4c' }));
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+scene.add(new THREE.GridHelper(80, 40, 0x53603a, 0x53603a));
+const camera = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 0.1, 200);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.49;
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  layout();
+});
+
+const todos = new URLSearchParams(location.search).has('todos');
+const bipedIds = ZOMBIE_BODY_VARIANTS.map((v) => v.id).filter((id) => todos || id.startsWith('zombi_'));
+const beastIds = Object.keys(ZOMBIE_BEASTS);
+
+await preloadCocoraModels();
+await preloadCocoraModels(beastIds); // las bestias van con lazy: no se cargan al arrancar el juego
+if (!(await preloadSoldierModel(bipedIds))) throw new Error('no cargó el soldado');
+for (const id of bipedIds) await ensureSoldierCharacter(id);
+
+/** @type {Array<{id:string, beast:boolean, avatar:any, root:THREE.Object3D, entry:any, phase:number, seed:number, label:HTMLElement, bones:Record<string,THREE.Bone>|null}>} */
+const zombies = [];
+for (const id of [...bipedIds, ...beastIds]) {
+  const beast = beastIds.includes(id);
+  const avatar = createVoxelAvatar(id, 0, false, null, id);
+  avatar.setWeapon?.('fists');
+  scene.add(avatar.root);
+  const label = document.createElement('div');
+  label.className = 'l';
+  label.innerHTML = `${id.replace(/^zombi_/, '')}${beast ? '<small>bestia</small>' : ''}`;
+  document.body.appendChild(label);
+  // La entrada falsa que updateZombieBeast lee como si viniera de la red
+  const entry = { avatar, avatarInfo: { character: id }, alive: true, hp: 100, moveMode: MOVE_MODE.IDLE, zombieAttackAt: 0 };
+  zombies.push({ id, beast, avatar, root: avatar.root, entry, phase: 0, seed: Math.random() * 100, label, bones: null });
+}
+
+// ---- interfaz ----
+const quien = document.getElementById('quien');
+quien.innerHTML = `<option value="">Todos (${zombies.length})</option>` + zombies.map((z) => `<option value="${z.id}">${z.id}${z.beast ? ' (bestia)' : ''}</option>`).join('');
+const animsBox = document.getElementById('anims');
+for (const [key, a] of Object.entries(ANIMS)) {
+  const b = document.createElement('button');
+  b.textContent = a.label;
+  b.dataset.anim = key;
+  b.onclick = () => { stopTour(); setAnim(key); };
+  animsBox.appendChild(b);
+}
+const todasBtn = document.getElementById('todas');
+const girar = document.getElementById('girar');
+
+let current = 'quieto';
+let animStart = performance.now();
+let attackAt = 0, nextAttack = 0, throwAt = 0, nextThrow = 0;
+let wasDead = false;
+let tour = 0;
+
+function setAnim(key) {
+  current = key;
+  animStart = clock();
+  nextAttack = animStart + 600;
+  nextThrow = animStart + 600;
+  attackAt = throwAt = 0;
+  wasDead = false;
+  for (const b of animsBox.children) b.classList.toggle('on', b.dataset.anim === key);
+  const limbs = ANIMS[key].limbs || 0;
+  for (const z of zombies) if (!z.beast) setLimbs(z, limbs);
+}
+function stopTour() {
+  clearTimeout(tour);
+  tour = 0;
+  todasBtn.classList.remove('on');
+}
+todasBtn.onclick = () => {
+  if (tour) return stopTour();
+  const keys = Object.keys(ANIMS);
+  let i = keys.indexOf(current);
+  // Cada una su rato; la muerte, el ciclo completo
+  const next = () => {
+    setAnim(keys[(i = (i + 1) % keys.length)]);
+    tour = setTimeout(next, ANIMS[current].death ? DEATH_CYCLE_MS : TURN_MS);
+  };
+  next();
+  todasBtn.classList.add('on');
+};
+quien.onchange = () => layout();
+
+/** Encoge los huesos de las extremidades perdidas (como updateZombieAvatars) y devuelve los demás a su tamaño. */
+function setLimbs(z, mask) {
+  if (!z.bones) {
+    z.bones = {};
+    z.root.traverse((o) => {
+      if (!o.isBone) return;
+      for (const key of Object.keys(LIMB_BONES)) if (o.name === LIMB_BONES[key]) z.bones[key] = o;
+    });
+  }
+  for (const key of Object.keys(z.bones)) z.bones[key].scale.setScalar(mask & ZOMBIE_LIMBS[key] ? 0.001 : 1);
+}
+
+/** Coloca los visibles en una rejilla de frente a la cámara y encuadra. */
+function layout() {
+  const shown = zombies.filter((z) => !quien.value || z.id === quien.value);
+  for (const z of zombies) {
+    const on = shown.includes(z);
+    z.root.visible = on;
+    z.label.style.display = on ? '' : 'none';
+  }
+  const n = shown.length;
+  // Columnas según lo ancha que sea la ventana (en una angosta, más filas); las filas van alternadas para que los de
+  // atrás asomen entre los de delante
+  const cols = n === 1 ? 1 : Math.min(6, Math.max(3, Math.round(Math.sqrt(n * camera.aspect * 1.6))));
+  const rows = Math.ceil(n / cols);
+  const dx = 2.3, dz = 2.6;
+  shown.forEach((z, i) => {
+    const c = i % cols, r = Math.floor(i / cols);
+    z.root.position.set((c - (cols - 1) / 2) * dx + (r % 2) * dx * 0.5, 0, -r * dz);
+    z.root.rotation.y = 0;
+  });
+  const midZ = -((rows - 1) * dz) / 2;
+  controls.target.set(0, n === 1 ? 0.9 : 0.6, midZ);
+  // A la distancia a la que la fila entera cabe a lo ancho, más lo que ocupan las filas de atrás, mirando algo picado
+  const halfW = (cols * dx) / 2 + 0.9;
+  const hfov = Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect);
+  const dist = n === 1 ? 5.2 : halfW / Math.tan(hfov) + ((rows - 1) * dz) / 2;
+  const pitch = n === 1 ? 0.22 : 0.42;
+  camera.position.set(0, controls.target.y + dist * Math.sin(pitch), midZ + dist * Math.cos(pitch));
+  controls.update();
+}
+
+const _p = new THREE.Vector3();
+function placeLabels() {
+  for (const z of zombies) {
+    if (!z.root.visible) continue;
+    _p.set(z.root.position.x, -0.05, z.root.position.z).project(camera);
+    z.label.style.left = `${(_p.x * 0.5 + 0.5) * innerWidth}px`;
+    z.label.style.top = `${(-_p.y * 0.5 + 0.5) * innerHeight + 2}px`;
+  }
+}
+
+// ---- cada fotograma: la misma cadena que el juego ----
+// En modo manual (tools/capture_zombis.mjs) el reloj lo lleva advance(): los mismos pasos con cualquier velocidad de cuadro
+let manual = false;
+let vnow = performance.now();
+const clock = () => (manual ? vnow : performance.now());
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (manual) return;
+  tick(now, Math.min(0.05, (now - last) / 1000));
+  last = now;
+}
+function tick(now, dt) {
+  const a = ANIMS[current];
+  if (a.attackEveryMs && now >= nextAttack) { attackAt = now; nextAttack = now + a.attackEveryMs; }
+  if (a.throwEveryMs && now >= nextThrow) { throwAt = now; nextThrow = now + a.throwEveryMs; }
+  const dead = Boolean(a.death) && (now - animStart) % DEATH_CYCLE_MS > DEATH_STAND_MS;
+  const justDied = dead && !wasDead;
+  wasDead = dead;
+  const swipe = a.attackEveryMs && attackAt ? (now - attackAt) / ZOMBIE_SWIPE_MS : -1;
+  const throwT = a.throwMs && throwAt ? (now - throwAt) / a.throwMs : -1;
+  const legless = (a.limbs & LEGS) === LEGS;
+  for (const z of zombies) {
+    if (!z.root.visible) continue;
+    if (girar.checked) z.root.rotation.y += dt * 0.5;
+    if (z.beast) {
+      z.entry.moveMode = a.mode;
+      z.entry.alive = !dead;
+      z.entry.hp = dead ? 0 : 100;
+      z.entry.zombieAttackAt = a.attackEveryMs ? attackAt : 0;
+      updateZombieBeast(z.entry, now, 0);
+      continue;
+    }
+    const yaw = z.root.rotation.y;
+    // El golpe mortal viene de frente: la caída hacia atrás
+    if (justDied) z.avatar.setDeathHit?.(z.root.position.x + Math.sin(yaw) * 10, z.root.position.z + Math.cos(yaw) * 10, false);
+    z.phase += dt * 6;
+    z.avatar.animate(z.phase, dead ? PLAYER_STATE.DEAD : PLAYER_STATE.GROUND, 'fists', -0.05, a.mode, dt, false, false, false, a.speed || 0, -1, null);
+    if (!dead && !legless) applyZombiePose(z.root, { time: now / 1000, seed: z.seed, swipe, throwT, climb: Boolean(a.climb) });
+    if (a.limbs) setLimbs(z, a.limbs); // los clips devuelven la escala a los huesos: se encogen después de animar
+    const fists = z.avatar.weapons?.fists;
+    if (fists) fists.visible = false;
+  }
+  controls.update();
+  renderer.render(scene, camera);
+  placeLabels();
+}
+
+// Regla de 1,744 m (la altura hasta head_end de los 20 personajes) con marcas cada 50 cm, para juzgar la escala
+const ruler = new THREE.Group();
+{
+  const mat = new THREE.LineBasicMaterial({ color: 0xffd24a });
+  const pts = [new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1.744, 0)];
+  for (let y = 0; y <= 1.744; y += 0.5) pts.push(new THREE.Vector3(-0.12, y, 0), new THREE.Vector3(0.12, y, 0));
+  pts.push(new THREE.Vector3(-0.2, 1.744, 0), new THREE.Vector3(0.2, 1.744, 0));
+  ruler.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), mat));
+  ruler.visible = false;
+  scene.add(ruler);
+}
+
+layout();
+setAnim('quieto');
+document.getElementById('cargando').remove();
+requestAnimationFrame(frame);
+window.__visor = {
+  zombies,
+  setAnim,
+  ANIMS,
+  /** Muestra a uno solo (o a todos con ''). */
+  show(id) { quien.value = id; layout(); },
+  /** Modo manual: el reloj deja de correr solo y lo mueve advance(). */
+  setManual(on) { manual = on; if (on) { vnow = performance.now(); animStart = vnow; } },
+  /** Avanza `seconds` a pasos de 1/30 s y dibuja. */
+  advance(seconds) {
+    const dt = 1 / 30;
+    for (let t = 0; t < seconds - 1e-9; t += dt) { vnow += dt * 1000; tick(vnow, dt); }
+    if (seconds <= 0) tick(vnow, 0);
+  },
+  /** La regla de 1,744 m junto al zombi que se muestra solo. */
+  ruler(on) {
+    ruler.visible = on;
+    const z = zombies.find((z) => z.root.visible);
+    if (z) ruler.position.set(z.root.position.x + 0.95, 0, z.root.position.z);
+  }
+};
+</script></body></html>

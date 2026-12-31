@@ -112,6 +112,11 @@ export const COCORA_MODELS = Object.freeze({
   fauna_condor: { url: 'wildlife/condor.glb', size: 2.6 },
   fauna_jaguar: { url: 'wildlife/jaguar_rig.glb', size: 2.1 },
   fauna_tapir: { url: 'wildlife/tapir_rig.glb', size: 1.9 },
+  // Zombis de cuatro patas (ZOMBIE_BEASTS de shared/zombieMode.js; tools/build_zombie_beasts.mjs): esqueleto de
+  // cuadrúpedo de Meshy y sus clips, frente a +Z. Con `lazy` no se cargan al arrancar: main.js los pide al empezar el Modo Zombie
+  zombi_grimfang: { url: 'zombies/grimfang_rig.glb', size: 1.7, lazy: true }, // un perro grande: 1,3 m a la cabeza
+  zombi_acechador: { url: 'zombies/acechador_rig.glb', size: 1.9, lazy: true },
+  zombi_criatura: { url: 'zombies/criatura_rig.glb', size: 1.9, lazy: true },
   // Edificaciones de época: mismo lado mayor (size) que usa shared/map/eraStructures.js para su colisión
   ...Object.fromEntries(
     Object.entries(ERA_STRUCTURE_MODELS).map(([key, m]) => [`era_${key}`, { url: `structures/${key}.glb`, size: m.size }])
@@ -481,7 +486,7 @@ export function releaseCocoraScene(scene) {
 }
 
 /** Precarga los modelos estáticos del catálogo (en paralelo). Los que fallen se registran y se omiten. */
-export async function preloadCocoraModels(keys = Object.keys(COCORA_MODELS)) {
+export async function preloadCocoraModels(keys = Object.keys(COCORA_MODELS).filter((k) => !COCORA_MODELS[k].lazy)) {
   await Promise.all(
     keys.map(async (key) => {
       if (_templates.has(key)) return;

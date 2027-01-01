@@ -564,7 +564,9 @@ export class VoxelWorld {
       }
     }
 
-    if (planeState && planeState.active) {
+    if (this.aircraftExternalControl) {
+      // Cinemática de extracción: controla posición, visibilidad y rig del CH-47F directamente
+    } else if (planeState && planeState.active) {
       this.planeMesh.visible = true;
       if (planeState.aircraftType && planeState.aircraftType !== this.activeAircraftId) {
         this.setActiveAircraft(planeState.aircraftType);

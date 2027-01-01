@@ -6,19 +6,20 @@
 use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, Request, State};
 use axum::http::header::{
-    HeaderName, ACCEPT_RANGES, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, ETAG,
-    IF_NONE_MATCH, VARY,
+    HeaderName, ACCEPT_RANGES, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_RANGE,
+    CONTENT_TYPE, ETAG, IF_NONE_MATCH, RANGE, VARY,
 };
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use percent_encoding::percent_decode_str;
 use sha2::{Digest, Sha256};
 use std::fs::{self, Metadata};
-use std::io;
+use std::io::{self, SeekFrom};
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio_util::io::ReaderStream;
 
 use crate::comprimidos::{forma_para, se_comprime, Comprimidos, Forma};
@@ -108,6 +109,8 @@ fn tipo(extension: &str) -> &'static str {
         "mp3" => "audio/mpeg",
         "ogg" => "audio/ogg",
         "flac" => "audio/flac",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
         "gz" => "application/gzip",
         "wasm" => "application/wasm",
         _ => "application/octet-stream",
@@ -237,11 +240,12 @@ async fn mandar_archivo(
     // Cambió después de calcular la versión (alguien edita con el servidor abierto): que no se quede guardado un año
     let ultima = archivos.paginas.ultima();
     let vale = version == Some(&ultima.version) && datos.modified()? < ultima.mirada;
+    let es_vid = es_video(&extension);
     let comunes = [
         (ETAG, etiqueta.as_str()),
         (CACHE_CONTROL, if vale { UN_ANO } else { SIN_GUARDAR }),
         (CONTENT_TYPE, tipo(&extension)),
-        (ACCEPT_RANGES, "none"), // a una petición de un trozo (Range) se responde con el archivo entero
+        (ACCEPT_RANGES, if es_vid { "bytes" } else { "none" }),
     ];
     if ya_lo_tiene(cabeceras, &etiqueta) {
         return Ok((StatusCode::NOT_MODIFIED, comunes).into_response());
@@ -250,6 +254,37 @@ async fn mandar_archivo(
         Some((_, ruta, bytes)) => (ruta.as_path(), *bytes),
         None => (archivo, datos.len()),
     };
+    if es_vid && forma.is_none() {
+        if let Some(cab) = cabeceras.get(RANGE).and_then(|v| v.to_str().ok()) {
+            match parsear_rango(cab, bytes) {
+                Rango::Parcial(inicio, fin) => {
+                    let largo = fin - inicio + 1;
+                    let mut leido = tokio::fs::File::open(ruta).await?;
+                    leido.seek(SeekFrom::Start(inicio)).await?;
+                    let cuerpo =
+                        Body::from_stream(ReaderStream::with_capacity(leido.take(largo), TROZO));
+                    let mut respuesta =
+                        (StatusCode::PARTIAL_CONTENT, comunes, cuerpo).into_response();
+                    let puestas = respuesta.headers_mut();
+                    puestas.insert(CONTENT_LENGTH, largo.into());
+                    if let Ok(val) = HeaderValue::from_str(&format!("bytes {inicio}-{fin}/{bytes}"))
+                    {
+                        puestas.insert(CONTENT_RANGE, val);
+                    }
+                    return Ok(respuesta);
+                }
+                Rango::FueraDeLimites => {
+                    let mut respuesta =
+                        (StatusCode::RANGE_NOT_SATISFIABLE, comunes).into_response();
+                    if let Ok(val) = HeaderValue::from_str(&format!("bytes */{bytes}")) {
+                        respuesta.headers_mut().insert(CONTENT_RANGE, val);
+                    }
+                    return Ok(respuesta);
+                }
+                Rango::Ignorar => {}
+            }
+        }
+    }
     let leido = tokio::fs::File::open(ruta).await?;
     let cuerpo = Body::from_stream(ReaderStream::with_capacity(leido, TROZO));
     let mut respuesta = (comunes, cuerpo).into_response();
@@ -262,6 +297,64 @@ async fn mandar_archivo(
         puestas.insert(CONTENT_ENCODING, HeaderValue::from_static(forma));
     }
     Ok(respuesta)
+}
+
+/// Video servido en streaming parcial (`206 Partial Content`): necesario para `<video>` sin descargar el archivo entero
+/// antes de empezar (y obligatorio en Safari/iOS).
+fn es_video(extension: &str) -> bool {
+    matches!(extension, "mp4" | "webm")
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Rango {
+    Parcial(u64, u64),
+    FueraDeLimites,
+    Ignorar,
+}
+
+/// Parsea una cabecera HTTP `Range` de un solo tramo (`bytes=A-B`, `bytes=A-`, `bytes=-N`).
+fn parsear_rango(cabecera: &str, total: u64) -> Rango {
+    let Some(resto) = cabecera.trim().strip_prefix("bytes=") else {
+        return Rango::Ignorar;
+    };
+    if resto.contains(',') {
+        return Rango::Ignorar;
+    }
+    let Some((a, b)) = resto.trim().split_once('-') else {
+        return Rango::Ignorar;
+    };
+    let (a, b) = (a.trim(), b.trim());
+    if total == 0 {
+        return Rango::FueraDeLimites;
+    }
+    if a.is_empty() {
+        let Ok(sufijo) = b.parse::<u64>() else {
+            return Rango::Ignorar;
+        };
+        if sufijo == 0 {
+            return Rango::FueraDeLimites;
+        }
+        let inicio = total.saturating_sub(sufijo);
+        return Rango::Parcial(inicio, total - 1);
+    }
+    let Ok(inicio) = a.parse::<u64>() else {
+        return Rango::Ignorar;
+    };
+    if inicio >= total {
+        return Rango::FueraDeLimites;
+    }
+    let fin = if b.is_empty() {
+        total - 1
+    } else {
+        let Ok(f) = b.parse::<u64>() else {
+            return Rango::Ignorar;
+        };
+        if f < inicio {
+            return Rango::FueraDeLimites;
+        }
+        f.min(total - 1)
+    };
+    Rango::Parcial(inicio, fin)
 }
 
 /// La etiqueta de lo que se manda: cada forma de comprimirlo tiene la suya.
@@ -364,5 +457,22 @@ mod tests {
         ] {
             assert_eq!(sin_version(sin), (None, sin));
         }
+    }
+
+    #[test]
+    fn rangos_http_para_video() {
+        assert_eq!(parsear_rango("bytes=0-9", 100), Rango::Parcial(0, 9));
+        assert_eq!(parsear_rango("bytes=50-", 100), Rango::Parcial(50, 99));
+        assert_eq!(parsear_rango("bytes=50-999", 100), Rango::Parcial(50, 99));
+        assert_eq!(parsear_rango("bytes=-10", 100), Rango::Parcial(90, 99));
+        assert_eq!(parsear_rango("bytes=-500", 100), Rango::Parcial(0, 99));
+        assert_eq!(parsear_rango("bytes=100-110", 100), Rango::FueraDeLimites);
+        assert_eq!(parsear_rango("bytes=20-10", 100), Rango::FueraDeLimites);
+        assert_eq!(parsear_rango("bytes=-0", 100), Rango::FueraDeLimites);
+        assert_eq!(parsear_rango("bytes=0-1", 0), Rango::FueraDeLimites);
+        assert_eq!(parsear_rango("items=0-5", 100), Rango::Ignorar);
+        assert_eq!(parsear_rango("bytes=0-1, 2-3", 100), Rango::Ignorar);
+        assert_eq!(tipo("mp4"), "video/mp4");
+        assert_eq!(tipo("webm"), "video/webm");
     }
 }

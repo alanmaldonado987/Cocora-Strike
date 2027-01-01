@@ -295,4 +295,34 @@ describe('HTTP del servidor de Rust', { skip: serverBinary() ? false : 'falta co
       assert.equal(await send('{'), 429);
     });
   });
+
+  test('video mp4 y webm se sirven con su MIME y soporte HTTP Range (206 y 416)', async () => {
+    await withSite(async ({ get, put }) => {
+      const payload = Buffer.from('0123456789abcdefghijklmnopqrstuvwxyz');
+      await put('client/assets/video/demo.mp4', payload);
+      await put('client/assets/video/demo.webm', payload);
+
+      const full = await get('/assets/video/demo.mp4');
+      assert.equal(full.status, 200);
+      assert.equal(full.h['content-type'], 'video/mp4');
+      assert.equal(full.h['accept-ranges'], 'bytes');
+      assert.ok(full.body.equals(payload));
+
+      const webm = await get('/assets/video/demo.webm', { range: 'bytes=10-15' });
+      assert.equal(webm.status, 206);
+      assert.equal(webm.h['content-type'], 'video/webm');
+      assert.equal(webm.h['content-range'], `bytes 10-15/${payload.length}`);
+      assert.equal(webm.h['content-length'], '6');
+      assert.equal(String(webm.body), 'abcdef');
+
+      const suffix = await get('/assets/video/demo.mp4', { range: 'bytes=-4' });
+      assert.equal(suffix.status, 206);
+      assert.equal(suffix.h['content-range'], `bytes ${payload.length - 4}-${payload.length - 1}/${payload.length}`);
+      assert.equal(String(suffix.body), 'wxyz');
+
+      const oob = await get('/assets/video/demo.mp4', { range: 'bytes=999-1000' });
+      assert.equal(oob.status, 416);
+      assert.equal(oob.h['content-range'], `bytes */${payload.length}`);
+    });
+  });
 });

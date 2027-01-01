@@ -57,11 +57,30 @@ export function loadingPhotos(mapId, random = Math.random, theme = null) {
   return list;
 }
 
+/** Clips opcionales de carga (<video> decodificado fuera del hilo JS; si no existen, quedan las fotos). */
+export const LOADING_VIDEOS = Object.freeze({
+  plane: '/assets/video/load_plane.mp4',
+  zombies: '/assets/video/load_zombis.mp4'
+});
+
+/**
+ * Ruta del video opcional para la pantalla de carga, o null si ese mapa/modo usa solo fotos.
+ * @param {string} mapId
+ * @param {string | null} [theme]
+ * @param {boolean} [usesPlane]
+ */
+export function loadingVideoSrc(mapId, theme = null, usesPlane = false) {
+  if (theme && LOADING_VIDEOS[theme]) return LOADING_VIDEOS[theme];
+  if (usesPlane && LOADING_VIDEOS.plane) return LOADING_VIDEOS.plane;
+  return null;
+}
+
 export function createMapLoading() {
   let el = null;
   let fill = null;
   let pct = null;
   let stage = null;
+  let video = null;
   let current = 0;
   let layers = [];
   let layer = 0;
@@ -106,6 +125,30 @@ export function createMapLoading() {
     window.clearTimeout(timer);
   }
 
+  function stopVideo() {
+    if (!video) return;
+    video.classList.remove('show');
+    video.pause();
+    if (video.hasAttribute('src')) {
+      video.removeAttribute('src');
+      video.load();
+    }
+  }
+
+  function startVideo(src, token) {
+    if (!video || !src) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    video.classList.remove('show');
+    video.onplaying = () => {
+      if (token === turn) video.classList.add('show');
+    };
+    video.onerror = () => {
+      if (token === turn) video.classList.remove('show');
+    };
+    video.src = src;
+    video.play()?.catch(() => {});
+  }
+
   function build() {
     el = document.createElement('div');
     el.id = 'map-loading-screen';
@@ -115,6 +158,7 @@ export function createMapLoading() {
     el.setAttribute('aria-valuemax', '100');
     el.innerHTML =
       '<img class="mls-photo" alt=""><img class="mls-photo" alt="">' +
+      '<video class="mls-video" autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video>' +
       '<div class="mls-title"><div class="mls-top">Cargando mapa</div><div class="mls-name"></div></div>' +
       '<div class="mls-bottom"><div class="mls-row"><span class="mls-stage"></span><span class="mls-pct">0%</span></div>' +
       '<div class="mls-track"><div class="mls-fill"></div></div><div class="mls-tip"></div></div>';
@@ -122,6 +166,7 @@ export function createMapLoading() {
     pct = el.querySelector('.mls-pct');
     stage = el.querySelector('.mls-stage');
     layers = [...el.querySelectorAll('.mls-photo')];
+    video = el.querySelector('.mls-video');
     document.body.appendChild(el);
   }
 
@@ -142,11 +187,13 @@ export function createMapLoading() {
      * @param {string} mapName nombre del mapa (MAP_CATALOG)
      * @param {string} mapId de quién son las fotos de fondo
      * @param {string | null} [theme] pantalla propia de un modo (LOADING_THEMES), o la del mapa
+     * @param {{ video?: boolean, usesPlane?: boolean }} [opts] video nunca bloquea la resolución de show()
      * @returns {Promise<void>} cuando la primera foto ya se ve: hasta entonces no hay que ocupar el hilo principal
      */
-    show(mapName, mapId, theme = null) {
+    show(mapName, mapId, theme = null, opts = {}) {
       if (!el) build();
       stopPhotos();
+      stopVideo();
       const own = LOADING_THEMES[theme] || null;
       for (const key of Object.keys(LOADING_THEMES)) el.classList.toggle(`mls-${key}`, key === theme);
       for (const l of layers) l.classList.remove('show', 'now'); // sin la foto del mapa anterior
@@ -158,6 +205,10 @@ export function createMapLoading() {
       layers[0].classList.add('show', 'now'); // sin fundido: tiene que salir en el primer cuadro
       const token = turn;
       timer = window.setTimeout(() => showPhoto(1, token), PHOTO_MS);
+      if (opts.video) {
+        const videoSrc = loadingVideoSrc(mapId, theme, Boolean(opts.usesPlane));
+        if (videoSrc) startVideo(videoSrc, token);
+      }
       el.classList.remove('done');
       const tips = own ? own.tips : TIPS;
       el.querySelector('.mls-top').textContent = own ? `${own.top}${mapName ? ` · ${mapName}` : ''}` : 'Cargando mapa';
@@ -179,6 +230,7 @@ export function createMapLoading() {
     hide() {
       if (!el || el.classList.contains('done')) return;
       stopPhotos();
+      stopVideo();
       this.set(100, '¡Listo!');
       el.classList.add('done');
     }

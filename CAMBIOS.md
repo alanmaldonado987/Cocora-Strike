@@ -13,6 +13,23 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Cinemáticas de carga sin bloqueo, intro del avión y extracción de ganadores (1 de enero de 2027)
+
+Diseño en [docs/superpowers/specs/2027-01-01-cinematicas-design.md](docs/superpowers/specs/2027-01-01-cinematicas-design.md). Implementado en las tres fases sin tocar `shared/` ni `rust/cocora-sala/` (las 85 partidas congeladas siguen intactas).
+
+- **Fase 1 — Infraestructura e intro 3D del avión:**
+  - `client/js/ui/cinematicOverlay.js` (nuevo): barras letterbox, placa táctica, progreso y botón/tecla para saltar (`Espacio`/`Escape` en fase de captura, ocultando el HUD con `body.cinematic-on` sin tocar clases internas).
+  - `client/js/player/planeIntroCinematic.js` (nuevo): secuencia de 4,2 s en el marco del avión (`ac130` o `ch47` con `world.getPlaneSmoothAnchor`): acercamiento exterior → recorrido por la rampa trasera hacia la cabina → empalme cúbico con `cabin_third`. Se dispara en `matchDrawable()` si `elapsed < 2 s` y se corta al instante al pulsar `Espacio`/`Escape` o al salir del avión.
+  - Ajuste `cinematics: true` en `client/js/core/settings.js` y casilla en `client/js/ui/settingsMenu.js`. Flag `?sincinematicas` en URL y comando `cinematica <intro|extraccion|parar>` en `client/js/ui/consoleCommands.js`.
+- **Fase 2 — Extracción 3D de ganadores en CH-47F Chinook:**
+  - `client/js/world/extractionSpots.js` (nuevo, puro): elige el claro despejado más cercano al ganador (en tierra firme, fuera del agua y sin edificios/árboles) en los cinco mapas del catálogo (`cocora`, `malecon_rio`, `pueblo_atomico`, `carguero`, `castillo_san_felipe`).
+  - `client/js/player/victoryCinematic.js` (nuevo): secuencia de 10,5 s al llegar `game_over` (dentro de la ventana de 30 s del servidor). Reutiliza el rig del CH-47F ya precalentado en `world.planeMesh` (`world.aircraftExternalControl = true` en `world.js`) para evitar compilaciones de shaders, crea de 1 a 4 avatares de los ganadores con sus skins y armas reales desde `matchRoster`, baja levantando polvo, abre la rampa para que embarquen y despega mientras entra `gameoverScreen` a los 9,2 s (o al pulsar «Ver resumen»). No corre en empate, derrota en Modo Zombie, Práctica ni si el jugador ya abandonó al lobby.
+- **Fase 3 — Soporte de video sin bloqueo en cargas y servidor HTTP Range:**
+  - `rust/cocora-server/src/archivos.rs`: tipos MIME `video/mp4` y `video/webm`, `Accept-Ranges: bytes` para video y respuestas `206 Partial Content` / `416 Range Not Satisfiable` (`parsear_rango`) manteniendo intacto el comportamiento actual de texto/CSS/GLB.
+  - `client/index.html` y `client/js/ui/mapLoading.js`: `<video>` decodificado por hardware sobre las imágenes actuales (`splash*.jpg` y `.webp`), sin bloquear nunca el arranque ni la resolución de `mapLoading.show()`, respetando `cinematics`, `?sincinematicas` y `prefers-reduced-motion`, y liberando el decodificador al ocultarse.
+  - `tools/capture_cinematics.mjs` (nuevo): graba `client/assets/video/boot.mp4` y `load_plane.mp4` directamente desde el motor con Playwright y `ffmpeg` (`+faststart`).
+- **Pruebas:** nuevas `test/cinematics.test.js` y `test/extractionSpots.test.js` (los cinco mapas), más casos de video/Range en `rust/cocora-server/src/archivos.rs` y `test/rustServidorHttp.test.js`. Novedad agregada en `client/novedades.json` (`id: 31`).
+
 ## Carrera de armas: el arma que llevas y la siguiente (30 de diciembre de 2026)
 
 - **Qué se ve:** arriba al centro, donde los otros modos tienen el marcador, un recuadro con esquinas cortadas y una franja amarilla: la silueta del arma propia, «Arma 8 / 17» y su nombre; a la derecha, más pequeña, «Siguiente» con su silueta y su nombre; debajo, una barra con un tramo por arma (el último, el machete, en dorado). En el último nivel todo se pone dorado y dice «Última arma · Una baja y ganas». Al subir de nivel la silueta nueva entra deslizándose y la franja destella.

@@ -53,6 +53,11 @@
     @media (max-aspect-ratio: 4/5) { #loading-screen { background-image: url('/assets/ui/splash_movil.jpg'), url('data:image/webp;base64,UklGRgwCAABXRUJQVlA4IAACAABQDACdASokAEAAPsFQoUqnpKMhqrv9+PAYCWYAt+u0gsAVutPRtZvMzB92njTRsdrWW/aE8l1g/boLKEw/Cir0a9+G/01r0ZvXesRrpKx5mwSfIgkL1nDrbZL0bh3N56pc1PSsVUBH9j9kAADWwY9Y4SSvbRo6Q4tDhSLRUE+dT9yAQViCVfLQ3fFrRu656BrDEJJ7PqVo1LbiugLLY4aRX8pfPNsUlhnpu2tkgHzKmJcAZAOGEHws3H+GPpQq+7PJzZQ6Diio6AGsH9eRGlBUAoTPQxWcGZlqR3yfaVBzfDG/RAg+AQtvRFn/E7g7KIksWfzMNGzTQWzf653ODa/eA5kjTbvNwpzErsKxcj2rObOU0xdjOOHD1KyC8sPLd25vAQVhyayiitoXb7ebwvDYIfUWTAw/UD914V74Iy97qV8/CHPM4Hq/esZ8LQxPDsbGg4z0ttumd3XtWpo4jWKN/h0NgeDYVo8H05zLTg7/pW3M3+oSGR57/v7RRCktBnUXnq8DThNV5ccGvYXaDqjo0AIQ7i0B6RSr4ykGvmbiEsj64VFxbtsYMrhJAUcoeGB7TIIP35AbiVsFfj9gD2Hfl2wy+/eMuZIBZohBzPnHzaG8e3CiGD7dIDbvwPrFYhnMiLJS+dRcK/xmNZ+NZP/ADUiuYNgBpy92HFWj2pUAAA=='); } }
     /* fin portada-mini */
     #loading-screen.done { opacity: 0; pointer-events: none; }
+    #loading-screen .ls-video {
+      position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+      opacity: 0; pointer-events: none; transition: opacity 0.45s ease;
+    }
+    #loading-screen .ls-video.playing { opacity: 1; }
     /* Viñeta: oscurece bordes, arriba (logo) y abajo (barra) sin tapar a los personajes */
     #loading-screen::before {
       content: ''; position: absolute; inset: 0; pointer-events: none;
@@ -103,6 +108,7 @@
 <body>
   <!-- ==================== PANTALLA DE CARGA ==================== -->
   <div id="loading-screen" role="progressbar" aria-label="Cargando el juego" aria-valuemin="0" aria-valuemax="100" aria-valuenow="3">
+    <video id="ls-video" class="ls-video" autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video>
     <div class="ls-logo">
       <div class="ls-logo-top">Batalla en el</div>
       <div class="ls-logo-main">Cocora</div>
@@ -126,6 +132,26 @@
       var pct = document.getElementById('ls-pct');
       var stage = document.getElementById('ls-stage');
       var tip = document.getElementById('ls-tip');
+      var bootVideo = document.getElementById('ls-video');
+      // Cinemática de arranque en <video>: corre en el decodificador del navegador sin frenar los módulos ni WebGL.
+      // Si el archivo no existe o está desactivado en Ajustes / ?sincinematicas, queda la portada splash.jpg sin error.
+      (function () {
+        if (!bootVideo) return;
+        try {
+          if (new URLSearchParams(location.search).has('sincinematicas')) return;
+          if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+          var saved = JSON.parse(localStorage.getItem('cocora.settings.v1') || 'null');
+          if (saved && saved.cinematics === false) return;
+        } catch (e) { /* sin almacenamiento: se permite el video */ }
+        requestAnimationFrame(function () {
+          if (el.classList.contains('done')) return;
+          bootVideo.addEventListener('playing', function () { bootVideo.classList.add('playing'); }, { once: true });
+          bootVideo.addEventListener('error', function () { bootVideo.classList.remove('playing'); }, { once: true });
+          bootVideo.src = '/assets/video/boot.mp4';
+          var p = bootVideo.play();
+          if (p && p.catch) p.catch(function () {});
+        });
+      })();
       var tips = [
         'Las <b>armas pesadas</b> brillan con un haz rojo; los <b>explosivos</b>, con uno naranja.',
         'Mantén <b>G</b> para cocinar la granada antes de lanzarla.',
@@ -162,7 +188,14 @@
           clearInterval(tipTimer);
           setTimeout(function () {
             el.classList.add('done');
-            setTimeout(function () { el.remove(); }, 700);
+            setTimeout(function () {
+              if (bootVideo) {
+                bootVideo.pause();
+                bootVideo.removeAttribute('src');
+                bootVideo.load();
+              }
+              el.remove();
+            }, 700);
           }, 250);
         }
       };

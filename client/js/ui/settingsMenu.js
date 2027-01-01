@@ -83,6 +83,8 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
             <input type="color" data-k="outlineAllyColor"></label>
           <label class="set-row"><span>Mostrar FPS y ping</span>
             <input type="checkbox" data-k="showFps"></label>
+          <label class="set-row"><span>Cinemáticas (carga, avión y extracción de ganadores)</span>
+            <input type="checkbox" data-k="cinematics"></label>
           <label class="set-row set-pc"><span>Pantalla completa al jugar (bloquea Ctrl+W y otros atajos del navegador)</span>
             <input type="checkbox" data-k="lockBrowserKeys"></label>
           <p class="set-note set-pc">Con la pantalla completa, Esc abre el menú del juego; para salir de ella mantén pulsado Esc.</p>

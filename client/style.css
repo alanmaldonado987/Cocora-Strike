@@ -2444,6 +2444,11 @@ body.is-downed .consumables-row { visibility: hidden; }
 }
 #map-loading-screen .mls-photo.show { opacity: 1; }
 #map-loading-screen .mls-photo.now { transition: none; }
+#map-loading-screen .mls-video {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+  opacity: 0; pointer-events: none; transition: opacity 0.45s ease;
+}
+#map-loading-screen .mls-video.show { opacity: 1; }
 #map-loading-screen.done { opacity: 0; pointer-events: none; visibility: hidden; transition: opacity 0.45s ease, visibility 0s linear 0.45s; }
 #map-loading-screen::before {
   content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 1;

@@ -100,6 +100,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   look: 'cine',
   // Pantalla completa al jugar con el teclado bloqueado: Ctrl+W y otros atajos del navegador no cierran la partida
   lockBrowserKeys: true,
+  // Cinemáticas de carga, intro del avión y extracción de ganadores (ui/cinematicOverlay.js)
+  cinematics: true,
   keys: {} // id de acción -> tecla física (solo las cambiadas)
 });
 
@@ -167,6 +169,7 @@ function sanitize(raw) {
     // Antes era una casilla (colorGrade): quien la apagó sigue sin retoque
     look: LOOKS.includes(s.look) ? s.look : s.colorGrade === false ? 'no' : 'cine',
     lockBrowserKeys: s.lockBrowserKeys !== false,
+    cinematics: s.cinematics !== false,
     keys,
     v: 2 // versión de los ajustes guardados
   };

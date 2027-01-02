@@ -1,5 +1,16 @@
 [
   {
+    "id": 31,
+    "fecha": "2027-01-01",
+    "titulo": "Cinemáticas de despliegue y extracción",
+    "cambios": [
+      "Al empezar una partida en avión, una cámara cinematográfica muestra el AC-130 o el Chinook sobre el mapa y entra por la rampa trasera hacia la cabina antes de saltar (puedes saltarla al instante con Espacio).",
+      "Al terminar una partida con ganador o escuadra ganadora, un helicóptero Chinook baja a recoger a los campeones con sus uniformes y armas antes del resumen final.",
+      "Las pantallas de carga al abrir el juego y al entrar al mapa admiten video animado en segundo plano sin frenar la carga.",
+      "Puedes activar o desactivar las cinemáticas cuando quieras desde Ajustes → General."
+    ]
+  },
+  {
     "id": 30,
     "fecha": "2026-12-30",
     "titulo": "Dieciséis zombis nuevos, tres de cuatro patas",

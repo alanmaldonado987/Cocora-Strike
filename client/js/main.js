@@ -165,6 +165,9 @@ import { requestDrop } from './player/dropRequest.js';
 import { captureFpWarnings, installFpDiag } from './ui/fpDiag.js';
 import { createReplayRecorder } from './player/replayRecorder.js';
 import { createKillcam } from './player/killcam.js';
+import { createCinematicOverlay } from './ui/cinematicOverlay.js';
+import { createPlaneIntroCinematic } from './player/planeIntroCinematic.js';
+import { createVictoryCinematic, resolveWinners, canStartVictoryCinematic } from './player/victoryCinematic.js';
 import { respawnOnFoot } from './player/respawn.js';
 import { createKillcamViewmodel } from './player/killcamViewmodel.js';
 import { createPingMarkers } from './ui/pingMarkers.js';
@@ -566,7 +569,8 @@ function mapIsBuilt(seed, mapId) {
 async function buildMatchMap(seed, mapId, theme = null) {
   if (mapIsBuilt(seed, mapId)) return true;
   const token = ++mapBuildToken;
-  await mapLoading.show(mapFullName(mapId), mapId, theme); // la foto del mapa tiene que verse antes de ocupar el hilo
+  const usesPlane = !theme && (sanitizeMapId(mapId) === 'cocora' || isMaleconMapId(mapId));
+  await mapLoading.show(mapFullName(mapId), mapId, theme, { video: cinematicsEnabled(), usesPlane }); // la foto del mapa tiene que verse antes de ocupar el hilo
   if (token !== mapBuildToken) return false;
   let built = null;
   try {
@@ -718,6 +722,16 @@ function matchDrawable() {
   mapLoading.hide();
   if (mapLoadingSent) net.mapReady();
   mapLoadingSent = false;
+  planeIntro.tryStart({
+    enabled: cinematicsEnabled(),
+    planeState,
+    localPlayer,
+    mapName: currentMap ? mapFullName(currentMap.mapId) : '',
+    modeLabel: teamMatch ? teamMatch.kind : 'Battle Royale',
+    timeLabel: world.timeOfDay === 'night' ? 'Noche' : 'Día',
+    practiceMatch,
+    testFieldMatch
+  });
   // (el precalentado puede acabar cuando ya se salió a la sala o ya terminó la partida: ahí no empieza informe)
   if (wasmReport && inGameView()) {
     wasmReport.begin(reportTotals(), reportMatch);
@@ -963,6 +977,35 @@ const killcam = createKillcam({
   }
 });
 const _replayFwd = new THREE.Vector3();
+
+/** ¿Las cinemáticas están activas? Respeta el ajuste del jugador y ?sincinematicas en la URL (pruebas/E2E). */
+const cinematicsDisabledByUrl = urlParams.has('sincinematicas');
+const cinematicsEnabled = () => !cinematicsDisabledByUrl && getSettings().cinematics !== false;
+/** Apariencia conocida de cada jugador de la partida actual (para la extracción 3D sin ampliar `game_over`). */
+const matchRoster = new Map();
+const cinematicOverlay = createCinematicOverlay();
+const planeIntro = createPlaneIntroCinematic({ camera, overlay: cinematicOverlay });
+const victoryCinematic = createVictoryCinematic({
+  scene,
+  camera,
+  world,
+  overlay: cinematicOverlay,
+  makeAvatar: (info) => createVoxelAvatar(info.name, info.colorIdx ?? 0, false, info.weaponSkins || null, info.character || 'auto', 'auto'),
+  hideRealAvatars: () => {
+    const saved = [];
+    if (localPlayer.avatar?.root) {
+      saved.push({ root: localPlayer.avatar.root, visible: localPlayer.avatar.root.visible });
+      localPlayer.avatar.root.visible = false;
+    }
+    for (const { avatar } of net.remotePlayers.values()) {
+      if (avatar?.root) {
+        saved.push({ root: avatar.root, visible: avatar.root.visible });
+        avatar.root.visible = false;
+      }
+    }
+    return saved;
+  }
+});
 // Marcas (shared/pings.js): rueda del ratón o L. Una pulsación pone una marca azul fija donde apunta la mira; otra
 // dentro de PING_DOUBLE_MS la vuelve roja (enemigo) en el mismo punto; pulsar con la mira sobre la tuya la quita.
 // Las ven tus compañeros. No sigue a nadie: es solo un punto
@@ -1697,7 +1740,23 @@ const net = new NetworkManager(scene, {
       return;
     }
     leftMatch = false; // quien había salido a la sala entra en esta (en Equipos, en la siguiente partida, no en otra ronda)
+    planeIntro.stop();
+    victoryCinematic.stop({ showSummary: false });
     killcam.stop();
+    matchRoster.clear();
+    if (data.players && typeof data.players === 'object') {
+      for (const [pid, p] of Object.entries(data.players)) {
+        if (!p) continue;
+        matchRoster.set(pid, {
+          name: p.name || 'Cafetero',
+          character: p.character || 'auto',
+          weapon: p.equipped && p.equipped !== 'fists' ? p.equipped : 'rifle',
+          weaponSkins: p.weaponSkins || null,
+          colorIdx: p.colorIdx ?? 0,
+          team: p.team || null
+        });
+      }
+    }
     pingMarkers.clear();
     replayRecorder.clear();
     // Los ids de los bots cambian en cada partida: sin esto los dos mapas crecían de una partida a otra
@@ -2901,6 +2960,8 @@ const net = new NetworkManager(scene, {
 
   onGameOver(data) {
     finishReport(); // (Equipos y Resurgimiento: solo al acabar la partida, no en cada ronda)
+    planeIntro.stop();
+    victoryCinematic.stop({ showSummary: false });
     killcam.stop();
     hideDeathUi();
     document.exitPointerLock?.();
@@ -2932,19 +2993,56 @@ const net = new NetworkManager(scene, {
 
     // Quien ya salió al lobby no ve la pantalla final (sigue en la sala hasta que todos vuelvan)
     if (!leftMatch) {
-      lobby.renderGameOver(data, iWon, {
+      const summaryStats = {
         placement: Number(myRow?.placement) || (data.ranking || []).length,
         total: (data.ranking || []).length,
         kills,
         xp: xpForMatch({ kills, won: iWon }),
         before,
         after
+      };
+      const showSummary = () => {
+        if (!leftMatch) lobby.renderGameOver(data, iWon, summaryStats);
+      };
+      // Refrescar el arma actual de quienes siguen en escena antes de elegir los ganadores
+      for (const [pid, e] of net.remotePlayers.entries()) {
+        const prev = matchRoster.get(pid);
+        if (prev && e?.state?.equipped && e.state.equipped !== 'fists') prev.weapon = e.state.equipped;
+      }
+      const winners = resolveWinners(data, matchRoster, {
+        selfId: net.selfId,
+        localInfo: {
+          name: myNickname || 'Cafetero',
+          character: loadout.character || 'auto',
+          weapon: localPlayer.equipped && localPlayer.equipped !== 'fists' ? localPlayer.equipped : 'rifle',
+          weaponSkins: localPlayer.weaponSkins || null,
+          colorIdx: 0
+        }
       });
+      if (canStartVictoryCinematic({ enabled: cinematicsEnabled(), data, winners, leftMatch, practiceMatch, testFieldMatch }) && currentMap) {
+        const firstWinner = winners[0];
+        const winnerEnt = firstWinner?.id === net.selfId ? localPlayer : net.remotePlayers.get(firstWinner?.id)?.state;
+        const anchor = winnerEnt && Number.isFinite(winnerEnt.x) ? { x: winnerEnt.x, z: winnerEnt.z } : null;
+        victoryCinematic.start({
+          map: currentMap,
+          winners,
+          anchor,
+          title: data.teams && data.teams.kind !== 'gungame'
+            ? (iWon ? '¡TU ESCUADRA GANÓ!' : 'EXTRACCIÓN DE GANADORES')
+            : (iWon ? '¡CAMPEÓN DEL COCORA!' : `GANADOR · ${firstWinner.name}`),
+          accent: iWon ? 'gold' : 'cyan',
+          onShowSummary: showSummary
+        });
+      } else {
+        showSummary();
+      }
     }
   },
 
   onReturnedToLobby() {
     finishReport(); // por si la sala volvió sin pantalla final
+    planeIntro.stop();
+    victoryCinematic.stop({ showSummary: false });
     // Igual que al abandonar (leaveMatchToLobby): sin esto el panel del dron quedaba encima de la sala y seguía mandando
     // el control del dron de la partida anterior
     droneControl.reset();
@@ -3341,7 +3439,52 @@ const consoleCommands = createConsoleCommands({
   localFx: (kind) => playLocalFx(kind),
   showcase: () => showcase,
   showcaseCatalog,
-  showcaseEmotes: () => SHOWCASE_EMOTES
+  showcaseEmotes: () => SHOWCASE_EMOTES,
+  triggerCinematic: (mode) => {
+    if (mode === 'parar') {
+      planeIntro.stop();
+      victoryCinematic.stop({ showSummary: false });
+      return { ok: true, message: 'Cinemática detenida.' };
+    }
+    if (mode === 'intro') {
+      const ok = planeIntro.tryStart({
+        enabled: true,
+        force: true,
+        planeState,
+        localPlayer,
+        mapName: currentMap ? mapFullName(currentMap.mapId) : 'Valle del Cocora',
+        modeLabel: 'Vista previa',
+        timeLabel: world.timeOfDay === 'night' ? 'Noche' : 'Día'
+      });
+      return ok
+        ? { ok: true, message: 'Cinemática de intro del avión iniciada.' }
+        : { ok: false, reason: 'Debes estar vivo dentro del avión para probar la intro.' };
+    }
+    if (mode === 'extraccion') {
+      if (!currentMap) return { ok: false, reason: 'No hay un mapa cargado todavía.' };
+      planeIntro.stop();
+      const previewWinner = [{
+        id: net.selfId || 'preview',
+        name: myNickname || 'Cafetero',
+        kills: localPlayer.kills || 5,
+        character: loadout.character || 'auto',
+        weapon: localPlayer.equipped && localPlayer.equipped !== 'fists' ? localPlayer.equipped : 'rifle',
+        weaponSkins: localPlayer.weaponSkins || null,
+        colorIdx: 0
+      }];
+      const ok = victoryCinematic.start({
+        map: currentMap,
+        winners: previewWinner,
+        anchor: { x: localPlayer.x, z: localPlayer.z },
+        title: '¡CAMPEÓN DEL COCORA!',
+        accent: 'gold'
+      });
+      return ok
+        ? { ok: true, message: 'Cinemática de extracción iniciada (Espacio para salir).' }
+        : { ok: false, reason: 'No se pudo iniciar la extracción en este mapa.' };
+    }
+    return { ok: false, reason: 'Modo no reconocido.' };
+  }
 });
 /** Una consola cerró su pantalla tras mandar un comando (ascensor, garaje): la respuesta sale como aviso con este icono. */
 let toastNextReply = null;
@@ -3543,6 +3686,8 @@ window.addEventListener('blur', releaseRevive);
 /** Salir de la partida al lobby (eliminado o tras abandonar): la partida sigue para los demás. */
 function leaveMatchToLobby({ ended = false } = {}) {
   finishReport();
+  planeIntro.stop();
+  victoryCinematic.stop({ showSummary: false });
   resetDeathSummary();
   droneControl.reset();
   world.syncDrones([]);
@@ -4383,6 +4528,7 @@ function updateGameAudio(dt) {
   }
   s.planeDistance = Math.min(
     planeState && planeState.active !== false && world.planeSmoothPos ? camera.position.distanceTo(world.planeSmoothPos) : 1e9,
+    victoryCinematic.aircraftDistanceTo(camera.position),
     airdropFx.nearestPlaneDistance(camera.position) // el C-130 de suministros también suena al pasar
   );
   audio.updateAmbience?.(s);
@@ -4628,7 +4774,9 @@ function updateNearPlane() {
   const st = localPlayer.state;
   const third = localPlayer.viewMode === 'third';
   let view = third ? 'third' : 'first';
-  if (killcam.active || droneControl.viewOnDrone() || !localPlayer.alive) view = 'first';
+  if (planeIntro.active) view = planeIntro.nearView;
+  else if (victoryCinematic.active) view = 'open';
+  else if (killcam.active || droneControl.viewOnDrone() || !localPlayer.alive) view = 'first';
   else if (st === PLAYER_STATE.PLANE) view = localPlayer.planeViewMode === 'plane_exterior' ? 'open' : 'cabin';
   else if (st === PLAYER_STATE.VEHICLE) view = third ? 'open' : 'cabin';
   else if (third && (st === PLAYER_STATE.SKYDIVING || st === PLAYER_STATE.PARACHUTING)) view = 'open';
@@ -4734,6 +4882,10 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
     if (localPlayer.avatar?.root) localPlayer.avatar.root.visible = false;
     for (const { avatar } of net.remotePlayers.values()) if (avatar?.root) avatar.root.visible = false;
     killcam.update(dt);
+  } else if (planeIntro.active) {
+    planeIntro.update(dt, { planeState, localPlayer, world });
+  } else if (victoryCinematic.active) {
+    victoryCinematic.update(dt);
   }
   // Reanimando (tercera persona): las manos al pecho del compañero caído y el cuerpo hacia él (reviveTarget.js)
   syncReviveTarget(
@@ -4774,7 +4926,13 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
   updateNearPlane();
   // (desde el jugador que se mira, no desde el propio parado en otro sitio: core/renderViewer.js)
   world.updateRenderBudget(
-    pickRenderViewer(localPlayer, localPlayer.spectatedTarget?.()?.position, camera.position, killcam.active || droneControl.viewOnDrone(), _renderViewer),
+    pickRenderViewer(
+      localPlayer,
+      localPlayer.spectatedTarget?.()?.position,
+      camera.position,
+      killcam.active || droneControl.viewOnDrone() || planeIntro.active || victoryCinematic.active,
+      _renderViewer
+    ),
     camera,
     dt
   );

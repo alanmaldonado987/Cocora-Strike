@@ -919,6 +919,21 @@ export function createConsoleCommands(deps) {
         if (!sc.set(i, spec)) fail(`No se pudo poner ${second} «${found}»${spec.variant ? ` (${spec.variant})` : ''}.`);
         out(`Vitrina ${i + 1}: ${second} ${found}${spec.variant ? ` (${spec.variant})` : ''}.`, 'ok');
       }
+    },
+    {
+      name: 'cinematica',
+      aliases: ['cin', 'cine'],
+      usage: 'cinematica <intro|extraccion|parar>',
+      help: 'Prueba una cinemática 3D en el mapa actual (solo en tu pantalla).',
+      group: 'Depuración',
+      run(args, out) {
+        if (!deps.triggerCinematic) fail('Las cinemáticas no están conectadas en esta vista.');
+        const mode = plainWord(args[0]);
+        if (!['intro', 'extraccion', 'parar', 'stop'].includes(mode)) fail('Uso: cinematica <intro|extraccion|parar>');
+        const res = deps.triggerCinematic(mode === 'stop' ? 'parar' : mode);
+        if (!res?.ok) fail(res?.reason || `No se pudo iniciar la cinemática «${mode}».`);
+        out(res.message || `Cinemática «${mode}» iniciada.`, 'ok');
+      }
     }
   ];
   return commands;
